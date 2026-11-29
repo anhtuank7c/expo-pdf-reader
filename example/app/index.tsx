@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { Extrapolation, FadeIn, FadeInDown, FadeOut, interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { Extrapolation, FadeInDown, interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BookCover, ProgressBar } from '../components/BookCover';
@@ -22,7 +22,7 @@ export default function Library() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { books, loaded, server, refresh, open, showDetails } = useLibrary();
+  const { books, covers, loaded, server, refresh, open, showDetails } = useLibrary();
   const [filter, setFilter] = useState<Filter>('all');
   const [refreshing, setRefreshing] = useState(false);
   const y = useSharedValue(0);
@@ -39,13 +39,18 @@ export default function Library() {
     return (started.length ? started : files).slice(0, 6);
   }, [sorted]);
   // A carousel starts again when its books change, not when their progress does.
-  const heroKey = hero.map((b) => b.id).join();
-  const sealed = books.filter((b) => b.kind === 'sealed');
+  // Chosen once all are known: books arriving one by one would start it again each time.
+  const chosen = useRef<Book[]>([]);
+  if (covers) chosen.current = hero;
+  const heroKey = chosen.current.map((b) => b.id).join();
+  const sealed = useMemo(() => books.filter((b) => b.kind === 'sealed'), [books]);
   const shown = sorted.filter(FILTERS[filter].test);
 
   const columns = Math.max(3, Math.floor((width - 24) / 150));
   const cell = (width - 20 * 2 - 16 * (columns - 1)) / columns;
 
+  // Layout animations only for what the reader does (a filter), not while books arrive.
+  const [settled, setSettled] = useState(false);
   const onOpen = useCallback((b: Book, from?: Rect) => open(b, from), [open]);
   const onDetails = useCallback((book: Book, from: Rect) => showDetails({ book, from }), [showDetails]);
 
@@ -57,7 +62,6 @@ export default function Library() {
   // The carousel stays behind a little while the shelves come over it.
   const heroStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: interpolate(y.value, [0, 500], [0, 120], Extrapolation.CLAMP) }],
-    opacity: interpolate(y.value, [200, 480], [1, 0.2], Extrapolation.CLAMP),
   }));
 
   return (
@@ -79,9 +83,10 @@ export default function Library() {
           />
         }
       >
-        {hero.length > 0 ? (
+        {/* It only slides: fading it would draw all of it, Skia included, into a layer on every frame. */}
+        {chosen.current.length > 0 ? (
           <Animated.View style={heroStyle}>
-            <ContinueReading key={heroKey} books={hero} c={c} top={insets.top} onOpen={onOpen} />
+            <ContinueReading key={heroKey} books={chosen.current} c={c} top={insets.top} onOpen={onOpen} />
           </Animated.View>
         ) : (
           <View style={{ height: insets.top + 84 }} />
@@ -89,13 +94,13 @@ export default function Library() {
 
         <View style={{ backgroundColor: c.bg }}>
           {sealed.length > 0 && filter === 'all' && (
-            <Animated.View entering={FadeIn} exiting={FadeOut.duration(120)}>
+            <View>
               <Heading c={c} icon="shield-lock-outline" text="Protected books" />
               <ProtectedShelf books={sealed} c={c} onOpen={onOpen} onDetails={onDetails} />
-            </Animated.View>
+            </View>
           )}
 
-          <Animated.View layout={LinearTransition.springify().damping(24)}>
+          <Animated.View layout={settled ? LinearTransition.duration(220) : undefined}>
             <Heading c={c} icon="bookshelf" text="All books" />
             <Animated.ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               {(Object.keys(FILTERS) as Filter[]).map((f) => {
@@ -103,7 +108,10 @@ export default function Library() {
                 if (!n && f !== 'all' && f !== filter) return null;
                 const on = f === filter;
                 return (
-                  <Pressable key={f} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFilter(f)} style={[styles.chip, { backgroundColor: on ? c.accent : c.chip }]}>
+                  <Pressable key={f} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => {
+                      setSettled(true);
+                      setFilter(f);
+                    }} style={[styles.chip, { backgroundColor: on ? c.accent : c.chip }]}>
                     <Text style={{ color: on ? c.onAccent : c.fg, fontWeight: '600' }}>
                       {FILTERS[f].label} {n}
                     </Text>
@@ -114,20 +122,14 @@ export default function Library() {
           </Animated.View>
 
           <View style={styles.grid}>
-            {shown.map((b, i) => (
+            {/* No entering animation here: it would hold a book where it first was while the shelves above it grow. */}
+            {shown.map((b) => (
               <Animated.View
                 key={b.id}
-                entering={FadeInDown.delay(Math.min(i, 11) * 35).springify().damping(18)}
-                exiting={FadeOut.duration(130)}
-                layout={LinearTransition.springify().damping(22).stiffness(180)}
+                layout={settled ? LinearTransition.duration(220) : undefined}
                 style={{ width: cell }}
               >
-                <BookCover book={b} c={c} width={cell} onOpen={onOpen} onDetails={onDetails}>
-                  <Text style={[styles.name, { color: c.fg }]} numberOfLines={2}>
-                    {b.title}
-                  </Text>
-                  {isStarted(b) ? <ProgressBar book={b} c={c} style={{ marginTop: 4 }} /> : <Text style={[styles.sub, { color: c.dim }]}>{b.info ? `${b.info.pageCount} pages` : ' '}</Text>}
-                </BookCover>
+                <Cell b={b} c={c} width={cell} onOpen={onOpen} onDetails={onDetails} />
               </Animated.View>
             ))}
           </View>
@@ -157,6 +159,17 @@ export default function Library() {
     </View>
   );
 }
+
+const Cell = memo(function Cell({ b, c, width, onOpen, onDetails }: { b: Book; c: Theme; width: number; onOpen: (b: Book, r: Rect) => void; onDetails: (b: Book, r: Rect) => void }) {
+  return (
+    <BookCover book={b} c={c} width={width} onOpen={onOpen} onDetails={onDetails}>
+      <Text style={[styles.name, { color: c.fg }]} numberOfLines={2}>
+        {b.title}
+      </Text>
+      {isStarted(b) ? <ProgressBar book={b} c={c} style={{ marginTop: 4 }} /> : <Text style={[styles.sub, { color: c.dim }]}>{b.info ? `${b.info.pageCount} pages` : ' '}</Text>}
+    </BookCover>
+  );
+});
 
 function Heading({ c, icon, text }: { c: Theme; icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; text: string }) {
   return (

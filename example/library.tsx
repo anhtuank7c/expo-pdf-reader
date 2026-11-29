@@ -76,6 +76,8 @@ export const isFinished = (b: Book) => readPart(b) > 0.95;
 
 type Library = {
   books: Book[];
+  /** Every book on the shelf was looked at (cover, progress). */
+  covers: boolean;
   /** The first listing is done. */
   loaded: boolean;
   server: 'connecting' | 'on' | 'off';
@@ -122,33 +124,55 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<Result | null>(null);
   const loggedIn = useRef<Promise<SecureBook[]> | null>(null);
 
+  const same = useRef(new Map<string, Book>());
   const books = useMemo<Book[]>(() => {
     const list: Book[] = [
       ...files.map((f) => ({ id: `${f.path}|${f.bytes}|${f.modifiedAt}`, ...nameOf(f.name), source: { uri: f.path }, kind: 'file' as const, bytes: f.bytes, modifiedAt: f.modifiedAt })),
       ...sealed.map((b) => ({ id: `book:${b.id}`, title: b.title, source: { bookId: b.id }, kind: 'sealed' as const, bytes: b.fileSize, modifiedAt: 0 })),
     ];
-    return list.map((b) => ({ ...b, ...extra[b.id] }));
+    return list.map((b) => {
+      const x = extra[b.id];
+      const old = same.current.get(b.id);
+      // The same object as before when nothing changed, so its cover is not drawn again.
+      if (old && old.info === x?.info && old.progress === x?.progress && old.title === b.title) return old;
+      const next = { ...b, ...x };
+      same.current.set(b.id, next);
+      return next;
+    });
   }, [files, sealed, extra]);
 
   // Covers and progress, a book at a time: those not looked at yet, and all of them again after reading.
   const [round, setRound] = useState(0);
+  const [covers, setCovers] = useState(false);
   const looked = useRef(new Map<string, number>());
   useEffect(() => {
     let stop = false;
     void (async () => {
+      let found: Record<string, { info?: DocumentCover; progress?: ReadingProgress | null }> = {};
+      let since = Date.now();
+      const tell = () => {
+        const now = found;
+        found = {};
+        since = Date.now();
+        if (Object.keys(now).length) setExtra((cur) => ({ ...cur, ...now }));
+      };
       for (const b of books) {
-        if (stop) return;
+        if (stop) return tell();
+        // Each time redraws the shelves: a few books at a time when covers are being made.
+        if (Date.now() - since > 900) tell();
         if (looked.current.get(b.id) === round) continue;
         looked.current.set(b.id, round);
         try {
           const info = b.info ?? (await documentCover(b.source));
           const progress = await Annotations.progress(info.key);
           if (b.info && b.progress?.updatedAt === progress?.updatedAt) continue;
-          setExtra((cur) => ({ ...cur, [b.id]: { info, progress } }));
+          found[b.id] = { info, progress };
         } catch {
           // Not a readable PDF, or a sealed book offline: it keeps its plain cover.
         }
       }
+      tell();
+      if (!stop && files.length + sealed.length) setCovers(true);
     })();
     return () => {
       stop = true;
@@ -303,7 +327,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   return (
     <Context.Provider
-      value={{ books, loaded, server, serverError, device, plainBooks, refresh, login, reading, open, openFile, close, details, showDetails, busy, error, result, measureSealed, measurePlain, p12: TEST_P12 }}
+      value={{ books, covers, loaded, server, serverError, device, plainBooks, refresh, login, reading, open, openFile, close, details, showDetails, busy, error, result, measureSealed, measurePlain, p12: TEST_P12 }}
     >
       {children}
     </Context.Provider>

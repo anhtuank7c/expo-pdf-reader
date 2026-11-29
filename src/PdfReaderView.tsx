@@ -301,11 +301,12 @@ export function PdfPageImage({ reader, page, aspect, style }: { reader: number; 
   return <NativeImage reader={reader} page={page} style={[{ aspectRatio: 1 / aspect }, style]} />;
 }
 
-const NativeCover = requireNativeViewManager('ExpoPdfReader', 'ExpoPdfCover') as ComponentType<{ source: PdfSource; style?: StyleProp<ViewStyle>; pointerEvents?: 'none' }>;
+const NativeCover = requireNativeViewManager('ExpoPdfReader', 'ExpoPdfCover') as ComponentType<{ source: PdfSource; style?: StyleProp<ViewStyle>; pointerEvents?: 'none'; onShown?: () => void }>;
 
 /** The cover of a document, drawn natively (the only way for a sealed book). Empty while it loads, or without one. */
-export function PdfCover({ source, style }: { source: PdfSource; style?: StyleProp<ViewStyle> }) {
-  return <NativeCover source={source} style={style} pointerEvents="none" />;
+/** `onShown`: the cover is there, faded in. */
+export function PdfCover({ source, style, onShown }: { source: PdfSource; style?: StyleProp<ViewStyle>; onShown?: () => void }) {
+  return <NativeCover source={source} style={style} pointerEvents="none" onShown={onShown} />;
 }
 
 export type SignaturePadRef = {

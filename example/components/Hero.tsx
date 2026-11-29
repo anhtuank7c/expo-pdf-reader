@@ -1,5 +1,5 @@
 import { MorphCarousel, pageEffects } from 'expo-morph-carousel';
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
@@ -41,7 +41,7 @@ export function ContinueReading({ books, c, top, onOpen }: { books: Book[]; c: T
         accessibilityLabel="Continue reading"
         imageCache={false}
         effect="liquid"
-        liquid={{ blur: 22 }}
+        liquid={{ blur: 16 }}
         mediaHeight={media}
         mediaPadding={6}
         positionValue={position}
@@ -76,7 +76,7 @@ export function ContinueReading({ books, c, top, onOpen }: { books: Book[]; c: T
 }
 
 /** Sealed books, as a coverflow of native covers. */
-export function ProtectedShelf({ books, c, onOpen, onDetails }: { books: Book[]; c: Theme; onOpen: (b: Book, from: Rect) => void; onDetails: (b: Book, from: Rect) => void }) {
+export const ProtectedShelf = memo(function ProtectedShelf({ books, c, onOpen, onDetails }: { books: Book[]; c: Theme; onOpen: (b: Book, from: Rect) => void; onDetails: (b: Book, from: Rect) => void }) {
   const w = 138;
   return (
     <MorphCarousel
@@ -100,7 +100,7 @@ export function ProtectedShelf({ books, c, onOpen, onDetails }: { books: Book[];
       )}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   glow: { position: 'absolute', left: 0, right: 0, top: 0, overflow: 'hidden' },

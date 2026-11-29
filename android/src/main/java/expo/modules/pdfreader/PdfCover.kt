@@ -8,10 +8,12 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 
 /** The cover of a document (Covers), fading in; nothing while it loads or if it has none. */
 class PdfCover(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+  private val onShown by EventDispatcher()
   private var source: Map<String, Any?>? = null
   private var bitmap: Bitmap? = null
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -27,13 +29,17 @@ class PdfCover(context: Context, appContext: AppContext) : ExpoView(context, app
     source = value
     bitmap = value?.let { runCatching { Covers.cached(it) }.getOrNull() }
     invalidate()
+    if (bitmap != null) post { onShown(emptyMap<String, Any>()) }
     if (value != null && bitmap == null && isAttachedToWindow) load(value)
   }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     val s = source
-    if (s != null && bitmap == null) load(s)
+    if (s != null && bitmap == null) {
+      bitmap = runCatching { Covers.cached(s) }.getOrNull()
+      if (bitmap == null) load(s) else post { onShown(emptyMap<String, Any>()) }
+    }
   }
 
   override fun onDetachedFromWindow() {
@@ -60,6 +66,11 @@ class PdfCover(context: Context, appContext: AppContext) : ExpoView(context, app
             paint.alpha = it.animatedValue as Int
             invalidate()
           }
+          addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+              onShown(emptyMap<String, Any>())
+            }
+          })
           start()
         }
       }

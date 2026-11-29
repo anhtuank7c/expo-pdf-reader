@@ -171,7 +171,10 @@ object Covers {
         init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
         doFinal(bytes, 12, bytes.size - 12)
       }
-      BitmapFactory.decodeByteArray(png, 0, png.size)?.also { memory.put(id, it) }
+      BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply {
+        // In the memory of the GPU: nothing to upload while the shelf scrolls.
+        if (android.os.Build.VERSION.SDK_INT >= 26) inPreferredConfig = Bitmap.Config.HARDWARE
+      })?.also { memory.put(id, it) }
     } catch (t: Exception) {
       Log.w("ExpoPdfReader", "cover unreadable, made again next time", t)
       File(dir(context), "$id.json").delete()

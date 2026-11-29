@@ -507,6 +507,7 @@ class PdfReaderModule : Module() {
 
     View(PdfCover::class) {
       Name("ExpoPdfCover")
+      Events("onShown")
       Prop("source") { view: PdfCover, s: Map<String, Any?>? -> view.setSource(s) }
     }
 

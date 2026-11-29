@@ -192,8 +192,8 @@ export const markSent = (path: string) => native.markSent(path.replace(/^file:\/
 
 /**
  * The cover (first page), color, page count and key of a document, for a
- * library. Made once, then read back from the disk. A book that forbids
- * screenshots has no cover.
+ * library. Made once, then read back from the disk. A sealed book has a cover
+ * only if its license allows it (`allowCover`, or screenshots).
  */
 export const documentCover = (source: PdfSource) => native.documentCover(source);
 

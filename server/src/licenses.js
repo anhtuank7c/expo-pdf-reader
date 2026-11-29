@@ -23,6 +23,8 @@ export const DEFAULT_GRANT = {
   canCopy: false,
   /** Screenshots and screen recording of the reader (Android FLAG_SECURE when false). */
   allowScreenshots: false,
+  /** The library may show the first page as the cover, also when screenshots of the book are not allowed. */
+  allowCover: false,
   /** Pages may be sent to the AI assistant (they leave the device, through this server, to the model). */
   allowAI: false,
   /** Draw the user's mark on every page. */
@@ -44,7 +46,7 @@ export function normalizeGrant(input = {}, now = Date.now()) {
       g[k] = v;
     }
   }
-  for (const k of ['canPrint', 'canCopy', 'allowScreenshots', 'allowAI', 'watermark']) if (typeof input[k] === 'boolean') g[k] = input[k];
+  for (const k of ['canPrint', 'canCopy', 'allowScreenshots', 'allowCover', 'allowAI', 'watermark']) if (typeof input[k] === 'boolean') g[k] = input[k];
   return g;
 }
 

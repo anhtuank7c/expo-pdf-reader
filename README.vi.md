@@ -62,7 +62,7 @@ Ghi chú được gắn theo tài liệu: `book:<id>` cho sách của server, `p
 
 ## App mẫu: tủ sách
 
-`example/` là một tủ sách dùng [expo-morph-carousel](https://github.com/anhtuank7c/expo-morph-carousel) (các sách đang đọc tan chảy vào nhau), [expo-morph-menu](https://github.com/anhtuank7c/expo-morph-menu) (tìm sách, thêm PDF, thống kê đọc, công cụ lập trình) và Reanimated (sách mở ra từ chỗ của nó trên kệ). Bìa lấy từ `documentCover(source)` (trang đầu, màu, số trang, khoá) và `<PdfCover source>` vẽ bằng native: bìa của sách bảo vệ được lưu mã hoá, không bao giờ thành file ảnh, và sách cấm chụp màn hình thì không có bìa.
+`example/` là một tủ sách dùng [expo-morph-carousel](https://github.com/anhtuank7c/expo-morph-carousel) (các sách đang đọc tan chảy vào nhau), [expo-morph-menu](https://github.com/anhtuank7c/expo-morph-menu) (tìm sách, thêm PDF, thống kê đọc, công cụ lập trình) và Reanimated (sách mở ra từ chỗ của nó trên kệ). Bìa lấy từ `documentCover(source)` (trang đầu, màu, số trang, khoá) và `<PdfCover source>` vẽ bằng native: bìa của sách bảo vệ được lưu mã hoá, không bao giờ thành file ảnh, và sách bảo vệ chỉ có bìa khi giấy phép cho (`allowCover`, hoặc cho chụp màn hình).
 
 Trên Windows, build native cần ninja 1.12 trở lên (`PDF_READER_NINJA=C:/duong/dan/ninja.exe`) và đã bật đường dẫn dài: xem `example/plugins/withShortNativePaths.js`.
 

@@ -146,11 +146,13 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
         }
         val start = lx.token().toInt()
         val count = lx.token().toInt()
+        require(start >= 0 && count >= 0) { "bad xref table" }
         for (k in 0 until count) {
           val off = lx.token().toLong()
           val gen = lx.token().toInt()
           val type = lx.token()
           val num = start + k
+          require(num in xref || xref.size < MAX_OBJECTS) { "too many objects" }
           if (num !in xref) xref[num] = if (type == "n") Entry.Offset(off, gen) else Entry.Free
         }
       }
@@ -160,6 +162,8 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
     val s = value as? Stream ?: throw IllegalArgumentException("bad xref at $offset")
     val d = s.dict
     val w = (d["W"] as Arr).items.map { (it as Raw).text.toInt() }
+    // A row takes bytes: entries without any could be counted forever.
+    require(w.size >= 3 && w.all { it in 0..8 } && w[0] + w[1] + w[2] > 0) { "bad xref stream" }
     val size = (d["Size"] as Raw).text.toInt()
     val index = (d["Index"] as? Arr)?.items?.map { (it as Raw).text.toInt() } ?: listOf(0, size)
     val data = streamData(s)
@@ -170,13 +174,15 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
       repeat(n) { v = (v shl 8) or (data[p++].toLong() and 0xFF) }
       return v
     }
-    for (k in index.indices step 2) {
+    for (k in 0 until index.size - 1 step 2) {
+      require(index[k] >= 0 && index[k + 1] >= 0) { "bad xref stream" }
       for (j in 0 until index[k + 1]) {
         val type = field(w[0], 1).toInt()
         val a = field(w[1], 0)
         val b = field(w[2], 0)
         val num = index[k] + j
         if (num in xref) continue
+        require(xref.size < MAX_OBJECTS) { "too many objects" }
         xref[num] = when (type) {
           1 -> Entry.Offset(a, b.toInt())
           2 -> Entry.InStream(a.toInt(), b.toInt())
@@ -192,7 +198,20 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
   fun genOf(num: Int) = (xref[num] as? Entry.Offset)?.gen ?: 0
 
   /** The value of object [num] (a Stream for a stream), or null. */
-  fun obj(num: Int): Any? = when (val e = xref[num]) {
+  fun obj(num: Int): Any? {
+    // An object stream that is, or whose length is, inside itself.
+    require(nested < 32) { "objects that refer to themselves" }
+    nested++
+    try {
+      return read(num)
+    } finally {
+      nested--
+    }
+  }
+
+  private var nested = 0
+
+  private fun read(num: Int): Any? = when (val e = xref[num]) {
     is Entry.Offset -> parseIndirectAt(e.offset).second
     is Entry.InStream -> {
       val (data, offsets) = objStmCache.getOrPut(e.stream) {
@@ -201,6 +220,7 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
         val first = (s.dict["First"] as Raw).text.toInt()
         val d: Bytes = Memory(streamData(s))
         val lx = Lexer(0, d)
+        require(n in 0..d.size / 2) { "bad object stream" }
         val offs = IntArray(n)
         for (k in 0 until n) {
           lx.token()
@@ -259,6 +279,7 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
   }
 
   private fun unpredictPng(data: ByteArray, columns: Int): ByteArray {
+    require(columns in 1..65536) { "bad predictor" }
     val rowLen = columns + 1
     val rows = data.size / rowLen
     val out = ByteArray(rows * columns)
@@ -326,6 +347,11 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
 
   inner class Lexer(var pos: Long, val data: Bytes = bytes) {
     private var depth = 0
+
+    init {
+      require(pos in 0..data.size) { "an offset outside the file: $pos" }
+    }
+
     private fun isSpace(b: Int) = b == 0x20 || b == 0x0A || b == 0x0D || b == 0x09 || b == 0x0C || b == 0x00
     private fun isDelim(b: Int) = b == '('.code || b == ')'.code || b == '<'.code || b == '>'.code || b == '['.code ||
       b == ']'.code || b == '{'.code || b == '}'.code || b == '/'.code || b == '%'.code
@@ -438,6 +464,7 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
   companion object {
     private const val MAX_TOKEN = 16L shl 20
     private const val MAX_STREAM = 64 shl 20
+    private const val MAX_OBJECTS = 1 shl 20
 
     /** Serializes a value the way it was read (strings and numbers verbatim). */
     fun write(v: Any?, out: StringBuilder) {

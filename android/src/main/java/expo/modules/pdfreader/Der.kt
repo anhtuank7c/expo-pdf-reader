@@ -61,7 +61,10 @@ object Der {
     return out
   }
 
-  private fun parseAt(buf: ByteArray, offset: Int, limit: Int): El {
+  private const val MAX_DEPTH = 64
+
+  private fun parseAt(buf: ByteArray, offset: Int, limit: Int, depth: Int = 0): El {
+    require(depth <= MAX_DEPTH) { "elements nested too deep" }
     var i = offset
     val tag = buf[i++].toInt() and 0xFF
     if (tag and 0x1F == 0x1F) throw IllegalArgumentException("high tag numbers are not supported")
@@ -73,7 +76,7 @@ object Der {
       while (true) {
         if (j + 1 >= limit) throw IllegalArgumentException("unterminated indefinite length")
         if (buf[j].toInt() == 0 && buf[j + 1].toInt() == 0) break
-        j = parseAt(buf, j, limit).end
+        j = parseAt(buf, j, limit, depth + 1).end
       }
       return El(buf, tag, offset, i, j + 2, true)
     }
@@ -83,7 +86,7 @@ object Der {
       len = 0
       repeat(n) { len = (len shl 8) or (buf[i++].toInt() and 0xFF) }
     }
-    if (len < 0 || i + len > limit) throw IllegalArgumentException("element overruns its parent")
+    if (len < 0 || len > limit - i) throw IllegalArgumentException("element overruns its parent")
     return El(buf, tag, offset, i, i + len, false)
   }
 

@@ -136,6 +136,8 @@ class AnnotationHistory(private val store: AnnotationStore) {
     val s = docs[doc] ?: return null
     val step = s.undo.lastOrNull() ?: return null
     if (step is FileStep && step.sent) throw IllegalStateException("The signed copy was sent: signing cannot be undone")
+    // Its copy is all there is: not deleted.
+    if (step is FileStep) check(File(step.input).exists()) { "The file it was made from is gone: ${File(step.input).name}" }
     s.undo.removeLast()
     val result = describe(step).toMutableMap()
     when (step) {

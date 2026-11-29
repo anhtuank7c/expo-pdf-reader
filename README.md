@@ -27,6 +27,14 @@ adb reverse tcp:3100 tcp:3100
 npm run android                                        # needs a development build, not Expo Go
 ```
 
+Tests of the Android module against crafted documents, signatures and certificates, on the computer and on a phone or an emulator. Run both: Android's certificate validation is not the one of the computer.
+
+```bash
+cd example && npx expo prebuild -p android && cd android
+./gradlew :expo-pdf-reader:testDebugUnitTest
+./gradlew :expo-pdf-reader:connectedDebugAndroidTest
+```
+
 `PLAIN_BOOKS_DIR=/path/to/pdfs npm run server` also serves unencrypted PDFs for the raw PDFium benchmark. Books in `fixtures/`, any `*.pdf`, `server/data/` and `example/.env.local` are ignored by git.
 
 ## Reading tools

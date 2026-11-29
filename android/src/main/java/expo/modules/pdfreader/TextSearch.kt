@@ -34,7 +34,7 @@ object TextSearch {
     if (q.isEmpty() || page.count == 0) return emptyList()
     // The page folded, with the index of the character each folded char comes from.
     val sb = StringBuilder(page.count)
-    val from = IntArray(page.count * 2 + 1)
+    var from = IntArray(page.count * 2 + 1)
     var n = 0
     for (i in 0 until page.count) {
       val c = page.text[i]
@@ -42,13 +42,15 @@ object TextSearch {
       if (c.isWhitespace() || page.generated(i)) {
         if (sb.isNotEmpty() && sb[sb.length - 1] != ' ') {
           sb.append(' ')
+          if (n == from.size) from = from.copyOf(n * 2)
           from[n++] = i
         }
         continue
       }
       for (f in fold(c.toString(), keep)) {
-        if (n >= from.size) break
         sb.append(f)
+        // A letter may fold into several (a Hangul syllable: three).
+        if (n == from.size) from = from.copyOf(n * 2)
         from[n++] = i
       }
     }

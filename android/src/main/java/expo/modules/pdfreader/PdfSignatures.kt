@@ -4,7 +4,10 @@ import java.io.ByteArrayInputStream
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.Signature
+import java.security.cert.CertPathValidator
 import java.security.cert.CertificateFactory
+import java.security.cert.PKIXParameters
+import java.security.cert.TrustAnchor
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,6 +76,9 @@ object PdfSignatures {
     trustedRoots: List<X509Certificate>, pdfTime: Double?,
   ): Map<String, Any?> {
     if (range.size != 4) return mapOf("integrity" to "unreadable", "problem" to "no byte range")
+    if (!signsAllButItself(contents, range, fileLength, bytes)) {
+      return mapOf("integrity" to "invalid", "problem" to "the signature leaves out more of the document than itself")
+    }
     val ci = Der.parse(contents)
     if (ci[0].oid() != "1.2.840.113549.1.7.2") return mapOf("integrity" to "unsupported", "problem" to "not a CMS SignedData")
     val sd = ci.child(0)!![0]
@@ -96,7 +102,8 @@ object PdfSignatures {
       streamRanges(range, bytes) { md.update(it) }
       md.digest()
     }
-    val attrs = si.child(0)
+    // After the version, the signer id (which may be tagged [0] too) and the digest.
+    val attrs = si.children.drop(3).firstOrNull { it.tag == 0xA0 }
     val sigAlgIndex = si.children.indexOfFirst { it === attrs } .let { if (it >= 0) it + 1 else 3 }
     val sigAlg = si[sigAlgIndex][0].oid()
     val sigValue = si[sigAlgIndex + 1].value
@@ -134,7 +141,7 @@ object PdfSignatures {
     val at = signingTime ?: pdfTime?.toLong()
     val validAtSigning = at?.let { !Date(it).before(signer.notBefore) && !Date(it).after(signer.notAfter) }
     val chain = chainOf(signer, certs)
-    val trusted = trustedChain(chain, trustedRoots)
+    val trusted = trusted(signer, certs, trustedRoots, at)
     val subject = names(signer.subjectX500Principal.encoded)
     val issuer = names(signer.issuerX500Principal.encoded)
     val revisionEnd = range[2].toLong() + range[3]
@@ -163,6 +170,35 @@ object PdfSignatures {
       "digest" to hashName,
       "algorithm" to algorithm,
     )
+  }
+
+  /**
+   * The bytes that are not signed must be the signature itself and nothing
+   * else: otherwise content could be slipped in there (signature wrapping).
+   */
+  private fun signsAllButItself(contents: ByteArray, range: IntArray, fileLength: Long, bytes: Bytes): Boolean {
+    val (start, before, after, rest) = range.map { it.toLong() }
+    if (start != 0L || before <= 0 || after <= before || rest < 0 || after + rest > fileLength) return false
+    val size = after - before
+    if (size < 2 || size > contents.size * 2L + 4096) return false
+    val gap = bytes.read(before, size.toInt())
+    if (gap.size.toLong() != size || gap.first() != '<'.code.toByte() || gap.last() != '>'.code.toByte()) return false
+    val out = ByteArray(contents.size)
+    var n = 0
+    for (i in 1 until gap.size - 1) {
+      val c = gap[i].toInt()
+      val digit = when (c) {
+        in 0x30..0x39 -> c - 0x30
+        in 0x41..0x46 -> c - 0x37
+        in 0x61..0x66 -> c - 0x57
+        0, 9, 10, 12, 13, 32 -> continue
+        else -> return false
+      }
+      if (n >= out.size * 2) return false
+      out[n / 2] = (out[n / 2].toInt() or (if (n % 2 == 0) digit shl 4 else digit)).toByte()
+      n++
+    }
+    return (n + 1) / 2 == contents.size && out.contentEquals(contents)
   }
 
   private val HASHES = mapOf(
@@ -231,13 +267,64 @@ object PdfSignatures {
     }
   }
 
-  /** True when the chain ends at (or is issued by) a trusted root. */
-  private fun trustedChain(chain: List<X509Certificate>, extra: List<X509Certificate>): Boolean {
-    val top = chain.last()
-    return (extra + systemRoots).any { root ->
-      root == top || (root.subjectX500Principal == top.issuerX500Principal && verifies(top, root))
+  /**
+   * True when a chain of certificate authorities leads from the signer to a
+   * trusted root. Every link is checked here (its signature, and that its
+   * issuer may issue), then the chain again by PKIX (path length, name
+   * constraints, critical extensions): both must agree. Never by a
+   * CertPathBuilder alone: Android's (API 37) returned a path whose first
+   * certificate had been edited, without checking its signature.
+   *
+   * Dates are told apart from trust (certificateValidAtSigning): any moment
+   * within the signer's validity will do.
+   */
+  private fun trusted(leaf: X509Certificate, bag: List<X509Certificate>, extra: List<X509Certificate>, signedAt: Long?): Boolean {
+    val roots = extra + systemRoots
+    if (leaf in roots) return true
+    val issuers = bag.take(MAX_CERTS)
+    val moments = (
+      listOfNotNull(signedAt, System.currentTimeMillis(), leaf.notBefore.time + 1000, leaf.notAfter.time - 1000) +
+        (issuers + extra.take(MAX_CERTS)).map { it.notBefore.time + 1000 }
+      ).distinct().filter { it >= leaf.notBefore.time && it <= leaf.notAfter.time }
+    // A crafted bag could offer very many paths.
+    var budget = 200
+
+    fun climb(path: List<X509Certificate>): Boolean {
+      val cur = path.last()
+      for (root in roots) {
+        if (root.subjectX500Principal != cur.issuerX500Principal || !mayIssue(root)) continue
+        if (budget-- <= 0) return false
+        if (verifies(cur, root) && moments.any { valid(path, root, it) }) return true
+      }
+      if (path.size >= 8) return false
+      for (next in issuers) {
+        if (next.subjectX500Principal != cur.issuerX500Principal || next in path || !mayIssue(next)) continue
+        if (budget-- <= 0) return false
+        if (!verifies(cur, next)) continue
+        if (next in roots && moments.any { valid(path, next, it) }) return true
+        if (climb(path + next)) return true
+      }
+      return false
     }
+    return climb(listOf(leaf))
   }
+
+  /** A certificate authority. Version 1 certificates cannot say so: only old roots are. */
+  private fun mayIssue(c: X509Certificate) =
+    (c.basicConstraints >= 0 || (c.version < 3 && c.subjectX500Principal == c.issuerX500Principal)) &&
+      c.keyUsage.let { it == null || it.getOrElse(5) { false } }
+
+  private fun valid(path: List<X509Certificate>, root: X509Certificate, at: Long) = try {
+    val params = PKIXParameters(setOf(TrustAnchor(root, null)))
+    params.isRevocationEnabled = false
+    params.date = Date(at)
+    CertPathValidator.getInstance("PKIX").validate(CERT_FACTORY.generateCertPath(path), params)
+    true
+  } catch (_: Exception) {
+    false
+  }
+
+  private const val MAX_CERTS = 16
 
   private val NAMES = mapOf(
     "2.5.4.3" to "CN", "2.5.4.10" to "O", "2.5.4.11" to "OU", "2.5.4.7" to "L", "2.5.4.8" to "ST",

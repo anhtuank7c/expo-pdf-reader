@@ -1,0 +1,597 @@
+// JNI bridge to PDFium.
+//
+// PDFium is not thread-safe: every call into it holds `gLock`. Rendering
+// therefore runs one page at a time per process; the Kotlin side decides the
+// order (visible tiles first) and can drop stale requests before they start.
+//
+// Documents opened with `openSource` read their bytes through a Kotlin
+// `RangeSource` (local file or HTTP ranges): PDFium asks for [offset, size)
+// and the bytes are written straight into its buffer through a direct
+// ByteBuffer, without a copy on the Java heap.
+#include <android/bitmap.h>
+#include <android/log.h>
+#include <jni.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "fpdf_doc.h"
+#include "fpdf_edit.h"
+#include "fpdf_formfill.h"
+#include "fpdf_progressive.h"
+#include "fpdf_save.h"
+#include "fpdf_signature.h"
+#include "fpdf_text.h"
+#include "fpdfview.h"
+
+#define LOG_TAG "ExpoPdfReader"
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+namespace {
+
+std::recursive_mutex gLock;
+JavaVM* gVm = nullptr;
+jmethodID gReadAt = nullptr;  // int RangeSource.readAt(long position, ByteBuffer dst)
+
+struct Document {
+  FPDF_DOCUMENT doc = nullptr;
+  FPDF_FILEACCESS access{};
+  jobject source = nullptr;  // global ref to the RangeSource, or null for a path
+  // Form fields and signature fields are widgets: PDFium draws them only
+  // through a form environment (FPDF_FFLDraw), not with the page.
+  FPDF_FORMFILLINFO formInfo{};
+  FPDF_FORMHANDLE form = nullptr;
+};
+
+void initForm(Document* d) {
+  d->formInfo.version = 1;
+  d->form = FPDFDOC_InitFormFillEnvironment(d->doc, &d->formInfo);
+  // Fields as the document draws them, without the blue "fill me" tint.
+  if (d->form) FPDF_SetFormFieldHighlightAlpha(d->form, 0);
+}
+
+JNIEnv* env() {
+  JNIEnv* e = nullptr;
+  if (gVm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) != JNI_OK) {
+    gVm->AttachCurrentThread(&e, nullptr);
+  }
+  return e;
+}
+
+int getBlock(void* param, unsigned long position, unsigned char* buf, unsigned long size) {
+  auto* d = static_cast<Document*>(param);
+  JNIEnv* e = env();
+  jobject dst = e->NewDirectByteBuffer(buf, static_cast<jlong>(size));
+  jint read = e->CallIntMethod(d->source, gReadAt, static_cast<jlong>(position), dst);
+  e->DeleteLocalRef(dst);
+  if (e->ExceptionCheck()) {
+    e->ExceptionDescribe();
+    e->ExceptionClear();
+    return 0;
+  }
+  return read == static_cast<jint>(size) ? 1 : 0;
+}
+
+unsigned long gLastError = 0;
+
+// The handle is the pointer; 0 means failure (see lastError). A pointer may
+// be "negative" as a jlong: on arm64, Android tags the top byte of heap
+// pointers, so a sign check would reject valid documents.
+jlong finishOpen(JNIEnv* e, Document* d) {
+  if (!d->doc) {
+    gLastError = FPDF_GetLastError();
+    if (d->source) e->DeleteGlobalRef(d->source);
+    delete d;
+    return 0;
+  }
+  gLastError = 0;
+  initForm(d);
+  return reinterpret_cast<jlong>(d);
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
+  gVm = vm;
+  FPDF_LIBRARY_CONFIG config{};
+  config.version = 2;
+  FPDF_InitLibraryWithConfig(&config);
+  return JNI_VERSION_1_6;
+}
+
+JNIEXPORT jlong JNICALL Java_expo_modules_pdfreader_Pdfium_openPath(JNIEnv* e, jclass, jstring path,
+                                                                    jstring password) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  const char* p = e->GetStringUTFChars(path, nullptr);
+  const char* pw = password ? e->GetStringUTFChars(password, nullptr) : nullptr;
+  auto* d = new Document();
+  d->doc = FPDF_LoadDocument(p, pw);
+  e->ReleaseStringUTFChars(path, p);
+  if (pw) e->ReleaseStringUTFChars(password, pw);
+  return finishOpen(e, d);
+}
+
+JNIEXPORT jlong JNICALL Java_expo_modules_pdfreader_Pdfium_openSource(JNIEnv* e, jclass, jobject source,
+                                                                      jlong length, jstring password) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  if (!gReadAt) {
+    // From the base class, so the ID is valid for every RangeSource subclass.
+    jclass cls = e->FindClass("expo/modules/pdfreader/RangeSource");
+    gReadAt = e->GetMethodID(cls, "readAt", "(JLjava/nio/ByteBuffer;)I");
+    e->DeleteLocalRef(cls);
+    if (!gReadAt) return 0;
+  }
+  auto* d = new Document();
+  d->source = e->NewGlobalRef(source);
+  d->access.m_FileLen = static_cast<unsigned long>(length);
+  d->access.m_GetBlock = getBlock;
+  d->access.m_Param = d;
+  const char* pw = password ? e->GetStringUTFChars(password, nullptr) : nullptr;
+  d->doc = FPDF_LoadCustomDocument(&d->access, pw);
+  if (pw) e->ReleaseStringUTFChars(password, pw);
+  return finishOpen(e, d);
+}
+
+// PDFium error of the last failed open: 3 format, 4 password, 1 unknown…
+JNIEXPORT jint JNICALL Java_expo_modules_pdfreader_Pdfium_lastError(JNIEnv*, jclass) {
+  return static_cast<jint>(gLastError);
+}
+
+JNIEXPORT void JNICALL Java_expo_modules_pdfreader_Pdfium_close(JNIEnv* e, jclass, jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  auto* d = reinterpret_cast<Document*>(handle);
+  if (!d) return;
+  if (d->form) FPDFDOC_ExitFormFillEnvironment(d->form);
+  FPDF_CloseDocument(d->doc);
+  if (d->source) e->DeleteGlobalRef(d->source);
+  delete d;
+}
+
+JNIEXPORT jint JNICALL Java_expo_modules_pdfreader_Pdfium_pageCount(JNIEnv*, jclass, jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  return FPDF_GetPageCount(reinterpret_cast<Document*>(handle)->doc);
+}
+
+// Sizes of all pages in points, [w0, h0, w1, h1, …], without loading a page.
+JNIEXPORT jfloatArray JNICALL Java_expo_modules_pdfreader_Pdfium_pageSizes(JNIEnv* e, jclass,
+                                                                           jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_DOCUMENT doc = reinterpret_cast<Document*>(handle)->doc;
+  int n = FPDF_GetPageCount(doc);
+  jfloatArray out = e->NewFloatArray(n * 2);
+  jfloat* v = e->GetFloatArrayElements(out, nullptr);
+  for (int i = 0; i < n; i++) {
+    FS_SIZEF s{0, 0};
+    FPDF_GetPageSizeByIndexF(doc, i, &s);
+    v[i * 2] = s.width;
+    v[i * 2 + 1] = s.height;
+  }
+  e->ReleaseFloatArrayElements(out, v, 0);
+  return out;
+}
+
+// Renders the region of page `index` that starts at (x, y) of the page drawn
+// `pageWidth` × `pageHeight` pixels, into `bitmap` (ARGB_8888). The bitmap
+// size is the tile size: a tile of a page zoomed to 8000 px costs only its own
+// pixels. Returns 0 on success.
+JNIEXPORT jint JNICALL Java_expo_modules_pdfreader_Pdfium_renderTile(JNIEnv* e, jclass, jlong handle,
+                                                                     jint index, jobject bitmap,
+                                                                     jint x, jint y, jint pageWidth,
+                                                                     jint pageHeight, jint flags) {
+  AndroidBitmapInfo info;
+  if (AndroidBitmap_getInfo(e, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+      info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) {
+    return 1;
+  }
+  void* pixels = nullptr;
+  if (AndroidBitmap_lockPixels(e, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return 2;
+
+  int result = 0;
+  {
+    std::lock_guard<std::recursive_mutex> g(gLock);
+    Document* d = reinterpret_cast<Document*>(handle);
+    FPDF_PAGE page = FPDF_LoadPage(d->doc, index);
+    if (!page) {
+      result = 3;
+    } else {
+      if (d->form) FORM_OnAfterLoadPage(page, d->form);
+      FPDF_BITMAP bmp = FPDFBitmap_CreateEx(static_cast<int>(info.width), static_cast<int>(info.height),
+                                            FPDFBitmap_BGRA, pixels, static_cast<int>(info.stride));
+      FPDFBitmap_FillRect(bmp, 0, 0, static_cast<int>(info.width), static_cast<int>(info.height),
+                          0xFFFFFFFF);
+      // Android's ARGB_8888 is RGBA in memory: ask PDFium for that byte order.
+      FPDF_RenderPageBitmap(bmp, page, -x, -y, pageWidth, pageHeight, 0,
+                            flags | FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
+      // Then the widgets: form fields, and the visible stamps of signatures.
+      if (d->form) {
+        FPDF_FFLDraw(d->form, bmp, page, -x, -y, pageWidth, pageHeight, 0,
+                     flags | FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
+        FORM_OnBeforeClosePage(page, d->form);
+      }
+      FPDFBitmap_Destroy(bmp);
+      FPDF_ClosePage(page);
+    }
+  }
+  AndroidBitmap_unlockPixels(e, bitmap);
+  return result;
+}
+
+// --- text --------------------------------------------------------------------------
+//
+// Page coordinates are given normalized to the page as displayed (0..1 from
+// the top left, rotation applied), the space the reader and the annotation
+// store work in. kNorm is the device size used for the conversion.
+constexpr int kNorm = 100000;
+
+static void pageDeviceSize(FPDF_PAGE page, int* w, int* h) {
+  float pw = FPDF_GetPageWidthF(page);
+  float ph = FPDF_GetPageHeightF(page);
+  *w = kNorm;
+  *h = pw > 0 ? static_cast<int>(kNorm * ph / pw) : kNorm;
+}
+
+// The text of a page, one UTF-16 unit per PDFium character (characters
+// outside the BMP become U+FFFD), so string index i is character i.
+// The part of the page its largest image covers (0..1): a scan, or text with a picture.
+// An image inside a form counts with the box of the form.
+JNIEXPORT jfloat JNICALL Java_expo_modules_pdfreader_Pdfium_imageShare(JNIEnv*, jclass, jlong handle, jint index) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_PAGE page = FPDF_LoadPage(reinterpret_cast<Document*>(handle)->doc, index);
+  if (!page) return 0;
+  float area = FPDF_GetPageWidthF(page) * FPDF_GetPageHeightF(page), best = 0;
+  int n = std::min(FPDFPage_CountObjects(page), 2000);
+  for (int i = 0; i < n; i++) {
+    FPDF_PAGEOBJECT o = FPDFPage_GetObject(page, i);
+    int type = FPDFPageObj_GetType(o);
+    bool image = type == FPDF_PAGEOBJ_IMAGE;
+    if (type == FPDF_PAGEOBJ_FORM) {
+      int m = std::min(FPDFFormObj_CountObjects(o), 50);
+      for (int k = 0; k < m && !image; k++) image = FPDFPageObj_GetType(FPDFFormObj_GetObject(o, k)) == FPDF_PAGEOBJ_IMAGE;
+    }
+    float l, b, r, t;
+    if (image && FPDFPageObj_GetBounds(o, &l, &b, &r, &t)) best = std::max(best, (r - l) * (t - b));
+  }
+  FPDF_ClosePage(page);
+  return area > 0 ? std::min(best / area, 1.0f) : 0;
+}
+
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_pageText(JNIEnv* e, jclass, jlong handle,
+                                                                     jint index) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_PAGE page = FPDF_LoadPage(reinterpret_cast<Document*>(handle)->doc, index);
+  if (!page) return nullptr;
+  FPDF_TEXTPAGE text = FPDFText_LoadPage(page);
+  std::vector<jchar> chars;
+  if (text) {
+    int n = FPDFText_CountChars(text);
+    chars.reserve(n);
+    for (int i = 0; i < n; i++) {
+      unsigned int c = FPDFText_GetUnicode(text, i);
+      chars.push_back(c > 0xFFFF || c == 0 ? 0xFFFD : static_cast<jchar>(c));
+    }
+    FPDFText_ClosePage(text);
+  }
+  FPDF_ClosePage(page);
+  return e->NewString(chars.data(), static_cast<jsize>(chars.size()));
+}
+
+// Per character: left, top, right, bottom (normalized), font size (points),
+// flags (1 generated by PDFium: a space or line break it inferred; 2 a hyphen
+// at a line end).
+JNIEXPORT jfloatArray JNICALL Java_expo_modules_pdfreader_Pdfium_pageChars(JNIEnv* e, jclass, jlong handle,
+                                                                           jint index) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_PAGE page = FPDF_LoadPage(reinterpret_cast<Document*>(handle)->doc, index);
+  if (!page) return nullptr;
+  FPDF_TEXTPAGE text = FPDFText_LoadPage(page);
+  int n = text ? FPDFText_CountChars(text) : 0;
+  int w, h;
+  pageDeviceSize(page, &w, &h);
+  std::vector<jfloat> out(static_cast<size_t>(n) * 6);
+  for (int i = 0; i < n; i++) {
+    FS_RECTF r{0, 0, 0, 0};
+    double cl = 0, cr = 0, cb = 0, ct = 0;
+    if (FPDFText_GetLooseCharBox(text, i, &r)) {
+      cl = r.left;
+      cr = r.right;
+      ct = r.top;
+      cb = r.bottom;
+    } else {
+      FPDFText_GetCharBox(text, i, &cl, &cr, &cb, &ct);
+    }
+    int x0, y0, x1, y1;
+    FPDF_PageToDevice(page, 0, 0, w, h, 0, cl, ct, &x0, &y0);
+    FPDF_PageToDevice(page, 0, 0, w, h, 0, cr, cb, &x1, &y1);
+    jfloat* o = &out[static_cast<size_t>(i) * 6];
+    o[0] = static_cast<float>(std::min(x0, x1)) / w;
+    o[1] = static_cast<float>(std::min(y0, y1)) / h;
+    o[2] = static_cast<float>(std::max(x0, x1)) / w;
+    o[3] = static_cast<float>(std::max(y0, y1)) / h;
+    o[4] = static_cast<float>(FPDFText_GetFontSize(text, i));
+    o[5] = static_cast<float>((FPDFText_IsGenerated(text, i) == 1 ? 1 : 0) |
+                              (FPDFText_IsHyphen(text, i) == 1 ? 2 : 0));
+  }
+  if (text) FPDFText_ClosePage(text);
+  FPDF_ClosePage(page);
+  jfloatArray arr = e->NewFloatArray(static_cast<jsize>(out.size()));
+  e->SetFloatArrayRegion(arr, 0, static_cast<jsize>(out.size()), out.data());
+  return arr;
+}
+
+// The permanent file identifier (first /ID entry): it survives incremental
+// updates, so notes made on a document stay with its signed copies.
+JNIEXPORT jbyteArray JNICALL Java_expo_modules_pdfreader_Pdfium_fileId(JNIEnv* e, jclass, jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_DOCUMENT doc = reinterpret_cast<Document*>(handle)->doc;
+  unsigned long n = FPDF_GetFileIdentifier(doc, FILEIDTYPE_PERMANENT, nullptr, 0);
+  if (n <= 1) return e->NewByteArray(0);
+  std::vector<char> buf(n);
+  FPDF_GetFileIdentifier(doc, FILEIDTYPE_PERMANENT, buf.data(), n);
+  jbyteArray out = e->NewByteArray(static_cast<jsize>(n - 1));  // without the terminating NUL
+  e->SetByteArrayRegion(out, 0, static_cast<jsize>(n - 1), reinterpret_cast<jbyte*>(buf.data()));
+  return out;
+}
+
+// --- outline -------------------------------------------------------------------------
+
+// The document's outline (its bookmarks: the table of contents), depth first,
+// one entry per line: level \t page (0-based, -1 when it goes nowhere in this
+// document) \t title. A crafted file may loop its bookmarks: entries are
+// visited once, at most 5000 of them, at most 16 levels deep.
+static void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<jchar>& out,
+                        std::vector<FPDF_BOOKMARK>& seen) {
+  for (FPDF_BOOKMARK b = first; b && seen.size() < 5000 && level < 16; b = FPDFBookmark_GetNextSibling(doc, b)) {
+    if (std::find(seen.begin(), seen.end(), b) != seen.end()) return;
+    seen.push_back(b);
+    FPDF_DEST dest = FPDFBookmark_GetDest(doc, b);
+    if (!dest) {
+      FPDF_ACTION action = FPDFBookmark_GetAction(b);
+      if (action && FPDFAction_GetType(action) == PDFACTION_GOTO) dest = FPDFAction_GetDest(doc, action);
+    }
+    int page = dest ? FPDFDest_GetDestPageIndex(doc, dest) : -1;
+    std::string head = std::to_string(level) + "\t" + std::to_string(page) + "\t";
+    for (char c : head) out.push_back(static_cast<jchar>(c));
+    unsigned long n = FPDFBookmark_GetTitle(b, nullptr, 0);  // bytes, UTF-16LE with a terminating NUL
+    if (n > 2) {
+      std::vector<unsigned short> title(n / 2);
+      FPDFBookmark_GetTitle(b, title.data(), n);
+      for (size_t i = 0; i + 1 < title.size(); i++) {
+        jchar c = title[i];
+        out.push_back(c == '\t' || c == '\n' || c == '\r' ? ' ' : c);
+      }
+    }
+    out.push_back('\n');
+    outlineWalk(doc, FPDFBookmark_GetFirstChild(doc, b), level + 1, out, seen);
+  }
+}
+
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_outline(JNIEnv* e, jclass, jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_DOCUMENT doc = reinterpret_cast<Document*>(handle)->doc;
+  std::vector<jchar> out;
+  std::vector<FPDF_BOOKMARK> seen;
+  outlineWalk(doc, FPDFBookmark_GetFirstChild(doc, nullptr), 0, out, seen);
+  return e->NewString(out.data(), static_cast<jsize>(out.size()));
+}
+
+// --- links ---------------------------------------------------------------------------
+
+// The link annotations of a page, one per line:
+//   kind \t left \t top \t right \t bottom \t value
+// kind: uri (value: the URI as written), page (value: 0-based page), launch
+// (opens a file or runs a program: never followed), remote (another PDF),
+// other. The box is normalized like characters.
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_pageLinks(JNIEnv* e, jclass, jlong handle,
+                                                                      jint index) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_DOCUMENT doc = reinterpret_cast<Document*>(handle)->doc;
+  FPDF_PAGE page = FPDF_LoadPage(doc, index);
+  if (!page) return nullptr;
+  int w, h;
+  pageDeviceSize(page, &w, &h);
+  std::string out;
+  int pos = 0;
+  FPDF_LINK link = nullptr;
+  while (FPDFLink_Enumerate(page, &pos, &link)) {
+    FS_RECTF r{0, 0, 0, 0};
+    if (!FPDFLink_GetAnnotRect(link, &r)) continue;
+    int x0, y0, x1, y1;
+    FPDF_PageToDevice(page, 0, 0, w, h, 0, r.left, r.top, &x0, &y0);
+    FPDF_PageToDevice(page, 0, 0, w, h, 0, r.right, r.bottom, &x1, &y1);
+    std::string kind = "other";
+    std::string value;
+    FPDF_DEST dest = FPDFLink_GetDest(doc, link);
+    FPDF_ACTION action = FPDFLink_GetAction(link);
+    if (!dest && action && FPDFAction_GetType(action) == PDFACTION_GOTO) dest = FPDFAction_GetDest(doc, action);
+    if (dest) {
+      kind = "page";
+      value = std::to_string(FPDFDest_GetDestPageIndex(doc, dest));
+    } else if (action) {
+      unsigned long type = FPDFAction_GetType(action);
+      if (type == PDFACTION_URI) {
+        kind = "uri";
+        unsigned long n = FPDFAction_GetURIPath(doc, action, nullptr, 0);
+        if (n > 1) {
+          std::vector<char> buf(n);
+          FPDFAction_GetURIPath(doc, action, buf.data(), n);
+          value.assign(buf.data(), n - 1);
+        }
+      } else if (type == PDFACTION_LAUNCH) {
+        kind = "launch";
+      } else if (type == PDFACTION_REMOTEGOTO || type == PDFACTION_EMBEDDEDGOTO) {
+        kind = "remote";
+      }
+    }
+    // Tabs and line breaks cannot be part of a value we split on, and bytes
+    // above ASCII (a crafted file may hold invalid UTF-8, which would abort
+    // NewStringUTF) are percent-escaped.
+    std::string safe;
+    for (unsigned char c : value) {
+      if (c == '\t' || c == '\n' || c == '\r') {
+        safe += ' ';
+      } else if (c < 0x20 || c >= 0x80) {
+        char esc[4];
+        snprintf(esc, sizeof esc, "%%%02X", c);
+        safe += esc;
+      } else {
+        safe += static_cast<char>(c);
+      }
+    }
+    value = safe;
+    char box[160];
+    snprintf(box, sizeof box, "\t%.6f\t%.6f\t%.6f\t%.6f\t", static_cast<float>(std::min(x0, x1)) / w,
+             static_cast<float>(std::min(y0, y1)) / h, static_cast<float>(std::max(x0, x1)) / w,
+             static_cast<float>(std::max(y0, y1)) / h);
+    out += kind + box + value + "\n";
+  }
+  FPDF_ClosePage(page);
+  return e->NewStringUTF(out.c_str());
+}
+
+// --- signatures ---------------------------------------------------------------------
+
+JNIEXPORT jint JNICALL Java_expo_modules_pdfreader_Pdfium_signatureCount(JNIEnv*, jclass, jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  return FPDF_GetSignatureCount(reinterpret_cast<Document*>(handle)->doc);
+}
+
+// The CMS (PKCS #7) blob of signature i, as stored (with its zero padding).
+JNIEXPORT jbyteArray JNICALL Java_expo_modules_pdfreader_Pdfium_signatureContents(JNIEnv* e, jclass,
+                                                                                   jlong handle, jint i) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_SIGNATURE sig = FPDF_GetSignatureObject(reinterpret_cast<Document*>(handle)->doc, i);
+  if (!sig) return nullptr;
+  unsigned long n = FPDFSignatureObj_GetContents(sig, nullptr, 0);
+  std::vector<char> buf(n);
+  if (n) FPDFSignatureObj_GetContents(sig, buf.data(), n);
+  jbyteArray out = e->NewByteArray(static_cast<jsize>(n));
+  e->SetByteArrayRegion(out, 0, static_cast<jsize>(n), reinterpret_cast<jbyte*>(buf.data()));
+  return out;
+}
+
+JNIEXPORT jintArray JNICALL Java_expo_modules_pdfreader_Pdfium_signatureByteRange(JNIEnv* e, jclass,
+                                                                                   jlong handle, jint i) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_SIGNATURE sig = FPDF_GetSignatureObject(reinterpret_cast<Document*>(handle)->doc, i);
+  if (!sig) return nullptr;
+  unsigned long n = FPDFSignatureObj_GetByteRange(sig, nullptr, 0);
+  std::vector<int> buf(n);
+  if (n) FPDFSignatureObj_GetByteRange(sig, buf.data(), n);
+  jintArray out = e->NewIntArray(static_cast<jsize>(n));
+  e->SetIntArrayRegion(out, 0, static_cast<jsize>(n), reinterpret_cast<jint*>(buf.data()));
+  return out;
+}
+
+// 0 /SubFilter, 1 /Reason, 2 /M (signing time as written), 3 DocMDP permission.
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_signatureField(JNIEnv* e, jclass, jlong handle,
+                                                                            jint i, jint field) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_SIGNATURE sig = FPDF_GetSignatureObject(reinterpret_cast<Document*>(handle)->doc, i);
+  if (!sig) return nullptr;
+  if (field == 1) {
+    unsigned long n = FPDFSignatureObj_GetReason(sig, nullptr, 0);
+    if (n < 4) return e->NewStringUTF("");
+    std::vector<jchar> buf(n / 2);
+    FPDFSignatureObj_GetReason(sig, buf.data(), n);
+    return e->NewString(buf.data(), static_cast<jsize>(n / 2 - 1));
+  }
+  if (field == 3) return e->NewStringUTF(std::to_string(FPDFSignatureObj_GetDocMDPPermission(sig)).c_str());
+  unsigned long n = field == 0 ? FPDFSignatureObj_GetSubFilter(sig, nullptr, 0) : FPDFSignatureObj_GetTime(sig, nullptr, 0);
+  if (n < 1) return e->NewStringUTF("");
+  std::vector<char> buf(n);
+  if (field == 0) {
+    FPDFSignatureObj_GetSubFilter(sig, buf.data(), n);
+  } else {
+    FPDFSignatureObj_GetTime(sig, buf.data(), n);
+  }
+  return e->NewStringUTF(buf.data());
+}
+
+// --- editing ------------------------------------------------------------------------
+
+// Draws strokes onto page `index` as vector paths in its content (handwriting,
+// a handwritten signature). points: x, y pairs normalized to the displayed
+// page; counts: points per stroke; width: a fraction of the page width.
+JNIEXPORT jboolean JNICALL Java_expo_modules_pdfreader_Pdfium_addInk(JNIEnv* e, jclass, jlong handle, jint index,
+                                                                     jfloatArray points, jintArray counts, jint argb,
+                                                                     jfloat width) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_PAGE page = FPDF_LoadPage(reinterpret_cast<Document*>(handle)->doc, index);
+  if (!page) return JNI_FALSE;
+  int w, h;
+  pageDeviceSize(page, &w, &h);
+  jsize np = e->GetArrayLength(points);
+  jsize nc = e->GetArrayLength(counts);
+  std::vector<jfloat> pts(np);
+  std::vector<jint> cnt(nc);
+  e->GetFloatArrayRegion(points, 0, np, pts.data());
+  e->GetIntArrayRegion(counts, 0, nc, cnt.data());
+  auto toPage = [&](size_t k, float* x, float* y) {
+    double px = 0, py = 0;
+    FPDF_DeviceToPage(page, 0, 0, w, h, 0, static_cast<int>(pts[k * 2] * w), static_cast<int>(pts[k * 2 + 1] * h),
+                      &px, &py);
+    *x = static_cast<float>(px);
+    *y = static_cast<float>(py);
+  };
+  size_t k = 0;
+  bool ok = true;
+  for (jint c : cnt) {
+    if (c <= 0 || (k + c) * 2 > static_cast<size_t>(np)) {
+      ok = false;
+      break;
+    }
+    float x, y;
+    toPage(k, &x, &y);
+    FPDF_PAGEOBJECT path = FPDFPageObj_CreateNewPath(x, y);
+    for (jint j = 1; j < c; j++) {
+      toPage(k + j, &x, &y);
+      FPDFPath_LineTo(path, x, y);
+    }
+    if (c == 1) FPDFPath_LineTo(path, x + 0.01f, y);  // a dot
+    FPDFPageObj_SetStrokeColor(path, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >> 24) & 0xFF);
+    FPDFPageObj_SetStrokeWidth(path, width * FPDF_GetPageWidthF(page));
+    FPDFPageObj_SetLineCap(path, 1);   // round
+    FPDFPageObj_SetLineJoin(path, 1);  // round
+    FPDFPath_SetDrawMode(path, FPDF_FILLMODE_NONE, 1);
+    FPDFPage_InsertObject(page, path);
+    k += c;
+  }
+  ok = ok && FPDFPage_GenerateContent(page);
+  FPDF_ClosePage(page);
+  return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+struct FileWriter : FPDF_FILEWRITE {
+  FILE* f;
+};
+
+static int writeBlock(FPDF_FILEWRITE* self, const void* data, unsigned long size) {
+  return fwrite(data, 1, size, static_cast<FileWriter*>(self)->f) == size ? 1 : 0;
+}
+
+// Saves the document to `path`. Incremental: the original bytes are kept as
+// they are and the changes appended, so earlier digital signatures still
+// verify (and show what was added after them).
+JNIEXPORT jboolean JNICALL Java_expo_modules_pdfreader_Pdfium_saveIncremental(JNIEnv* e, jclass, jlong handle,
+                                                                              jstring path) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  const char* p = e->GetStringUTFChars(path, nullptr);
+  FILE* f = fopen(p, "wb");
+  e->ReleaseStringUTFChars(path, p);
+  if (!f) return JNI_FALSE;
+  FileWriter w{};
+  w.version = 1;
+  w.WriteBlock = writeBlock;
+  w.f = f;
+  bool ok = FPDF_SaveAsCopy(reinterpret_cast<Document*>(handle)->doc, &w, FPDF_INCREMENTAL);
+  ok = (fclose(f) == 0) && ok;
+  return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+}  // extern "C"

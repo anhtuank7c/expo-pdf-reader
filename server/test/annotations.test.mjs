@@ -1,0 +1,135 @@
+// Backup of highlights, notes, handwriting, bookmarks and reading progress:
+// two devices of one user, last write wins, deletions travel, pages read
+// stay read, and one user never sees another's.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+
+import { createApp } from '../src/app.js';
+import { hashPassword, randomId } from '../src/crypto.js';
+import { localKeyProvider } from '../src/keys.js';
+import { licenseSigner } from '../src/licenses.js';
+import { createStore } from '../src/store.js';
+
+const PASSWORD = randomId(12);
+let dir, server, base, store;
+
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-annotations-'));
+  store = createStore(path.join(dir, 'data'));
+  const keys = localKeyProvider({ dataDir: store.dir, env: {}, log: () => {} });
+  const signer = licenseSigner({ dataDir: store.dir, env: {}, log: () => {} });
+  store.db.users.u1 = { id: 'u1', email: 'a@example.test', password: hashPassword(PASSWORD) };
+  store.db.users.u2 = { id: 'u2', email: 'b@example.test', password: hashPassword(PASSWORD) };
+  const app = createApp({ store, keys, signer, log: () => {} });
+  await new Promise((r) => (server = app.listen(0, '127.0.0.1', r)));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => {
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function login(email) {
+  const r = await fetch(`${base}/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) });
+  const { token } = await r.json();
+  let since = 0;
+  return async (annotations = [], progress = []) => {
+    const res = await fetch(`${base}/v1/annotations/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ since, annotations, progress }),
+    });
+    const body = await res.json();
+    if (res.ok) since = body.now;
+    return { status: res.status, ...body };
+  };
+}
+
+const highlight = (id, updatedAt, extra = {}) => ({
+  id,
+  doc: 'pdf:0a1b2c',
+  page: 3,
+  kind: 'highlight',
+  color: '#FFEB3B',
+  rects: [[0.1, 0.2, 0.5, 0.23]],
+  text: 'Mọi hiện hữu xuất hiện trong Tâm Trí',
+  note: '',
+  createdAt: updatedAt,
+  updatedAt,
+  deleted: false,
+  ...extra,
+});
+
+describe('annotation backup', () => {
+  test('one device saves, the other gets it; the newer edit wins; deletions travel', async () => {
+    const phone = await login('a@example.test');
+    const tablet = await login('a@example.test');
+    const t0 = Date.now();
+    assert.equal((await phone([highlight('h1', t0)])).accepted, 1);
+
+    const first = await tablet();
+    assert.equal(first.annotations.length, 1);
+    assert.equal(first.annotations[0].text, 'Mọi hiện hữu xuất hiện trong Tâm Trí');
+
+    // The tablet adds a note to it; the phone sends an older edit later.
+    await tablet([highlight('h1', t0 + 2000, { note: 'quan trọng' })]);
+    const stale = await phone([highlight('h1', t0 + 1000, { color: '#00FF00' })]);
+    assert.equal(stale.accepted, 0);
+    const fromTablet = stale.annotations.find((a) => a.id === 'h1');
+    assert.equal(fromTablet.note, 'quan trọng');
+
+    // Deleted on the phone: a newer tombstone.
+    await phone([highlight('h1', t0 + 3000, { deleted: true })]);
+    const later = await tablet();
+    assert.equal(later.annotations.find((a) => a.id === 'h1').deleted, true);
+    // Nothing new: nothing comes back.
+    assert.equal((await tablet()).annotations.length, 0);
+  });
+
+  test('pages read on either device stay read', async () => {
+    const phone = await login('a@example.test');
+    const tablet = await login('a@example.test');
+    const bits = (pages) => {
+      const b = Buffer.alloc(4);
+      pages.forEach((p) => (b[p >> 3] |= 1 << (p & 7)));
+      return b.toString('base64');
+    };
+    const t = Date.now();
+    await phone([], [{ doc: 'book:abc', page: 5, pageCount: 30, read: bits([1, 2, 5]), updatedAt: t }]);
+    // The tablet read other pages, and knew nothing newer about the position.
+    const r = await tablet([], [{ doc: 'book:abc', page: 20, pageCount: 30, read: bits([20, 21]), updatedAt: t - 1 }]);
+    const p = await phone();
+    const merged = Buffer.from((p.progress.find((x) => x.doc === 'book:abc') ?? store.db.annotations.u1.progress['book:abc']).read, 'base64');
+    for (const page of [1, 2, 5, 20, 21]) assert.ok(merged[page >> 3] & (1 << (page & 7)), `page ${page}`);
+    assert.equal(store.db.annotations.u1.progress['book:abc'].page, 5); // the newer position
+    assert.equal(r.status, 200);
+  });
+
+  test('another user sees none of it; bad items are refused, not stored', async () => {
+    const other = await login('b@example.test');
+    const r = await other([
+      highlight('../../etc', Date.now()),
+      highlight('ok1', Date.now(), { doc: 'javascript:alert(1)' }),
+      highlight('ok2', Date.now(), { kind: 'script' }),
+    ]);
+    assert.equal(r.rejected, 3);
+    assert.equal(r.annotations.length, 0);
+    assert.equal(store.db.annotations.u2?.items?.['ok1'], undefined);
+    // An id already used for another document by this user is not overwritten.
+    const mine = await login('a@example.test');
+    await mine([highlight('shared', Date.now())]);
+    const clash = await mine([highlight('shared', Date.now() + 10, { doc: 'pdf:ffff' })]);
+    assert.equal(clash.rejected, 1);
+  });
+
+  test('without a session: 401; too many at once: 413', async () => {
+    const r = await fetch(`${base}/v1/annotations/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(r.status, 401);
+    const sync = await login('a@example.test');
+    const many = Array.from({ length: 501 }, (_, i) => highlight(`m${i}`, Date.now()));
+    assert.equal((await sync(many)).status, 413);
+  });
+});

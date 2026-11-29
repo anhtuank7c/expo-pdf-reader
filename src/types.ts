@@ -1,0 +1,152 @@
+/** A highlight, a note written on the page, handwriting, or a bookmark. Stored on the phone (SQLite). */
+export type Annotation = {
+  /** Empty to create one. */
+  id: string;
+  /** The document: `docKey` from `onLoad`. */
+  doc: string;
+  page: number;
+  kind: 'highlight' | 'note' | 'ink' | 'bookmark';
+  /** #RRGGBB */
+  color: string;
+  /** Highlight boxes, normalized to the page: [left, top, right, bottom], 0..1 from the top left. */
+  rects: [number, number, number, number][];
+  /** The highlighted text. */
+  text: string;
+  /** What the reader wrote (a note, or the note of a highlight; a bookmark's title). */
+  note: string;
+  /** Handwriting: strokes of x, y pairs (normalized), width as a fraction of the page width. */
+  ink: { width: number; strokes: number[][] } | null;
+  /** Where a note sits on the page (its top left, normalized). */
+  x: number;
+  y: number;
+  createdAt: number;
+  updatedAt: number;
+  deleted: boolean;
+};
+
+/** What the phone makes of a link, from its form alone (LinkSafety). */
+export type LinkSafety = {
+  /** `danger`: not opened unless the reader insists; `caution`: worth a look; `safe`: nothing suspicious in its form. */
+  level: 'safe' | 'caution' | 'danger';
+  /** Why, in plain words (empty when safe). */
+  reasons: string[];
+  scheme: string;
+  /** Where the link really goes. */
+  host?: string;
+  /** The domain the page shows over the link, when it shows one. */
+  shownHost?: string;
+};
+
+/** The server's verdict on a link (block list, Google Safe Browsing). */
+export type LinkCheck = { verdict: 'safe' | 'malicious' | 'unknown'; threats?: string[]; source: string; blocked?: string };
+
+/** Something on a page that can be tapped: a link, an address, a number, a date, a code. */
+export type PageTarget = {
+  /** uri, page (another page of the document), email, phone, date (value: YYYY-MM-DD), launch / remote (never followed), code */
+  kind: 'uri' | 'page' | 'email' | 'phone' | 'address' | 'date' | 'launch' | 'remote' | 'code' | 'other';
+  value: string;
+  /** What the page shows there. */
+  text: string;
+  /** link: the document's own link; text: found in its text; code: a QR code or barcode on the page. */
+  source: 'link' | 'text' | 'code';
+  /** For codes: QR_CODE, EAN_13, CODE_128… */
+  format?: string;
+  /** For codes: what it holds. */
+  contentType?: 'url' | 'payment' | 'wifi' | 'contact' | 'email' | 'phone' | 'scheme' | 'text';
+  rects: [number, number, number, number][];
+  page: number;
+  safety?: LinkSafety;
+  /** For payment codes (VietQR / EMVCo): name, bank (BIN), account, amount, currency, purpose, city. */
+  payment?: Record<string, string>;
+};
+
+/** A step that undo or redo would take back or do again. */
+export type UndoStep =
+  | { action: 'add' | 'edit' | 'delete' | 'stroke'; kind: Annotation['kind']; page: number; id: string }
+  | { action: 'group'; kind: Annotation['kind'] | 'mixed'; count: number }
+  /** Signing a copy (digitally, or handwriting written into it). */
+  | { action: 'sign' | 'handwriting'; kind: 'file'; file: string; sent: boolean };
+
+/**
+ * A signature drawn once: strokes of x, y pairs from 0 to 1 over its own box.
+ * `aspect`: the box's height over its width; `pen`: the pen's width over the box's.
+ */
+export type SavedSignature = { id?: string; color: string; aspect: number; pen: number; strokes: number[][]; createdAt?: number };
+
+/** How a copy was made: what was put in it, on which pages, and from which file. */
+export type FileOrigin = {
+  path: string;
+  action: 'sign' | 'handwriting';
+  input: string;
+  inputExists: boolean;
+  /** Marked as sent: it can no longer be taken back. */
+  sent: boolean;
+  signer: string;
+  at: number;
+  pages: number[];
+};
+
+export type HistoryState = { doc: string; canUndo: boolean; canRedo: boolean; undo: UndoStep | null; redo: UndoStep | null };
+
+/** What was undone. For signing: the copy was deleted, reopen `reopen`. */
+export type UndoResult = UndoStep & { reopen?: string; removed?: string };
+
+export type ReadingProgress ={ page: number; pageCount: number; readPages: number; updatedAt: number };
+
+/** A digital signature of the document, checked on the phone. */
+export type PdfSignature = {
+  index: number;
+  subFilter: string;
+  reason: string;
+  /** Signing time (ms): the signed attribute, else /M. */
+  signingTime?: number | null;
+  time?: number | null;
+  /**
+   * `valid`: the signed revision is exactly as signed and the signature
+   * matches the signer's certificate. `invalid`: changed after signing, or a
+   * wrong signature. `unsupported` / `unreadable`: could not be checked.
+   */
+  integrity: 'valid' | 'invalid' | 'unsupported' | 'unreadable';
+  problem?: string | null;
+  /** false: more was appended after this signature (often further signatures). */
+  coversWholeDocument?: boolean;
+  revisionLength?: number;
+  signer?: {
+    name: string | null;
+    organization: string | null;
+    unit: string | null;
+    locality: string | null;
+    /** Vietnamese certificates: "MST:<tax code>" or "CCCD:<id>". */
+    id: string | null;
+    email: string | null;
+  };
+  issuer?: string | null;
+  serial?: string;
+  validFrom?: number;
+  validTo?: number;
+  certificateValidAtSigning?: boolean | null;
+  /** Names of the chain, signer first. */
+  chain?: string[];
+  /** The chain leads to a root Android trusts, or to one of `trustedRoots`. */
+  trusted?: boolean;
+  digest?: string;
+  algorithm?: string;
+  docMdp?: number | null;
+};
+
+export type SignOptions = {
+  /** Page of the visible stamp (0-based). */
+  page: number;
+  /** Where the stamp goes, normalized: [left, top, right, bottom]. null: an invisible signature. */
+  rect: [number, number, number, number] | null;
+  reason?: string;
+  location?: string;
+  contact?: string;
+  /** The document's `docKey`: signing becomes an undo step on it (until `markSent`). */
+  doc?: string;
+} & (
+  /** A certificate installed in Android, from `chooseCertificate()`. */
+  | { alias: string }
+  /** A .p12 / .pfx file and its password. */
+  | { pkcs12: string; password: string }
+);

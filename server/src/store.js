@@ -1,0 +1,59 @@
+// Storage of the sample server: one JSON file and a folder of sealed books.
+// Enough to run the demo and the tests; a real deployment uses a database for
+// the records, a KMS for the master keys and object storage (S3, R2) for the
+// sealed books, which can then be served by a CDN.
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { DEFAULT_GRANT } from './licenses.js';
+
+export function createStore(dir) {
+  fs.mkdirSync(path.join(dir, 'books'), { recursive: true });
+  const file = path.join(dir, 'db.json');
+  const db = fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, 'utf8'))
+    : { users: {}, devices: {}, books: {}, keys: {}, entitlements: {}, licenses: {} };
+  // Older databases: entitlements were a list of book ids per user.
+  for (const [userId, value] of Object.entries(db.entitlements)) {
+    if (Array.isArray(value)) {
+      db.entitlements[userId] = Object.fromEntries(value.map((bookId) => [bookId, { ...DEFAULT_GRANT, grantedAt: 0 }]));
+    }
+  }
+  const save = () => {
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+    fs.renameSync(tmp, file);
+  };
+
+  return {
+    dir,
+    db,
+    save,
+    sealedPath: (bookId) => path.join(dir, 'books', `${bookId}.sealed`),
+    tmpDir() {
+      const t = path.join(dir, 'tmp');
+      fs.mkdirSync(t, { recursive: true });
+      return t;
+    },
+
+    userByEmail: (email) => Object.values(db.users).find((u) => u.email === email.toLowerCase()),
+    devicesOf: (userId) => Object.values(db.devices).filter((d) => d.userId === userId && !d.revokedAt),
+    grantOf: (userId, bookId) => db.entitlements[userId]?.[bookId] ?? null,
+    /**
+     * Something that looks wrong (failed attestation, hooking tools, the
+     * daily quota): appended to alerts.jsonl, listed by GET /admin/alerts.
+     */
+    alert(entry) {
+      fs.appendFileSync(path.join(dir, 'alerts.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+    },
+    alerts(limit = 200) {
+      const file = path.join(dir, 'alerts.jsonl');
+      if (!fs.existsSync(file)) return [];
+      return fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).slice(-limit).map((l) => JSON.parse(l)).reverse();
+    },
+    /** Appends to audit.jsonl: who did what to which record. */
+    audit(entry) {
+      fs.appendFileSync(path.join(dir, 'audit.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+    },
+  };
+}

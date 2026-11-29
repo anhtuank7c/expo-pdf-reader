@@ -1,0 +1,18 @@
+node_modules/
+third-party/
+lib/
+# Native build output
+android/build/
+android/.cxx/
+example/android/
+example/ios/
+example/.expo/
+# Books and documents used for local testing: never commit them.
+fixtures/
+*.pdf
+build.log
+server/bench-results.jsonl
+server/data/
+.env*.local
+.gradle/
+.vscode/

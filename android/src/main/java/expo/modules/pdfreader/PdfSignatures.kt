@@ -1,0 +1,289 @@
+package expo.modules.pdfreader
+
+import java.io.ByteArrayInputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Reads and checks the digital signatures of a PDF (PAdES / PKCS #7):
+ *
+ *  - integrity: the signed byte ranges hash to the digest in the signature,
+ *    and the signature over the signed attributes verifies with the signer's
+ *    certificate, so the signed revision is exactly as it was signed;
+ *  - coverage: whether the signature covers the whole file, or later
+ *    revisions were appended (further signatures, or changes);
+ *  - the signer: name, organization, tax code (MST) or ID (CCCD) from the
+ *    certificate, its issuer, and whether it was valid at signing time;
+ *  - trust: whether the chain leads to a trusted root: the Android system
+ *    roots, plus the roots the app passes (Vietnamese CAs chain up to the
+ *    national root, which Android does not ship).
+ *
+ * Not checked: revocation (OCSP, CRL) and timestamps.
+ */
+object PdfSignatures {
+  /** Reads [length] bytes at [position] of the document. */
+  fun interface Bytes {
+    fun read(position: Long, length: Int): ByteArray
+  }
+
+  fun verifyAll(handle: Long, fileLength: Long, bytes: Bytes, trustedRoots: List<X509Certificate> = emptyList()): List<Map<String, Any?>> {
+    return check(collect(handle), fileLength, bytes, trustedRoots)
+  }
+
+  class Found(val contents: ByteArray, val range: IntArray, val base: Map<String, Any?>)
+
+  /** What the document says of its signatures: quick, on PDFium's thread. */
+  fun collect(handle: Long): List<Found> = (0 until Pdfium.signatureCount(handle)).map { i ->
+    Found(
+      Pdfium.signatureContents(handle, i) ?: ByteArray(0),
+      Pdfium.signatureByteRange(handle, i) ?: IntArray(0),
+      linkedMapOf<String, Any?>(
+        "index" to i,
+        "subFilter" to Pdfium.signatureField(handle, i, 0),
+        "reason" to Pdfium.signatureField(handle, i, 1),
+        "time" to parsePdfDate(Pdfium.signatureField(handle, i, 2))?.time?.toDouble(),
+        "docMdp" to Pdfium.signatureField(handle, i, 3)?.toIntOrNull(),
+      ),
+    )
+  }
+
+  /** Hashes and checks them: every signature reads the document it covers, so not on the render thread. */
+  fun check(found: List<Found>, fileLength: Long, bytes: Bytes, trustedRoots: List<X509Certificate> = emptyList()): List<Map<String, Any?>> {
+    return found.map { f ->
+      val base = f.base
+      try {
+        base + verify(f.contents, f.range, fileLength, bytes, trustedRoots, base["time"] as Double?)
+      } catch (e: Exception) {
+        base + mapOf("integrity" to "unreadable", "problem" to (e.message ?: e.javaClass.simpleName))
+      }
+    }
+  }
+
+  private val CERT_FACTORY: CertificateFactory = CertificateFactory.getInstance("X.509")
+
+  private fun verify(
+    contents: ByteArray, range: IntArray, fileLength: Long, bytes: Bytes,
+    trustedRoots: List<X509Certificate>, pdfTime: Double?,
+  ): Map<String, Any?> {
+    if (range.size != 4) return mapOf("integrity" to "unreadable", "problem" to "no byte range")
+    val ci = Der.parse(contents)
+    if (ci[0].oid() != "1.2.840.113549.1.7.2") return mapOf("integrity" to "unsupported", "problem" to "not a CMS SignedData")
+    val sd = ci.child(0)!![0]
+    val certs = sd.child(0)?.children?.filter { it.tag == Der.SEQUENCE }?.map {
+      CERT_FACTORY.generateCertificate(ByteArrayInputStream(it.raw)) as X509Certificate
+    } ?: emptyList()
+    val encap = sd.children.first { it.tag == Der.SEQUENCE && it.children.firstOrNull()?.tag == Der.OID }
+    val eContent = encap.child(0)?.children?.firstOrNull()?.value
+    val si = sd.children.last { it.tag == Der.SET }[0]
+
+    // The signer's certificate: by issuer and serial, or by key identifier.
+    val sid = si[1]
+    val signer = certs.firstOrNull { c ->
+      if (sid.tag == Der.SEQUENCE) c.serialNumber == sid[1].bigInt() && c.issuerX500Principal == javax.security.auth.x500.X500Principal(sid[0].raw)
+      else c.getExtensionValue("2.5.29.14")?.let { Der.parse(Der.parse(it).value).value.contentEquals(sid.value) } == true
+    } ?: return mapOf("integrity" to "invalid", "problem" to "the signer's certificate is not in the signature")
+
+    val digestOid = si[2][0].oid()
+    val hashName = HASHES[digestOid] ?: return mapOf("integrity" to "unsupported", "problem" to "digest $digestOid")
+    val docHash = MessageDigest.getInstance(hashName).let { md ->
+      streamRanges(range, bytes) { md.update(it) }
+      md.digest()
+    }
+    val attrs = si.child(0)
+    val sigAlgIndex = si.children.indexOfFirst { it === attrs } .let { if (it >= 0) it + 1 else 3 }
+    val sigAlg = si[sigAlgIndex][0].oid()
+    val sigValue = si[sigAlgIndex + 1].value
+    val algorithm = signatureAlgorithm(sigAlg, hashName, signer)
+      ?: return mapOf("integrity" to "unsupported", "problem" to "signature algorithm $sigAlg")
+
+    var signingTime: Long? = null
+    val problems = ArrayList<String>()
+    val verifier = Signature.getInstance(algorithm)
+    verifier.initVerify(signer.publicKey)
+    if (attrs != null) {
+      var messageDigest: ByteArray? = null
+      for (a in attrs.children) {
+        when (a[0].oid()) {
+          "1.2.840.113549.1.9.4" -> messageDigest = a[1][0].value
+          "1.2.840.113549.1.9.5" -> signingTime = parseAsn1Time(a[1][0])?.time
+        }
+      }
+      if (messageDigest == null || !MessageDigest.isEqual(messageDigest, docHash)) problems += "the document was changed after it was signed"
+      // The signature covers the attributes encoded as a SET.
+      val signed = attrs.raw.also { it[0] = Der.SET.toByte() }
+      verifier.update(signed)
+    } else if (eContent != null) {
+      // adbe.pkcs7.sha1: the signed content is the document digest.
+      if (!MessageDigest.isEqual(eContent, MessageDigest.getInstance("SHA-1").let { md -> streamRanges(range, bytes) { md.update(it) }; md.digest() })) {
+        problems += "the document was changed after it was signed"
+      }
+      verifier.update(eContent)
+    } else {
+      streamRanges(range, bytes) { verifier.update(it) }
+    }
+    if (!verifier.verify(sigValue)) problems += "the signature does not match the signer's key"
+
+    // When: the signed attribute, else /M of the signature dictionary.
+    val at = signingTime ?: pdfTime?.toLong()
+    val validAtSigning = at?.let { !Date(it).before(signer.notBefore) && !Date(it).after(signer.notAfter) }
+    val chain = chainOf(signer, certs)
+    val trusted = trustedChain(chain, trustedRoots)
+    val subject = names(signer.subjectX500Principal.encoded)
+    val issuer = names(signer.issuerX500Principal.encoded)
+    val revisionEnd = range[2].toLong() + range[3]
+    return mapOf(
+      "integrity" to if (problems.isEmpty()) "valid" else "invalid",
+      "problem" to problems.joinToString("; ").ifEmpty { null },
+      "coversWholeDocument" to (revisionEnd == fileLength),
+      "revisionLength" to revisionEnd.toDouble(),
+      "signingTime" to at?.toDouble(),
+      "signer" to mapOf(
+        "name" to (subject["CN"] ?: subject["O"]),
+        "organization" to subject["O"],
+        "unit" to subject["OU"],
+        "locality" to listOfNotNull(subject["L"], subject["ST"]).joinToString(", ").ifEmpty { null },
+        // Vietnamese certificates carry "MST:<tax code>" or "CCCD:<id>" in UID.
+        "id" to subject["UID"],
+        "email" to subject["E"],
+      ),
+      "issuer" to (issuer["CN"] ?: issuer["O"]),
+      "serial" to signer.serialNumber.toString(16).uppercase(),
+      "validFrom" to signer.notBefore.time.toDouble(),
+      "validTo" to signer.notAfter.time.toDouble(),
+      "certificateValidAtSigning" to validAtSigning,
+      "chain" to chain.map { names(it.subjectX500Principal.encoded)["CN"] ?: it.subjectX500Principal.name },
+      "trusted" to trusted,
+      "digest" to hashName,
+      "algorithm" to algorithm,
+    )
+  }
+
+  private val HASHES = mapOf(
+    "1.3.14.3.2.26" to "SHA-1",
+    "2.16.840.1.101.3.4.2.1" to "SHA-256",
+    "2.16.840.1.101.3.4.2.2" to "SHA-384",
+    "2.16.840.1.101.3.4.2.3" to "SHA-512",
+  )
+
+  private fun signatureAlgorithm(oid: String, hash: String, signer: X509Certificate): String? {
+    val h = hash.replace("-", "")
+    return when (oid) {
+      "1.2.840.113549.1.1.1" -> "${h}withRSA"
+      "1.2.840.113549.1.1.5" -> "SHA1withRSA"
+      "1.2.840.113549.1.1.11" -> "SHA256withRSA"
+      "1.2.840.113549.1.1.12" -> "SHA384withRSA"
+      "1.2.840.113549.1.1.13" -> "SHA512withRSA"
+      "1.2.840.10045.2.1", "1.2.840.10045.4.1" -> "${h}withECDSA"
+      "1.2.840.10045.4.3.2" -> "SHA256withECDSA"
+      "1.2.840.10045.4.3.3" -> "SHA384withECDSA"
+      "1.2.840.10045.4.3.4" -> "SHA512withECDSA"
+      else -> if (signer.publicKey.algorithm == "EC") "${h}withECDSA" else null
+    }
+  }
+
+  private fun streamRanges(range: IntArray, bytes: Bytes, sink: (ByteArray) -> Unit) {
+    for (k in 0 until 2) {
+      var pos = range[k * 2].toLong()
+      var left = range[k * 2 + 1].toLong()
+      while (left > 0) {
+        val n = minOf(left, 1L shl 20).toInt()
+        sink(bytes.read(pos, n))
+        pos += n
+        left -= n
+      }
+    }
+  }
+
+  /* --- certificates ------------------------------------------------------------------ */
+
+  /** Signer first, up the issuers found in the signature. */
+  private fun chainOf(leaf: X509Certificate, bag: List<X509Certificate>): List<X509Certificate> {
+    val chain = arrayListOf(leaf)
+    var cur = leaf
+    while (chain.size < 8 && cur.subjectX500Principal != cur.issuerX500Principal) {
+      val next = bag.firstOrNull { it.subjectX500Principal == cur.issuerX500Principal && it !in chain && verifies(cur, it) } ?: break
+      chain += next
+      cur = next
+    }
+    return chain
+  }
+
+  private fun verifies(cert: X509Certificate, issuer: X509Certificate) = try {
+    cert.verify(issuer.publicKey)
+    true
+  } catch (_: Exception) {
+    false
+  }
+
+  private val systemRoots: List<X509Certificate> by lazy {
+    try {
+      val ks = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+      ks.aliases().toList().mapNotNull { ks.getCertificate(it) as? X509Certificate }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  /** True when the chain ends at (or is issued by) a trusted root. */
+  private fun trustedChain(chain: List<X509Certificate>, extra: List<X509Certificate>): Boolean {
+    val top = chain.last()
+    return (extra + systemRoots).any { root ->
+      root == top || (root.subjectX500Principal == top.issuerX500Principal && verifies(top, root))
+    }
+  }
+
+  private val NAMES = mapOf(
+    "2.5.4.3" to "CN", "2.5.4.10" to "O", "2.5.4.11" to "OU", "2.5.4.7" to "L", "2.5.4.8" to "ST",
+    "2.5.4.6" to "C", "0.9.2342.19200300.100.1.1" to "UID", "1.2.840.113549.1.9.1" to "E", "2.5.4.5" to "SERIALNUMBER",
+  )
+
+  /** Attributes of an X.500 name (DER), the first of each kind. */
+  fun names(der: ByteArray): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    for (rdn in Der.parse(der).children) for (atv in rdn.children) {
+      val key = NAMES[atv[0].oid()] ?: continue
+      if (key !in out) out[key] = atv[1].string()
+    }
+    return out
+  }
+
+  /* --- dates ------------------------------------------------------------------------------ */
+
+  /** A PDF date: D:YYYYMMDDHHmmSSOHH'mm'. */
+  fun parsePdfDate(s: String?): Date? {
+    val m = Regex("D:(\\d{4})(\\d{2})?(\\d{2})?(\\d{2})?(\\d{2})?(\\d{2})?([Z+-])?(\\d{2})?'?(\\d{2})?").find(s ?: return null) ?: return null
+    val g = m.groupValues
+    val cal = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    cal.clear()
+    cal.set(g[1].toInt(), (g[2].ifEmpty { "1" }).toInt() - 1, (g[3].ifEmpty { "1" }).toInt(),
+      (g[4].ifEmpty { "0" }).toInt(), (g[5].ifEmpty { "0" }).toInt(), (g[6].ifEmpty { "0" }).toInt())
+    val offset = ((g[8].ifEmpty { "0" }).toInt() * 60 + (g[9].ifEmpty { "0" }).toInt()) * 60_000L
+    return Date(cal.timeInMillis - when (g[7]) { "+" -> offset; "-" -> -offset; else -> 0 })
+  }
+
+  private fun parseAsn1Time(el: Der.El): Date? {
+    val s = String(el.value, Charsets.US_ASCII)
+    val f = if (el.tag == Der.UTC_TIME) "yyMMddHHmmss" else "yyyyMMddHHmmss"
+    return try {
+      SimpleDateFormat(f, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(s.removeSuffix("Z").take(f.length))
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /** "D:20261128233000+07'00'" for now, in the phone's time zone. */
+  fun pdfDate(date: Date): String {
+    val tz = TimeZone.getDefault()
+    val off = tz.getOffset(date.time) / 60_000
+    val sign = if (off >= 0) "+" else "-"
+    val base = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = tz }.format(date)
+    return "D:$base$sign%02d'%02d'".format(kotlin.math.abs(off) / 60, kotlin.math.abs(off) % 60)
+  }
+}

@@ -1,0 +1,492 @@
+// The secure book API.
+//
+//   POST   /v1/auth/login                 email + password → session token
+//   POST   /v1/auth/device                a new session for a registered device (signed, no password)
+//   POST   /v1/auth/logout
+//   GET    /v1/attestation/challenge      a one-time challenge for key attestation
+//   POST   /v1/devices                    register the device's public keys (signed, attested)
+//   DELETE /v1/devices/:id                revoke a device
+//   GET    /v1/license-key                public key that signs licenses (ECDSA P-256)
+//   GET    /v1/books                      books the user may read, with their rights
+//   POST   /v1/books/:id/license          signed license: rights, watermark, content key wrapped to the device
+//   GET    /v1/licenses/:id               is this license still in force (signed)
+//   POST   /v1/ai/ask                     the reading assistant: summaries and questions about pages (Claude)
+//   POST   /v1/links/check                is a link safe to open (block list, Google Safe Browsing)
+//   POST   /v1/annotations/sync           back up highlights, notes, handwriting, bookmarks, progress
+//   GET    /v1/books/:id/chunks?from&count  sealed chunks (signed, licensed)
+//
+// "Signed" requests carry, besides `Authorization: Bearer <session>`:
+//   X-Device-Id, X-Timestamp (ms), X-Nonce, X-Signature, and X-License-Id for chunks.
+// A stolen session token or a copied URL is useless without the device's
+// private key, which never leaves the phone's secure hardware.
+import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+import {
+  CHUNK_SIZE,
+  SEALED_CHUNK_SIZE,
+  canonicalRequest,
+  checkPassword,
+  checkSignKey,
+  checkWrapKey,
+  importPublicKey,
+  randomId,
+  verifySignature,
+  wrapContentKey,
+} from './crypto.js';
+import { adminRouter } from './admin.js';
+import { verifyAttestation } from './attestation.js';
+import { mountAI } from './ai.js';
+import { mountAnnotations } from './annotations.js';
+import { mountLinks } from './links.js';
+import { grantActive, maskEmail } from './licenses.js';
+import { secureKeyWrapper } from './securekey.js';
+
+export const DEFAULT_LIMITS = {
+  sessionMs: 60 * 60 * 1000,
+  /** A license with offlineDays = 0 still lasts this long (it is renewed online). */
+  onlineLicenseMs: 60 * 60 * 1000,
+  clockSkewMs: 60 * 1000,
+  maxDevices: 3,
+  maxChunksPerRequest: 8,
+  /**
+   * Token bucket per device, in chunks (256 KiB): 32 MB at once, 4 MB/s
+   * after that. A scanned page is about 1 MB, so fast scrolling fits; the
+   * daily quota below is what stops scraping.
+   */
+  burstChunks: 128,
+  chunksPerSecond: 16,
+  /** Chunks per device and book per day, as a multiple of the book's size. */
+  dailyBookFraction: 1.5,
+};
+
+/**
+ * `keys`: the master key provider (keys.js). `signer`: signs licenses
+ * (licenses.js). Both are required: there is no unprotected mode.
+ */
+/**
+ * `attestation.mode`: 'off', 'log' (check, record, alert, but serve) or
+ * 'require' (refuse devices that fail: emulators, unlocked bootloaders,
+ * software keystores, other apps). `revoked`, `packages` and
+ * `signatureDigests` go to verifyAttestation (attestation.js).
+ */
+export function createApp({
+  store,
+  keys,
+  signer,
+  adminTokens = [],
+  attestation = { mode: 'log' },
+  /** 'log' (record and alert) or 'require' (no license while a debugger or hooking tool runs). */
+  integrityMode = 'log',
+  /**
+   * Play Integrity / App Attest at registration (platform-integrity.js):
+   * { mode: off|log|require, verifiers: { play?, appattest? } }.
+   */
+  platformIntegrity = { mode: 'off', verifiers: {} },
+  /** The reading assistant (ai.js): { client (Anthropic), model?, effort?, dailyLimit? }, or null. */
+  ai = null,
+  /** Google Safe Browsing API key for /v1/links/check (links.js); none: block list only. */
+  safeBrowsingKey = null,
+  /** fetch used for Safe Browsing (tests replace it). */
+  linksFetch = globalThis.fetch,
+  now = () => Date.now(),
+  limits = {},
+  log = console.log,
+} = {}) {
+  if (!keys || !signer) throw new Error('createApp needs keys and signer');
+  const L = { ...DEFAULT_LIMITS, ...limits };
+  const { db } = store;
+  const sessions = new Map(); // sha256(token) → { userId, expiresAt }
+  const seenNonces = new Map(); // `${deviceId}:${nonce}` → expiry
+  const buckets = new Map(); // deviceId → { tokens, at }
+  const daily = new Map(); // `${day}:${deviceId}:${bookId}` → chunks
+  const challenges = new Map(); // challenge → { userId, expiresAt }
+  const attestMode = attestation.mode ?? 'log';
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', false);
+  // Keep the raw body: its hash is part of the signature.
+  const smallJson = express.json({ limit: '64kb', verify: (req, _res, buf) => (req.rawBody = buf) });
+  // The annotation backup parses its own (larger) bodies.
+  app.use((req, res, next) => (req.path === '/v1/annotations/sync' || req.path === '/v1/ai/ask' ? next() : smallJson(req, res, next)));
+
+  const deny = (res, reason, status = 401, code) => {
+    // One answer for every failed check, the reason only in the server log.
+    log(`deny ${status}: ${reason}`);
+    return res.status(status).json({ error: code ?? (status === 429 ? 'rate_limited' : 'unauthorized') });
+  };
+  const tokenKey = (t) => crypto.createHash('sha256').update(t).digest('hex');
+
+  const admin = adminTokens.length ? adminRouter({ store, keys, tokens: adminTokens, now, log }) : null;
+  if (admin) app.use('/admin', admin);
+
+  /**
+   * Tampering signals from the app (IntegrityCheck.kt), in the signed body of
+   * license requests and license checks: recorded on the device, alerted,
+   * and in require mode a debugger or hooking tool gets a 403. True when the
+   * request was refused (the response is sent).
+   */
+  const refuseTampering = (req, res, bookId) => {
+    const signals = req.body?.integrity && typeof req.body.integrity === 'object' ? req.body.integrity : {};
+    const flags = Object.keys(signals).filter((k) => signals[k] === true).sort();
+    req.device.integrity = { flags, at: now() };
+    store.save();
+    if (flags.length) store.alert({ type: 'integrity', userId: req.userId, deviceId: req.device.id, bookId, flags });
+    const hooking = flags.filter((f) => ['debugger', 'traced', 'frida', 'xposed'].includes(f));
+    if (integrityMode === 'require' && hooking.length) {
+      res.status(403).json({ error: 'tampering_detected', flags: hooking });
+      return true;
+    }
+    return false;
+  };
+
+  /** Refuses (require mode) or records (log mode) a device that failed attestation. */
+  const untrusted = (device) =>
+    (attestMode === 'require' && device.attestation?.ok !== true) ||
+    (platformIntegrity.mode === 'require' && device.platform?.ok !== true);
+
+  /* --- session --------------------------------------------------------- */
+  const requireSession = (req, res, next) => {
+    const m = /^Bearer (.+)$/.exec(req.get('authorization') ?? '');
+    const s = m && sessions.get(tokenKey(m[1]));
+    if (!s || s.expiresAt < now()) return deny(res, 'no or expired session');
+    req.userId = s.userId;
+    next();
+  };
+
+  /* --- device signature -------------------------------------------------- */
+  // `keyFrom(req)` returns the ECDSA key to check with: the registered
+  // device's, or for registration the key being registered (proof that the
+  // caller holds its private half).
+  const verifyRequest = (req, signKey) => {
+    const timestamp = Number(req.get('x-timestamp'));
+    const nonce = req.get('x-nonce') ?? '';
+    const signature = req.get('x-signature') ?? '';
+    const deviceRef = req.get('x-device-id') ?? 'new';
+    if (!Number.isFinite(timestamp) || Math.abs(now() - timestamp) > L.clockSkewMs) return 'timestamp outside the window';
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return 'bad nonce';
+    const seenKey = `${deviceRef}:${nonce}`;
+    if (seenNonces.has(seenKey)) return 'replayed nonce';
+    const message = canonicalRequest({
+      method: req.method,
+      path: req.originalUrl,
+      timestamp,
+      nonce,
+      licenseId: req.get('x-license-id'),
+      body: req.rawBody,
+    });
+    if (!verifySignature(signKey, message, signature)) return 'bad signature';
+    seenNonces.set(seenKey, now() + 2 * L.clockSkewMs);
+    return null;
+  };
+  setInterval(() => {
+    const t = now();
+    for (const [k, exp] of seenNonces) if (exp < t) seenNonces.delete(k);
+  }, 30_000).unref();
+
+  const requireDevice = (req, res, next) => {
+    const device = db.devices[req.get('x-device-id') ?? ''];
+    if (!device || device.revokedAt || device.userId !== req.userId) return deny(res, 'unknown or revoked device');
+    const problem = verifyRequest(req, importPublicKey(device.signKey));
+    if (problem) return deny(res, problem);
+    req.device = device;
+    next();
+  };
+
+  /* --- rate limits --------------------------------------------------------- */
+  const take = (deviceId, chunks) => {
+    const t = now();
+    const b = buckets.get(deviceId) ?? { tokens: L.burstChunks, at: t };
+    b.tokens = Math.min(L.burstChunks, b.tokens + ((t - b.at) / 1000) * L.chunksPerSecond);
+    b.at = t;
+    buckets.set(deviceId, b);
+    if (b.tokens < chunks) return Math.ceil(((chunks - b.tokens) / L.chunksPerSecond) * 1000);
+    b.tokens -= chunks;
+    return 0;
+  };
+
+  /* --- routes ---------------------------------------------------------------- */
+  app.post('/v1/auth/login', (req, res) => {
+    const { email, password } = req.body ?? {};
+    const user = typeof email === 'string' && store.userByEmail(email);
+    if (!user || typeof password !== 'string' || !checkPassword(password, user.password)) {
+      return deny(res, `login failed for ${String(email)}`);
+    }
+    const token = randomId(32);
+    const expiresAt = now() + L.sessionMs;
+    sessions.set(tokenKey(token), { userId: user.id, expiresAt });
+    res.json({ token, expiresAt });
+  });
+
+  // A registered, non-revoked device gets a new session by signing with its
+  // key: the app never stores the password, and a session that expired (or a
+  // server restart) does not log the reader out.
+  app.post('/v1/auth/device', (req, res) => {
+    const device = db.devices[req.get('x-device-id') ?? ''];
+    if (!device || device.revokedAt) return deny(res, 'device session: unknown or revoked device');
+    const problem = verifyRequest(req, importPublicKey(device.signKey));
+    if (problem) return deny(res, `device session: ${problem}`);
+    const token = randomId(32);
+    const expiresAt = now() + L.sessionMs;
+    sessions.set(tokenKey(token), { userId: device.userId, expiresAt });
+    res.json({ token, expiresAt });
+  });
+
+  app.post('/v1/auth/logout', requireSession, (req, res) => {
+    const m = /^Bearer (.+)$/.exec(req.get('authorization'));
+    sessions.delete(tokenKey(m[1]));
+    res.sendStatus(204);
+  });
+
+  app.get('/v1/attestation/challenge', requireSession, (req, res) => {
+    const challenge = crypto.randomBytes(32).toString('base64');
+    challenges.set(challenge, { userId: req.userId, expiresAt: now() + 5 * 60_000 });
+    res.json({ challenge, mode: attestMode, platform: platformIntegrity.mode });
+  });
+
+  app.post('/v1/devices', requireSession, async (req, res) => {
+    // importKey (optional, Android 9+): an RSA key for secure key import, so
+    // content keys go into the Keystore without ever being in the app.
+    const { name, signKey, wrapKey, importKey, attestation: att } = req.body ?? {};
+    let sign, wrap;
+    try {
+      sign = importPublicKey(signKey);
+      wrap = importPublicKey(wrapKey);
+      checkSignKey(sign);
+      checkWrapKey(wrap);
+      if (importKey) checkWrapKey(importPublicKey(importKey));
+    } catch (e) {
+      return res.status(400).json({ error: 'bad_keys', message: e.message });
+    }
+    const problem = verifyRequest(req, sign);
+    if (problem) return deny(res, `device registration: ${problem}`);
+    // Play Integrity or App Attest: { kind: "play", challenge, token } or
+    // { kind: "appattest", challenge, keyId, attestation }. Checked before key
+    // attestation, which may use (and so consume) the same challenge.
+    let platform = null;
+    if (platformIntegrity.mode !== 'off') {
+      const p = req.body?.platform;
+      const c = p?.challenge && challenges.get(p.challenge);
+      const verifier = p && platformIntegrity.verifiers[p.kind];
+      if (!p) platform = { ok: false, problems: ['no platform integrity'] };
+      else if (!c || c.userId !== req.userId || c.expiresAt < now()) platform = { ok: false, problems: ['unknown or expired challenge'] };
+      else if (p.error && !p.token && !p.attestation) platform = { ok: false, problems: [`the app got no verdict: ${String(p.error).slice(0, 200)}`] };
+      else if (!verifier) platform = { ok: false, problems: [`${p.kind} is not configured on this server`] };
+      else {
+        try {
+          platform = await verifier.verify(p);
+        } catch (e) {
+          platform = { ok: false, problems: [`${p.kind}: ${e.message}`] };
+        }
+      }
+      if (p?.challenge && p.challenge !== att?.challenge) challenges.delete(p.challenge);
+      platform.checkedAt = now();
+      if (!platform.ok) store.alert({ type: 'platform_integrity_failed', userId: req.userId, mode: platformIntegrity.mode, problems: platform.problems });
+      if (!platform.ok && platformIntegrity.mode === 'require') {
+        return res.status(403).json({ error: 'device_not_trusted', problems: platform.problems });
+      }
+    }
+    // Key attestation: both keys generated in secure hardware, with our
+    // challenge, by our app, on a locked and verified device.
+    let checked = null;
+    if (attestMode !== 'off') {
+      const c = att && challenges.get(att.challenge);
+      if (att) challenges.delete(att.challenge);
+      if (!att || !c || c.userId !== req.userId || c.expiresAt < now()) {
+        checked = { ok: false, problems: [att ? 'unknown or expired challenge' : 'no attestation'] };
+      } else {
+        const opts = { challenge: att.challenge, revoked: attestation.revoked, packages: attestation.packages, signatureDigests: attestation.signatureDigests };
+        const sign = verifyAttestation(att.signChain ?? [], { ...opts, publicKey: signKey });
+        const wrap = verifyAttestation(att.wrapChain ?? [], { ...opts, publicKey: wrapKey });
+        const imp = importKey ? verifyAttestation(att.importChain ?? [], { ...opts, publicKey: importKey }) : { ok: true, problems: [] };
+        checked = {
+          ...sign,
+          ok: sign.ok && wrap.ok && imp.ok,
+          problems: [...sign.problems, ...wrap.problems.map((p) => `wrap key: ${p}`), ...imp.problems.map((p) => `import key: ${p}`)],
+        };
+      }
+      checked.checkedAt = now();
+      if (!checked.ok) store.alert({ type: 'attestation_failed', userId: req.userId, mode: attestMode, problems: checked.problems });
+      if (!checked.ok && attestMode === 'require') {
+        return res.status(403).json({ error: 'device_not_trusted', problems: checked.problems });
+      }
+    }
+    if (store.devicesOf(req.userId).length >= L.maxDevices) {
+      return res.status(409).json({ error: 'too_many_devices', max: L.maxDevices });
+    }
+    const id = randomId();
+    db.devices[id] = { id, userId: req.userId, name: String(name ?? 'device').slice(0, 64), signKey, wrapKey, importKey: importKey ?? null, createdAt: now(), attestation: checked, platform };
+    store.save();
+    log(`device ${id} registered for ${req.userId}`);
+    res.status(201).json({ deviceId: id });
+  });
+
+  app.delete('/v1/devices/:id', requireSession, (req, res) => {
+    const device = db.devices[req.params.id];
+    if (!device || device.userId !== req.userId) return res.sendStatus(404);
+    device.revokedAt = now();
+    for (const l of Object.values(db.licenses)) if (l.deviceId === device.id) l.revokedAt = now();
+    store.save();
+    res.sendStatus(204);
+  });
+
+  app.get('/v1/license-key', (_req, res) => {
+    res.json({ algorithm: 'ECDSA P-256 SHA-256 over canonical JSON (sorted keys)', publicKey: signer.publicKey });
+  });
+
+  app.get('/v1/books', requireSession, (req, res) => {
+    const books = Object.entries(db.entitlements[req.userId] ?? {})
+      .filter(([id, g]) => grantActive(g, now()) && db.books[id] && !db.books[id].deletedAt)
+      .map(([id, g]) => {
+        const { title, fileSize, chunkCount } = db.books[id];
+        return { id, title, fileSize, chunkCount, kind: g.kind, rentalEndsAt: g.expiresAt };
+      });
+    res.json(books);
+  });
+
+  app.post('/v1/books/:id/license', requireSession, requireDevice, (req, res) => {
+    const book = db.books[req.params.id];
+    const g = book && !book.deletedAt ? store.grantOf(req.userId, book.id) : null;
+    if (!g || g.revokedAt) return res.sendStatus(404);
+    if (untrusted(req.device)) return res.status(403).json({ error: 'device_not_trusted', problems: req.device.attestation?.problems ?? ['not attested'] });
+    if (refuseTampering(req, res, book.id)) return;
+    if (!grantActive(g, now())) return res.status(403).json({ error: 'rental_ended', endedAt: g.expiresAt });
+    const t = now();
+    const live = (l) => !l.revokedAt && l.expiresAt > t;
+    // Devices holding a live license for this book, besides this one.
+    const others = new Set(
+      Object.values(db.licenses)
+        .filter((l) => live(l) && l.userId === req.userId && l.bookId === book.id && l.deviceId !== req.device.id)
+        .map((l) => l.deviceId),
+    );
+    if (others.size >= g.maxDevices) return res.status(409).json({ error: 'device_limit', max: g.maxDevices });
+    // One live license per device and book.
+    for (const l of Object.values(db.licenses)) {
+      if (l.deviceId === req.device.id && l.bookId === book.id && !l.revokedAt) l.revokedAt = t;
+    }
+    // Offline lease, never past the end of a rental.
+    let expiresAt = t + (g.offlineDays > 0 ? g.offlineDays * 86_400_000 : L.onlineLicenseMs);
+    if (g.kind === 'rental') expiresAt = Math.min(expiresAt, g.expiresAt);
+    const id = randomId();
+    db.licenses[id] = { id, bookId: book.id, deviceId: req.device.id, userId: req.userId, issuedAt: t, expiresAt };
+    store.save();
+
+    const record = db.keys[book.id];
+    const contentKey = keys.unwrap(record, book.id);
+    // Devices with an import key get the content key for their Keystore only
+    // (secureKey); the app cannot read it. Others get it wrapped to their RSA
+    // key (wrappedKey) and keep it in memory.
+    const secureKey = req.device.importKey ? secureKeyWrapper(importPublicKey(req.device.importKey), contentKey) : '';
+    const wrappedKey = req.device.importKey ? '' : wrapContentKey(importPublicKey(req.device.wrapKey), contentKey).toString('base64');
+    contentKey.fill(0);
+    const user = db.users[req.userId];
+    // Everything the app needs, signed: rights and expiry cannot be edited.
+    const document = {
+      v: 1,
+      licenseId: id,
+      bookId: book.id,
+      deviceId: req.device.id,
+      issuedAt: t,
+      expiresAt,
+      rights: {
+        kind: g.kind,
+        rentalEndsAt: g.expiresAt ?? 0,
+        canPrint: g.canPrint,
+        canCopy: g.canCopy,
+        allowScreenshots: g.allowScreenshots ?? false,
+        allowAI: g.allowAI ?? false,
+      },
+      watermark: g.watermark ? `${maskEmail(user.email)} · ${id.slice(0, 8)}` : '',
+      fileSize: book.fileSize,
+      chunkSize: CHUNK_SIZE,
+      sealedChunkSize: SEALED_CHUNK_SIZE,
+      chunkCount: book.chunkCount,
+      noncePrefix: record.noncePrefix,
+      keyDelivery: secureKey ? 'keystore-import' : 'rsa-oaep',
+      secureKey,
+      wrappedKey,
+      cipher: 'AES-256-GCM, nonce = noncePrefix(4) || chunkIndex(8, big-endian), AAD = "<bookId>:<chunkIndex>"',
+    };
+    res.json({ ...document, signature: signer.sign(document) });
+  });
+
+  // Asked by the app when it opens a book online: a license revoked since it
+  // was stored must not keep the cached book readable until its offline end.
+  // The same, with the app's integrity signals (POST, signed body): what the
+  // app calls before reopening a book with a stored license.
+  app.post('/v1/licenses/:id/check', requireSession, requireDevice, (req, res, next) => {
+    const l = db.licenses[req.params.id];
+    if (!l || l.deviceId !== req.device.id) return res.sendStatus(404);
+    if (refuseTampering(req, res, l.bookId)) return;
+    next();
+  }, (req, res) => licenseStatus(req, res));
+
+  app.get('/v1/licenses/:id', requireSession, requireDevice, (req, res) => licenseStatus(req, res));
+
+  function licenseStatus(req, res) {
+    const l = db.licenses[req.params.id];
+    if (!l || l.deviceId !== req.device.id) return res.sendStatus(404);
+    const book = db.books[l.bookId];
+    let status = 'active';
+    if (l.revokedAt) status = 'revoked';
+    else if (l.expiresAt < now()) status = 'expired';
+    else if (!book || book.deletedAt || !grantActive(store.grantOf(req.userId, l.bookId), now())) status = 'revoked';
+    res.json({ status });
+  }
+
+  app.get('/v1/books/:id/chunks', requireSession, requireDevice, (req, res) => {
+    const book = db.books[req.params.id];
+    const license = db.licenses[req.get('x-license-id') ?? ''];
+    if (!book || !license || license.bookId !== book.id || license.deviceId !== req.device.id) return deny(res, 'no license for this device and book');
+    // The device is authenticated by now: telling it why is no leak, and the
+    // reader can show it instead of retrying.
+    if (license.revokedAt) return deny(res, 'license revoked', 403, 'license_revoked');
+    if (license.expiresAt < now()) return deny(res, 'license expired', 403, 'license_expired');
+    if (book.deletedAt || !grantActive(store.grantOf(req.userId, book.id), now())) return deny(res, 'right to read removed or ended', 403, 'access_ended');
+
+    const from = Number(req.query.from);
+    const count = Number(req.query.count ?? 1);
+    if (!Number.isInteger(from) || !Number.isInteger(count) || from < 0 || count < 1 || count > L.maxChunksPerRequest || from + count > book.chunkCount) {
+      return res.status(400).json({ error: 'bad_range' });
+    }
+
+    const wait = take(req.device.id, count);
+    if (wait > 0) {
+      res.set('Retry-After', String(Math.ceil(wait / 1000)));
+      return deny(res, `rate limit for device ${req.device.id}`, 429);
+    }
+    const dayKey = `${new Date(now()).toISOString().slice(0, 10)}:${req.device.id}:${book.id}`;
+    const used = (daily.get(dayKey) ?? 0) + count;
+    if (used > Math.ceil(book.chunkCount * L.dailyBookFraction)) {
+      const tomorrow = new Date(now());
+      tomorrow.setUTCHours(24, 0, 0, 0);
+      res.set('Retry-After', String(Math.ceil((tomorrow.getTime() - now()) / 1000)));
+      if (used - count <= Math.ceil(book.chunkCount * L.dailyBookFraction)) {
+        store.alert({ type: 'daily_quota', userId: req.userId, deviceId: req.device.id, bookId: book.id });
+      }
+      return deny(res, `daily quota for device ${req.device.id}, book ${book.id} (possible scraping)`, 429, 'daily_quota');
+    }
+    daily.set(dayKey, used);
+
+    const start = from * SEALED_CHUNK_SIZE;
+    const lastIndex = from + count - 1;
+    const lastSize = lastIndex === book.chunkCount - 1 ? book.lastSealedSize : SEALED_CHUNK_SIZE;
+    const length = (count - 1) * SEALED_CHUNK_SIZE + lastSize;
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(length),
+      'Cache-Control': 'private, no-store',
+      'X-Chunk-From': String(from),
+      'X-Chunk-Count': String(count),
+    });
+    fs.createReadStream(store.sealedPath(book.id), { start, end: start + length - 1 }).pipe(res);
+  });
+
+  mountAnnotations(app, { store, requireSession, now });
+  mountAI(app, { store, requireSession, now, ai, log });
+  mountLinks(app, { store, requireSession, now, safeBrowsingKey, fetch: linksFetch, log, adminRouterHook: (f) => admin && f(admin) });
+
+  return app;
+}

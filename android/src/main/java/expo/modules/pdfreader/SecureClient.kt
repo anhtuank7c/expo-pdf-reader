@@ -1,0 +1,295 @@
+package expo.modules.pdfreader
+
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+/**
+ * Client of the sample book server (server/README.md): session, device
+ * registration, licenses and signed chunk requests.
+ *
+ * Kept on disk, in the app's private files: the device id per server, and
+ * the licenses (with the content key still wrapped to the Keystore key), so
+ * a cached book opens offline until its license expires.
+ */
+class SecureClient(private val server: String, private val filesDir: File) {
+  class HttpError(val status: Int, message: String) : Exception(message)
+
+  private val dir = File(filesDir, "expo-pdf-reader/${sha256Hex(server.toByteArray()).take(16)}").apply { mkdirs() }
+  private val deviceFile = File(dir, "device.json")
+  private var token: String? = null
+  /** Tampering signals sent with license requests (IntegrityCheck), set by the module. */
+  @Volatile var integrity: () -> JSONObject = { JSONObject() }
+  /**
+   * Play Integrity at registration, when the server asks for it: returns a
+   * token for a nonce, or throws (set by the module when the app gave a
+   * Cloud project number).
+   */
+  @Volatile var playIntegrity: ((nonce: String) -> String)? = null
+  /** Server clock minus ours, from the Date header: signatures carry the server's time. */
+  @Volatile private var clockSkewMs = 0L
+  var deviceId: String? = deviceFile.takeIf { it.exists() }?.let { JSONObject(it.readText()).optString("deviceId") }
+    private set
+
+  class Response(val status: Int, val body: ByteArray, val retryAfterSeconds: Int? = null) {
+    fun json() = JSONObject(String(body))
+    fun array() = JSONArray(String(body))
+  }
+
+  /**
+   * One request. A 401 on a signed-in call (the session expired, or the
+   * server restarted) gets a new session from the device key and is sent again.
+   */
+  fun request(
+    method: String,
+    path: String,
+    json: JSONObject? = null,
+    signed: Boolean = false,
+    licenseId: String? = null,
+  ): Response {
+    val r = send(method, path, json, signed, licenseId)
+    if (r.status == 401 && deviceId != null && !path.startsWith("/v1/auth/") && renewSession()) {
+      return send(method, path, json, signed, licenseId)
+    }
+    return r
+  }
+
+  /** A new session signed by the device key: no password needed. */
+  @Synchronized
+  private fun renewSession(): Boolean {
+    val r = send("POST", "/v1/auth/device", signed = true)
+    if (r.status != 200) return false
+    token = r.json().getString("token")
+    return true
+  }
+
+  private fun send(
+    method: String,
+    path: String,
+    json: JSONObject? = null,
+    signed: Boolean = false,
+    licenseId: String? = null,
+  ): Response {
+    val body = json?.toString()?.toByteArray()
+    val c = (URL(server + path).openConnection() as HttpURLConnection).apply {
+      requestMethod = method
+      connectTimeout = 15_000
+      // The AI assistant answers after the model has read the pages.
+      readTimeout = if (path.startsWith("/v1/ai/")) 180_000 else 30_000
+      token?.let { setRequestProperty("Authorization", "Bearer $it") }
+      if (body != null) {
+        doOutput = true
+        setRequestProperty("Content-Type", "application/json")
+      }
+      if (signed) signHeaders(method, path, body, licenseId).forEach { (k, v) -> setRequestProperty(k, v) }
+    }
+    body?.let { b -> c.outputStream.use { it.write(b) } }
+    val status = c.responseCode
+    c.getHeaderFieldDate("Date", 0L).takeIf { it > 0 }?.let { clockSkewMs = it - System.currentTimeMillis() }
+    val bytes = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
+    val retryAfter = c.getHeaderField("Retry-After")?.toIntOrNull()
+    c.disconnect()
+    return Response(status, bytes, retryAfter)
+  }
+
+  private fun signHeaders(method: String, path: String, body: ByteArray?, licenseId: String?): Map<String, String> {
+    val timestamp = System.currentTimeMillis() + clockSkewMs
+    val nonce = ByteArray(16).also { random.nextBytes(it) }
+      .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
+    val canonical = listOf(method, path, timestamp.toString(), nonce, licenseId ?: "", sha256Hex(body ?: ByteArray(0)))
+      .joinToString("\n")
+    val signature = Base64.encodeToString(DeviceKeys.sign(canonical.toByteArray()), Base64.NO_WRAP)
+    return buildMap {
+      deviceId?.let { put("X-Device-Id", it) }
+      licenseId?.let { put("X-License-Id", it) }
+      put("X-Timestamp", timestamp.toString())
+      put("X-Nonce", nonce)
+      put("X-Signature", signature)
+    }
+  }
+
+  private fun check(r: Response, what: String): Response {
+    if (r.status >= 400) throw HttpError(r.status, "$what: HTTP ${r.status} ${String(r.body).take(200)}")
+    return r
+  }
+
+  /** Logs in, and registers this device the first time (keys made in the Keystore). */
+  /** The server, and who is signed in (a hash of the email): keys the annotation sync state. */
+  val serverUrl get() = server
+  @Volatile var userKey = ""
+    private set
+
+  fun login(email: String, password: String) {
+    userKey = sha256Hex(email.trim().lowercase().toByteArray()).take(16)
+    val r = check(request("POST", "/v1/auth/login", JSONObject().put("email", email).put("password", password)), "login")
+    token = r.json().getString("token")
+    // A device registered before the server checked attestation registers
+    // again, once, with attested keys.
+    val attested = deviceFile.takeIf { it.exists() }?.let { JSONObject(it.readText()).optInt("v") >= 3 } == true
+    if (deviceId == null || !attested) register() else DeviceKeys.ensure()
+    loadLicenseKey()
+  }
+
+  /* --- license signatures ------------------------------------------------------
+     The key that signs licenses, pinned on first use: a server presenting
+     another key later is refused. A real app ships the key inside the app. */
+  private val licenseKeyFile = File(dir, "license-key.txt")
+  @Volatile private var verifier: LicenseVerifier? =
+    licenseKeyFile.takeIf { it.exists() }?.let { LicenseVerifier(it.readText().trim()) }
+
+  private fun loadLicenseKey() {
+    val published = check(request("GET", "/v1/license-key"), "license key").json().getString("publicKey")
+    val pinned = licenseKeyFile.takeIf { it.exists() }?.readText()?.trim()
+    if (pinned != null && pinned != published) {
+      throw SecurityException("The book server presented a different license key than before")
+    }
+    if (pinned == null) licenseKeyFile.writeText(published)
+    verifier = LicenseVerifier(published)
+  }
+
+  private fun signed(license: JSONObject): Boolean = verifier?.verify(license) == true
+
+  /**
+   * New keys and a new registration. Unless the server says attestation is
+   * off, the keys are generated with its challenge and their attestation
+   * chains are sent: the server checks they live in secure hardware, for
+   * this app, on a locked and verified device.
+   */
+  private fun register() {
+    val c = check(request("GET", "/v1/attestation/challenge"), "attestation challenge").json()
+    val mode = c.optString("mode", "log")
+    val challenge = c.getString("challenge")
+    val platformMode = c.optString("platform", "off")
+    DeviceKeys.generate(if (mode == "off") null else Base64.decode(challenge, Base64.DEFAULT))
+    // The previous registration's keys are gone: revoke it on the server, and
+    // drop the licenses whose content keys were wrapped to them.
+    deviceId?.let { request("DELETE", "/v1/devices/$it") }
+    deviceId = null
+    dir.listFiles()?.filter { it.name.startsWith("license-") && it.name.endsWith(".json") }?.forEach { it.delete() }
+
+    val body = JSONObject()
+      .put("name", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+      .put("signKey", DeviceKeys.signPublicKey())
+      .put("wrapKey", DeviceKeys.wrapPublicKey())
+    DeviceKeys.importPublicKey()?.let { body.put("importKey", it) }
+    if (mode != "off") {
+      body.put(
+        "attestation",
+        JSONObject()
+          .put("challenge", challenge)
+          .put("signChain", JSONArray(DeviceKeys.chain(sign = true)))
+          .put("wrapChain", JSONArray(DeviceKeys.chain(sign = false)))
+          .put("importChain", JSONArray(DeviceKeys.importChain())),
+      )
+    }
+    if (platformMode != "off") {
+      // Play Integrity with the same challenge; without it (no library, no
+      // project number, Play unavailable) the server hears why.
+      val nonce = Base64.encodeToString(Base64.decode(challenge, Base64.DEFAULT), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+      val platform = JSONObject().put("kind", "play").put("challenge", challenge)
+      try {
+        val get = playIntegrity ?: throw IllegalStateException("Play Integrity not set up in this app")
+        platform.put("token", get(nonce))
+      } catch (e: Exception) {
+        platform.put("error", (e.cause ?: e).message ?: e.javaClass.simpleName)
+      }
+      body.put("platform", platform)
+    }
+    val r = request("POST", "/v1/devices", body, signed = true)
+    if (r.status == 403) {
+      val problems = r.json().optJSONArray("problems")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+      throw HttpError(403, "This device cannot open protected books: ${problems.joinToString("; ")}")
+    }
+    deviceId = check(r, "device registration").json().getString("deviceId")
+    // Version 2: registered with an import key when the Keystore has one.
+    // Version 3: with a Play Integrity verdict when the server asks for one.
+    deviceFile.writeText(JSONObject().put("deviceId", deviceId).put("attested", mode != "off").put("v", 3).toString())
+  }
+
+  /** Drops the stored license of a book (access ended). */
+  fun forgetLicense(bookId: String) {
+    File(dir, "license-$bookId.json").delete()
+    DeviceKeys.deleteBookKey(bookId)
+  }
+
+  fun books(): JSONArray = check(request("GET", "/v1/books"), "books").array()
+
+  /**
+   * The stored license if its signature holds and it is valid for a while,
+   * otherwise a new one. A stored license that was edited (or is from before
+   * signed licenses) is thrown away.
+   */
+  fun license(bookId: String): JSONObject {
+    val file = File(dir, "license-$bookId.json")
+    if (file.exists()) {
+      val stored = JSONObject(file.readText())
+      if (signed(stored) && stored.getLong("expiresAt") - System.currentTimeMillis() > 60 * 60 * 1000) {
+        // Online: make sure it was not revoked since. Offline: the stored
+        // license is what the offline period is for.
+        val status = try {
+          request("POST", "/v1/licenses/${stored.getString("licenseId")}/check", JSONObject().put("integrity", integrity()), signed = true)
+        } catch (_: java.io.IOException) {
+          null
+        }
+        if (status?.status == 403 && status.json().optString("error") == "tampering_detected") {
+          val f = status.json().optJSONArray("flags")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } }
+          throw HttpError(403, "Protected books cannot be opened while debugging or hooking tools run ($f)")
+        }
+        if (status == null || (status.status == 200 && status.json().optString("status") == "active")) return stored
+      }
+      file.delete()
+    }
+    val body = JSONObject().put("integrity", integrity())
+    var r = request("POST", "/v1/books/$bookId/license", body, signed = true)
+    if (r.status == 401 && deviceId != null) {
+      // The server no longer knows this device (revoked, or its data reset):
+      // register again with the same Keystore keys and retry once.
+      deviceId = null
+      register()
+      r = request("POST", "/v1/books/$bookId/license", body, signed = true)
+    }
+    when {
+      r.status == 404 -> throw HttpError(404, "Your access to this book has ended")
+      r.status == 403 && r.json().optString("error") == "tampering_detected" -> {
+        val f = r.json().optJSONArray("flags")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } }
+        throw HttpError(403, "Protected books cannot be opened while debugging or hooking tools run ($f)")
+      }
+      r.status == 403 && r.json().optString("error") == "device_not_trusted" -> {
+        val p = r.json().optJSONArray("problems")?.let { a -> (0 until a.length()).joinToString("; ") { a.getString(it) } }
+        throw HttpError(403, "This device cannot open protected books: $p")
+      }
+      r.status == 403 -> throw HttpError(403, "The rental of this book has ended")
+      r.status == 409 -> throw HttpError(409, "This book is already open on the maximum number of devices")
+    }
+    val l = check(r, "license").json()
+    if (!signed(l)) throw SecurityException("The license is not signed by the book server")
+    file.writeText(l.toString())
+    return l
+  }
+
+  /**
+   * Sealed chunks [from, from + count), as the server sends them. A short
+   * rate limit (429 with a few seconds of Retry-After) is waited out; a long
+   * one (the daily quota) is reported.
+   */
+  fun sealedChunks(bookId: String, licenseId: String, from: Int, count: Int): ByteArray {
+    repeat(3) {
+      val r = request("GET", "/v1/books/$bookId/chunks?from=$from&count=$count", signed = true, licenseId = licenseId)
+      val wait = r.retryAfterSeconds
+      if (r.status != 429 || wait == null || wait > 5) return check(r, "chunks").body
+      Thread.sleep(wait * 1000L)
+    }
+    return check(request("GET", "/v1/books/$bookId/chunks?from=$from&count=$count", signed = true, licenseId = licenseId), "chunks").body
+  }
+
+  companion object {
+    private val random = SecureRandom()
+    fun sha256Hex(data: ByteArray): String =
+      MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+  }
+}

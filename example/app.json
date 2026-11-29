@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "PDF Reader",
+    "slug": "expo-pdf-reader-example",
+    "version": "0.0.1",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "dev.example.pdfreader"
+    },
+    "ios": {
+      "bundleIdentifier": "dev.example.pdfreader",
+      "supportsTablet": true
+    },
+    "scheme": "pdfreader",
+    "plugins": [
+      "./plugins/withLocalhostCleartext",
+      "./plugins/withReleaseShrinking"
+    ]
+  }
+}

@@ -10,14 +10,18 @@
     },
     "ios": {
       "bundleIdentifier": "dev.example.pdfreader",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIViewControllerBasedStatusBarAppearance": false
+      }
     },
     "scheme": "pdfreader",
     "plugins": [
       "expo-router",
       "./plugins/withLocalhostCleartext",
       "./plugins/withReleaseShrinking",
-      "./plugins/withShortNativePaths"
+      "./plugins/withShortNativePaths",
+      "./plugins/withIosTarget"
     ]
   }
 }

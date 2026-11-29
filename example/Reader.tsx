@@ -1101,7 +1101,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
 
   return (
     <View style={[styles.screen, { backgroundColor: c.page }]}>
-      <StatusBar style={look === 'night' ? 'light' : 'dark'} />
+      <StatusBar style={look === 'night' ? 'light' : 'dark'} hidden={!chrome} />
       <PdfReaderView
         ref={ref}
         style={StyleSheet.absoluteFill}

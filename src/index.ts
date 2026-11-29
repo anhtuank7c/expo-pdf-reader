@@ -1,4 +1,5 @@
 import { requireNativeModule } from 'expo-modules-core';
+import { Platform, StatusBar } from 'react-native';
 
 import type { PdfReaderViewRef } from './PdfReaderView';
 import type { PdfSource } from './PdfReaderView';
@@ -283,7 +284,11 @@ export const openTarget = (target: { kind: string; value: string }, force = fals
 export const copyText = (text: string) => native.copyText(text);
 
 /** Full screen: hides the status and navigation bars (a swipe from the edge shows them for a moment). */
-export const setImmersive = (on: boolean) => native.setImmersive(on);
+export const setImmersive = (on: boolean) => {
+  // iOS has no navigation bar to hide, and React Native owns its status bar.
+  if (Platform.OS === 'ios') StatusBar.setHidden(on, 'fade');
+  return native.setImmersive(on);
+};
 
 /** The reader's preferences on this device (theme, layout, text size…): any JSON-able object. */
 export function getPreferences<T extends object>(fallback: T): T {

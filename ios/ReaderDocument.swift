@@ -1,0 +1,190 @@
+import CryptoKit
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
+
+/// An open document: PDFium's, its source and page sizes. Used on one render thread.
+final class ReaderDocument {
+  let pdf: PdfiumDocument
+  let source: RangeSource?
+  let sizes: [CGSize]
+  let thumbs: ThumbnailStore
+  let watermark: String
+  let rights: [String: Any]
+  let licenseId: String?
+  let docKey: String
+  /// The local file, when the document is one.
+  let path: String?
+  var signatureCount = 0
+
+  private init(pdf: PdfiumDocument, source: RangeSource?, sizes: [CGSize], thumbs: ThumbnailStore, watermark: String, rights: [String: Any], licenseId: String?, docKey: String, path: String?) {
+    self.pdf = pdf; self.source = source; self.sizes = sizes; self.thumbs = thumbs; self.watermark = watermark
+    self.rights = rights; self.licenseId = licenseId; self.docKey = docKey; self.path = path
+  }
+
+  var pageCount: Int { sizes.count }
+  func aspect(_ i: Int) -> CGFloat {
+    guard sizes.indices.contains(i), sizes[i].width > 0, sizes[i].height > 0 else { return 1.414 }
+    return min(max(sizes[i].height / sizes[i].width, 0.01), 100)
+  }
+  lazy var mark: UIImage? = licenseId.flatMap { $0.isEmpty ? nil : ForensicMark.tile($0) }
+
+  var length: UInt64 {
+    source?.length ?? ((try? FileManager.default.attributesOfItem(atPath: path ?? ""))?[.size] as? NSNumber)?.uint64Value ?? 0
+  }
+  func read(_ position: UInt64, _ count: Int) throws -> Data {
+    try (source ?? FileRangeSource(path: path ?? "")).data(position, count)
+  }
+
+  /// `pixels` wide and high, from (x, y) of the page drawn `full`.
+  func render(_ page: Int, width: Int, height: Int, x: Int = 0, y: Int = 0, full: (Int, Int)? = nil) throws -> CGImage {
+    guard width > 0, height > 0, width <= 16384, height <= 16384,
+          let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), let data = c.data else { throw PdfError("Not enough memory for this page") }
+    source?.lastError.set(nil)
+    let code = pdf.renderPage(page, pixels: data, width: width, height: height, stride: c.bytesPerRow, x: x, y: y, pageWidth: full?.0 ?? width, pageHeight: full?.1 ?? height)
+    if let e = source?.lastError.get { throw e }
+    guard code == 0, let image = c.makeImage() else { throw PdfError("PDFium could not render the page (error \(code))") }
+    return image
+  }
+
+  func close() {
+    pdf.close()
+    source?.close()
+  }
+
+  /// PDFium may keep a part it failed to read as broken: a fresh document on the same source reads it again.
+  func reopened() -> ReaderDocument? {
+    guard let s = source else { return nil }
+    s.lastError.set(nil)
+    guard let p = Self.open(s) else { return nil }
+    pdf.close()
+    let d = ReaderDocument(pdf: p, source: s, sizes: sizes, thumbs: thumbs, watermark: watermark, rights: rights, licenseId: licenseId, docKey: docKey, path: path)
+    d.signatureCount = signatureCount
+    return d
+  }
+
+  static func open(_ s: RangeSource) -> PdfiumDocument? {
+    PdfiumDocument.openLength(s.length, password: nil) { pos, buf, n in s.readAt(pos, buf, Int(n)) }
+  }
+
+  static func open(_ source: [String: Any]) throws -> ReaderDocument {
+    let book = source["bookId"] as? String
+    let uri = source["uri"] as? String
+    var license: [String: Any]?
+    var range: RangeSource?
+    if let b = book {
+      guard let c = SecureClient.shared.get else { throw PdfError("Call secureLogin before opening a sealed book") }
+      do { license = try c.license(b) } catch let e as SecureClient.HttpError {
+        if e.status == 403 || e.status == 404 {
+          SealedRangeSource.clearBook(b)
+          c.forgetLicense(b)
+        }
+        throw e
+      }
+      range = try SealedRangeSource(c, license ?? [:])
+    } else if let u = uri {
+      if u.hasPrefix("http") { range = try HttpRangeSource(url: u) }
+    } else { throw PdfError("source needs a bookId or a uri") }
+    let path = range == nil ? plainPath(uri ?? "") : nil
+    guard let pdf = range.map({ open($0) }) ?? PdfiumDocument.openPath(path ?? "", password: nil) else {
+      let e = range?.lastError.get
+      range?.close()
+      throw e ?? PdfError("PDFium could not open the document (error \(PdfiumDocument.lastError()))")
+    }
+    let floats = pdf.pageSizes().withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    let sizes = (0..<floats.count / 2).map { CGSize(width: CGFloat(floats[$0 * 2]), height: CGFloat(floats[$0 * 2 + 1])) }
+    let name = path ?? uri ?? ""
+    let thumbs = (range as? SealedRangeSource).map { ThumbnailStore(SealedRangeSource.safe(book ?? ""), $0.key) } ?? ThumbnailStore(String(sha256Hex(thumbKey(name)).prefix(16)), nil)
+    var rights: [String: Any] = [:]
+    if let r = license?["rights"] as? [String: Any] {
+      rights = ["kind": r["kind"] as? String ?? "", "rentalEndsAt": r["rentalEndsAt"] as? NSNumber ?? 0, "canPrint": r["canPrint"] as? Bool ?? false, "canCopy": r["canCopy"] as? Bool ?? false,
+                "allowScreenshots": r["allowScreenshots"] as? Bool ?? true, "allowAI": r["allowAI"] as? Bool ?? false, "licenseExpiresAt": license?["expiresAt"] as? NSNumber ?? 0]
+    }
+    let id = pdf.fileId()
+    let key = book.map { "book:\($0)" } ?? (id.isEmpty ? "file:" + sha256Hex(StoredPath.pack(name)).prefix(32) : "pdf:" + id.map { String(format: "%02x", $0) }.joined())
+    return ReaderDocument(pdf: pdf, source: range, sizes: sizes, thumbs: thumbs, watermark: license?["watermark"] as? String ?? "", rights: rights, licenseId: license?["licenseId"] as? String, docKey: key, path: path)
+  }
+
+  /// A file written again at the same path has other thumbnails.
+  private static func thumbKey(_ name: String) -> String {
+    guard let a = try? FileManager.default.attributesOfItem(atPath: name) else { return name }
+    return "\(StoredPath.pack(name))|\(a[.size] ?? 0)|\((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+  }
+}
+
+enum Images {
+  static func encode(_ image: CGImage, _ type: UTType, quality: Double = 1) -> Data? {
+    let d = NSMutableData()
+    guard let dst = CGImageDestinationCreateWithData(d, type.identifier as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dst, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+    return CGImageDestinationFinalize(dst) ? d as Data : nil
+  }
+  /// Decoded now, not on the frame that first draws it.
+  static func decode(_ data: Data) -> CGImage? {
+    guard let s = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    return CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+  }
+  static func scaled(_ image: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+    guard let c = CGContext(data: nil, width: max(1, w), height: max(1, h), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+    c.interpolationQuality = .medium
+    c.draw(image, in: CGRect(x: 0, y: 0, width: max(1, w), height: max(1, h)))
+    return c.makeImage()
+  }
+}
+
+/// Small JPEG of every page rendered once; encrypted with the book's key for a sealed book.
+final class ThumbnailStore {
+  static let width = 270
+  private let id: String
+  private let key: SymmetricKey?
+  private let dir: URL
+  init(_ id: String, _ key: SymmetricKey?) {
+    self.id = id
+    self.key = key
+    dir = Folders.cache("thumbs").appendingPathComponent(id)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  }
+  private func file(_ p: Int) -> URL { dir.appendingPathComponent(key == nil ? "\(p).jpg" : "\(p).bin") }
+  private func aad(_ p: Int) -> Data { Data("thumb:\(id):\(p)".utf8) }
+  func has(_ p: Int) -> Bool { FileManager.default.fileExists(atPath: file(p).path) }
+
+  func save(_ p: Int, _ image: CGImage) {
+    guard let jpeg = Images.encode(image, .jpeg, quality: 0.72) else { return }
+    guard let k = key else { try? jpeg.write(to: file(p), options: .atomic); return }
+    try? AES.GCM.seal(jpeg, using: k, authenticating: aad(p)).combined?.write(to: file(p), options: .atomic)
+  }
+  func load(_ p: Int) -> CGImage? {
+    guard let d = try? Data(contentsOf: file(p)) else { return nil }
+    let jpeg = key.map { k in try? AES.GCM.open(AES.GCM.SealedBox(combined: d), using: k, authenticating: aad(p)) } ?? d
+    if let j = jpeg, let i = Images.decode(j) { return i }
+    try? FileManager.default.removeItem(at: file(p))
+    return nil
+  }
+}
+
+/// The invisible mark that names the license (server/src/watermark.js): a 48
+/// device-pixel tile, so its UIImage has the scale of the screen it is drawn on.
+enum ForensicMark {
+  static func tile(_ licenseId: String) -> UIImage? {
+    let digest = Array(SHA256.hash(data: Data("wm:\(licenseId)".utf8)).prefix(4))
+    let crc = crc32(digest)
+    let bytes = digest + [UInt8(crc >> 24), UInt8(crc >> 16 & 255), UInt8(crc >> 8 & 255), UInt8(crc & 255)]
+    // Black at alpha 6.
+    var px = [UInt8](repeating: 0, count: 48 * 48 * 4)
+    for i in 0..<64 where bytes[i >> 3] >> UInt8(7 - (i & 7)) & 1 == 1 {
+      for dy in 0..<2 { for dx in 0..<2 { px[(((i >> 3) * 6 + 2 + dy) * 48 + (i & 7) * 6 + 2 + dx) * 4 + 3] = 6 } }
+    }
+    guard let p = CGDataProvider(data: Data(px) as CFData),
+          let image = CGImage(width: 48, height: 48, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 192, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: p, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+    return UIImage(cgImage: image, scale: UIScreen.main.scale, orientation: .up)
+  }
+  static func crc32(_ b: [UInt8]) -> UInt32 {
+    var c: UInt32 = 0xFFFF_FFFF
+    for x in b {
+      c ^= UInt32(x)
+      for _ in 0..<8 { c = c & 1 == 1 ? (c >> 1) ^ 0xEDB8_8320 : c >> 1 }
+    }
+    return ~c
+  }
+}

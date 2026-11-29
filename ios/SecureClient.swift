@@ -1,0 +1,229 @@
+import CryptoKit
+import DeviceCheck
+import Foundation
+import Security
+import UIKit
+
+/// Client of the sample book server (server/README.md): session, device
+/// registration, licenses and signed chunk requests. Every call blocks.
+final class SecureClient {
+  struct HttpError: LocalizedError {
+    let status: Int
+    let message: String
+    var errorDescription: String? { message }
+  }
+  struct Response {
+    let status: Int
+    let body: Data
+    let retryAfter: Int?
+    var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }
+  }
+
+  /// The client of the last `secureLogin`, shared by every reader.
+  static let shared = Locked<SecureClient?>(nil)
+
+  let server: String
+  private let dir: URL
+  private let token = Locked<String?>(nil)
+  private let skew = Locked<Int64>(0)
+  private let device = Locked<String?>(nil)
+  private let user = Locked("")
+  private let verifier = Locked<LicenseVerifier?>(nil)
+  private let renewing = NSLock()
+  private let licensing = NSLock()
+  private var deviceFile: URL { dir.appendingPathComponent("device.json") }
+  private var keyFile: URL { dir.appendingPathComponent("license-key.txt") }
+  var deviceId: String? { device.get }
+  var userHash: String { user.get }
+
+  init(server: String) {
+    self.server = server
+    dir = Folders.support(String(sha256Hex(server).prefix(16)))
+    device.set(Self.readJson(deviceFile)?["deviceId"] as? String)
+    if let k = try? String(contentsOf: keyFile, encoding: .utf8) { verifier.set(try? LicenseVerifier(k.trimmingCharacters(in: .whitespacesAndNewlines))) }
+  }
+
+  private static func readJson(_ u: URL) -> [String: Any]? {
+    (try? Data(contentsOf: u)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+  }
+  private static func write(_ d: Data, _ u: URL) throws { try d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+
+  /* --- requests */
+
+  func request(_ method: String, _ path: String, json: [String: Any]? = nil, signed: Bool = false, licenseId: String? = nil) throws -> Response {
+    let used = token.get
+    let r = try send(method, path, json, signed, licenseId)
+    if r.status == 401, deviceId != nil, !path.hasPrefix("/v1/auth/"), try renew(used) { return try send(method, path, json, signed, licenseId) }
+    return r
+  }
+
+  /// A new session signed by the device key: no password needed.
+  private func renew(_ used: String?) throws -> Bool {
+    renewing.lock(); defer { renewing.unlock() }
+    if token.get != used { return true }
+    let r = try send("POST", "/v1/auth/device", nil, true, nil)
+    guard r.status == 200, let t = r.json["token"] as? String else { return false }
+    token.set(t)
+    return true
+  }
+
+  private func send(_ method: String, _ path: String, _ json: [String: Any]?, _ signed: Bool, _ licenseId: String?) throws -> Response {
+    guard let url = URL(string: server + path) else { throw PdfError("Not a server address") }
+    var q = URLRequest(url: url, timeoutInterval: path.hasPrefix("/v1/ai/") ? 180 : 30)
+    q.httpMethod = method
+    let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+    q.httpBody = body
+    if body != nil { q.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+    if let t = token.get { q.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+    if signed { try signHeaders(method, path, body, licenseId).forEach { q.setValue($1, forHTTPHeaderField: $0) } }
+    let r = try Http.send(q)
+    if let h = r.headers.value(forHTTPHeaderField: "Date"), let d = Self.httpDate.date(from: h) { skew.set(Int64(d.timeIntervalSince1970 * 1000) - nowMs()) }
+    return Response(status: r.status, body: r.body, retryAfter: r.headers.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) })
+  }
+
+  private static let httpDate: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "GMT")
+    f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return f
+  }()
+
+  private func signHeaders(_ method: String, _ path: String, _ body: Data?, _ licenseId: String?) throws -> [String: String] {
+    let ts = String(nowMs() + skew.get)
+    var bytes = [UInt8](repeating: 0, count: 16)
+    guard SecRandomCopyBytes(kSecRandomDefault, 16, &bytes) == errSecSuccess else { throw PdfError("No randomness") }
+    let nonce = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    let canonical = [method, path, ts, nonce, licenseId ?? "", sha256Hex(body ?? Data())].joined(separator: "\n")
+    var h = ["X-Timestamp": ts, "X-Nonce": nonce, "X-Signature": try DeviceKeys.signature(Data(canonical.utf8)).base64EncodedString()]
+    if let d = deviceId { h["X-Device-Id"] = d }
+    if let l = licenseId { h["X-License-Id"] = l }
+    return h
+  }
+
+  private func check(_ r: Response, _ what: String) throws -> Response {
+    if r.status >= 400 { throw HttpError(status: r.status, message: "\(what): HTTP \(r.status) \(String(decoding: r.body.prefix(200), as: UTF8.self))") }
+    return r
+  }
+
+  /* --- session and registration */
+
+  func login(_ email: String, _ password: String) throws {
+    user.set(String(sha256Hex(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).prefix(16)))
+    let r = try check(try request("POST", "/v1/auth/login", json: ["email": email, "password": password]), "login")
+    token.set(r.json["token"] as? String)
+    let known = (Self.readJson(deviceFile)?["v"] as? NSNumber)?.intValue ?? 0
+    if deviceId == nil || known < 3 { try register() } else { try DeviceKeys.ensure() }
+    let published = try check(try request("GET", "/v1/license-key"), "license key").json["publicKey"] as? String ?? ""
+    let pinned = (try? String(contentsOf: keyFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let p = pinned, p != published { throw PdfError("The book server presented a different license key than before") }
+    let v = try LicenseVerifier(published)
+    if pinned == nil { try Self.write(Data(published.utf8), keyFile) }
+    verifier.set(v)
+  }
+
+  private func register() throws {
+    let c = try check(try request("GET", "/v1/attestation/challenge"), "attestation challenge").json
+    guard let challenge = c["challenge"] as? String else { throw PdfError("No challenge from the book server") }
+    try DeviceKeys.generate()
+    if let old = deviceId { _ = try? request("DELETE", "/v1/devices/\(old)") }
+    device.set(nil)
+    for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("license-") && f.pathExtension == "json" {
+      try? FileManager.default.removeItem(at: f)
+    }
+    // The server checks Android's key attestation only: on iOS the proof is App Attest.
+    var body: [String: Any] = ["name": "Apple \(UIDevice.current.model)", "signKey": try DeviceKeys.signPublicKey(), "wrapKey": try DeviceKeys.wrapPublicKey()]
+    if (c["platform"] as? String ?? "off") != "off" {
+      var p: [String: Any] = ["kind": "appattest", "challenge": challenge]
+      do {
+        let (id, attestation) = try Self.attest(challenge)
+        p["keyId"] = id
+        p["attestation"] = attestation
+      } catch { p["error"] = error.localizedDescription }
+      body["platform"] = p
+    }
+    let r = try request("POST", "/v1/devices", json: body, signed: true)
+    if r.status == 403 { throw HttpError(status: 403, message: "This device cannot open protected books: \((r.json["problems"] as? [String] ?? []).joined(separator: "; "))") }
+    guard let id = try check(r, "device registration").json["deviceId"] as? String else { throw PdfError("The book server gave no device id") }
+    device.set(id)
+    try Self.write(try JSONSerialization.data(withJSONObject: ["deviceId": id, "attested": false, "v": 3] as [String: Any]), deviceFile)
+  }
+
+  private static func attest(_ challenge: String) throws -> (String, String) {
+    let s = DCAppAttestService.shared
+    guard s.isSupported else { throw PdfError("App Attest is not available on this device") }
+    guard let c = Data(base64Encoded: challenge) else { throw PdfError("Bad challenge") }
+    let done = DispatchSemaphore(value: 0)
+    let out = Locked<Result<(String, String), Error>>(.failure(PdfError("App Attest did not answer")))
+    s.generateKey { id, e in
+      guard let id = id else { out.set(.failure(e ?? PdfError("App Attest failed"))); done.signal(); return }
+      s.attestKey(id, clientDataHash: Data(SHA256.hash(data: c))) { a, e in
+        out.set(a.map { .success((id, $0.base64EncodedString())) } ?? .failure(e ?? PdfError("App Attest failed")))
+        done.signal()
+      }
+    }
+    _ = done.wait(timeout: .now() + 30)
+    return try out.get.get()
+  }
+
+  /* --- licenses */
+
+  private func licenseFile(_ book: String) -> URL { dir.appendingPathComponent("license-\(SealedRangeSource.safe(book)).json") }
+  func forgetLicense(_ book: String) { try? FileManager.default.removeItem(at: licenseFile(book)) }
+
+  func books() throws -> [[String: Any]] {
+    let r = try check(try request("GET", "/v1/books"), "books")
+    return try JSONSerialization.jsonObject(with: r.body) as? [[String: Any]] ?? []
+  }
+
+  private func tampering(_ r: Response) -> HttpError? {
+    guard r.status == 403, r.json["error"] as? String == "tampering_detected" else { return nil }
+    return HttpError(status: 403, message: "Protected books cannot be opened while debugging or hooking tools run (\((r.json["flags"] as? [String] ?? []).joined(separator: ", ")))")
+  }
+
+  func license(_ book: String) throws -> [String: Any] {
+    licensing.lock(); defer { licensing.unlock() }
+    let file = licenseFile(book)
+    if let stored = Self.readJson(file) {
+      // For this book: a license of another one, renamed, is also signed.
+      if verifier.get?.verify(stored) == true, stored["bookId"] as? String == book, let id = stored["licenseId"] as? String, ((stored["expiresAt"] as? NSNumber)?.int64Value ?? 0) - nowMs() > 3_600_000 {
+        let status: Response?
+        do { status = try request("POST", "/v1/licenses/\(id)/check", json: ["integrity": IntegrityCheck.collect()], signed: true) } catch is URLError { status = nil }
+        if let s = status, let t = tampering(s) { throw t }
+        if status == nil || (status?.status == 200 && status?.json["status"] as? String == "active") { return stored }
+      }
+      try? FileManager.default.removeItem(at: file)
+    }
+    guard let safe = book.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) else { throw PdfError("Not a book") }
+    func ask() throws -> Response { try request("POST", "/v1/books/\(safe)/license", json: ["integrity": IntegrityCheck.collect()], signed: true) }
+    var r = try ask()
+    if r.status == 401, deviceId != nil {
+      device.set(nil)
+      try register()
+      r = try ask()
+    }
+    if let t = tampering(r) { throw t }
+    switch r.status {
+    case 404: throw HttpError(status: 404, message: "Your access to this book has ended")
+    case 403 where r.json["error"] as? String == "device_not_trusted":
+      throw HttpError(status: 403, message: "This device cannot open protected books: \((r.json["problems"] as? [String] ?? []).joined(separator: "; "))")
+    case 403: throw HttpError(status: 403, message: "The rental of this book has ended")
+    case 409: throw HttpError(status: 409, message: "This book is already open on the maximum number of devices")
+    default: break
+    }
+    let l = try check(r, "license").json
+    guard verifier.get?.verify(l) == true, l["bookId"] as? String == book else { throw PdfError("The license is not signed by the book server") }
+    try Self.write(r.body, file)
+    return l
+  }
+
+  func sealedChunks(_ book: String, _ licenseId: String, _ from: Int, _ count: Int) throws -> Data {
+    func get() throws -> Response { try request("GET", "/v1/books/\(book)/chunks?from=\(from)&count=\(count)", signed: true, licenseId: licenseId) }
+    for _ in 0..<3 {
+      let r = try get()
+      guard r.status == 429, let wait = r.retryAfter, wait <= 5 else { return try check(r, "chunks").body }
+      Thread.sleep(forTimeInterval: Double(wait))
+    }
+    return try check(try get(), "chunks").body
+  }
+}

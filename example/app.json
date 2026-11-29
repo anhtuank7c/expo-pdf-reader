@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "PDF Reader",
+    "name": "Book Gallery",
     "slug": "expo-pdf-reader-example",
     "version": "0.0.1",
     "orientation": "default",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "android": {
       "package": "dev.example.pdfreader"
     },
@@ -14,8 +14,10 @@
     },
     "scheme": "pdfreader",
     "plugins": [
+      "expo-router",
       "./plugins/withLocalhostCleartext",
-      "./plugins/withReleaseShrinking"
+      "./plugins/withReleaseShrinking",
+      "./plugins/withShortNativePaths"
     ]
   }
 }

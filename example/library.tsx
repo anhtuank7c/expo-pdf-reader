@@ -1,0 +1,311 @@
+/**
+ * The books of the example app: the PDF files on the phone and the sealed
+ * books of the sample server, with their covers and how far they were read;
+ * and which one is open.
+ */
+import {
+  Annotations,
+  benchmark,
+  documentCover,
+  localPdfs,
+  secureBenchmark,
+  secureBooks,
+  secureClearCache,
+  secureLogin,
+  type BenchmarkResult,
+  type DocumentCover,
+  type PdfSource,
+  type ReadingProgress,
+  type SecureBenchmarkResult,
+  type SecureBook,
+} from 'expo-pdf-reader';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Linking, PixelRatio, useWindowDimensions } from 'react-native';
+
+import type { ReaderProps } from './Reader';
+
+// The sample server (npm run server) on the computer, reached through
+// `adb reverse tcp:3100 tcp:3100`.
+export const SERVER = 'http://localhost:3100';
+// Written by `npm run setup-demo --workspace server` to example/.env.local.
+const DEMO_EMAIL = process.env.EXPO_PUBLIC_DEMO_EMAIL;
+const DEMO_PASSWORD = process.env.EXPO_PUBLIC_DEMO_PASSWORD;
+// A test certificate (.p12 on the phone) for signing without a certificate
+// installed in Android; written to example/.env.local, never committed.
+const TEST_P12 =
+  process.env.EXPO_PUBLIC_TEST_P12 && process.env.EXPO_PUBLIC_TEST_P12_PASSWORD
+    ? { path: process.env.EXPO_PUBLIC_TEST_P12, password: process.env.EXPO_PUBLIC_TEST_P12_PASSWORD }
+    : undefined;
+
+export type Book = {
+  id: string;
+  title: string;
+  source: PdfSource;
+  kind: 'file' | 'sealed';
+  /** A copy the reader made: signed with a certificate, or with handwriting in it. */
+  copy?: 'signed' | 'ink';
+  bytes: number;
+  modifiedAt: number;
+  info?: DocumentCover;
+  progress?: ReadingProgress | null;
+};
+
+/** Where a book is on the screen: it opens from there, and closes back to it. */
+export type Rect = { x: number; y: number; width: number; height: number };
+export type Reading = Omit<ReaderProps, 'onClose' | 'onReady'> & { openedAt: number; book?: Book; from?: Rect };
+
+export type PlainBook = { id: string; name: string; bytes: number };
+export type Result = BenchmarkResult & Partial<SecureBenchmarkResult>;
+
+/** Results also go to the server (BENCH_LOG=1): logcat is filtered on some phones. */
+export const report = (body: object) => fetch(`${SERVER}/bench`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+
+/** annual_report-signed-123456.pdf → "annual report", a signed copy. */
+export function nameOf(file: string): { title: string; copy?: Book['copy'] } {
+  const base = file.split('/').pop()!.replace(/\.pdf$/i, '');
+  const copy = /-(signed|ink)-\d+$/.exec(base)?.[1] as Book['copy'];
+  return { title: base.replace(/(-(signed|ink)-\d+)+$/, '').replace(/[_]+/g, ' ').trim() || base, copy };
+}
+
+/** 0..1, how much of a book was read. */
+export const readPart = (b: Book) => (b.progress && b.progress.pageCount ? Math.min(1, b.progress.readPages / b.progress.pageCount) : 0);
+/** Where the reader left off, 0..1. */
+export const reachedPart = (b: Book) => (b.progress && b.progress.pageCount > 1 ? b.progress.page / (b.progress.pageCount - 1) : 0);
+export const isStarted = (b: Book) => !!b.progress && (b.progress.page > 0 || b.progress.readPages > 1);
+export const isFinished = (b: Book) => readPart(b) > 0.95;
+
+type Library = {
+  books: Book[];
+  /** The first listing is done. */
+  loaded: boolean;
+  server: 'connecting' | 'on' | 'off';
+  /** Why the book server was not reached. */
+  serverError: string;
+  device: string | null;
+  plainBooks: PlainBook[];
+  refresh: () => Promise<void>;
+  login: () => Promise<SecureBook[]>;
+  reading: Reading | null;
+  open: (book: Book, from?: Rect, extra?: Partial<Reading>) => void;
+  openFile: (path: string, title: string, extra?: Partial<Reading>) => void;
+  close: () => void;
+  /** Details of a book, over the library. */
+  details: { book: Book; from?: Rect } | null;
+  showDetails: (d: { book: Book; from?: Rect } | null) => void;
+  // Developer tools.
+  busy: string | null;
+  error: string | null;
+  result: Result | null;
+  measureSealed: (book: { id: string; title: string }, runs?: number) => Promise<void>;
+  measurePlain: (book: PlainBook, runs?: number) => Promise<void>;
+  p12: typeof TEST_P12;
+};
+
+const Context = createContext<Library | null>(null);
+export const useLibrary = () => useContext(Context)!;
+
+export function LibraryProvider({ children }: { children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  const pixels = Math.round(width * PixelRatio.get());
+  const [files, setFiles] = useState<{ path: string; name: string; bytes: number; modifiedAt: number }[]>([]);
+  const [sealed, setSealed] = useState<SecureBook[]>([]);
+  const [extra, setExtra] = useState<Record<string, { info?: DocumentCover; progress?: ReadingProgress | null }>>({});
+  const [loaded, setLoaded] = useState(false);
+  const [server, setServer] = useState<Library['server']>('connecting');
+  const [serverError, setServerError] = useState('');
+  const [device, setDevice] = useState<string | null>(null);
+  const [plainBooks, setPlainBooks] = useState<PlainBook[]>([]);
+  const [reading, setReading] = useState<Reading | null>(null);
+  const [details, showDetails] = useState<Library['details']>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  const loggedIn = useRef<Promise<SecureBook[]> | null>(null);
+
+  const books = useMemo<Book[]>(() => {
+    const list: Book[] = [
+      ...files.map((f) => ({ id: `${f.path}|${f.bytes}|${f.modifiedAt}`, ...nameOf(f.name), source: { uri: f.path }, kind: 'file' as const, bytes: f.bytes, modifiedAt: f.modifiedAt })),
+      ...sealed.map((b) => ({ id: `book:${b.id}`, title: b.title, source: { bookId: b.id }, kind: 'sealed' as const, bytes: b.fileSize, modifiedAt: 0 })),
+    ];
+    return list.map((b) => ({ ...b, ...extra[b.id] }));
+  }, [files, sealed, extra]);
+
+  // Covers and progress, a book at a time: those not looked at yet, and all of them again after reading.
+  const [round, setRound] = useState(0);
+  const looked = useRef(new Map<string, number>());
+  useEffect(() => {
+    let stop = false;
+    void (async () => {
+      for (const b of books) {
+        if (stop) return;
+        if (looked.current.get(b.id) === round) continue;
+        looked.current.set(b.id, round);
+        try {
+          const info = b.info ?? (await documentCover(b.source));
+          const progress = await Annotations.progress(info.key);
+          if (b.info && b.progress?.updatedAt === progress?.updatedAt) continue;
+          setExtra((cur) => ({ ...cur, [b.id]: { info, progress } }));
+        } catch {
+          // Not a readable PDF, or a sealed book offline: it keeps its plain cover.
+        }
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, sealed, round]);
+
+  /** Signs in once (the device keys are made in the Keystore the first time). */
+  const login = useCallback(
+    () =>
+      (loggedIn.current ??= (async () => {
+        if (!DEMO_EMAIL || !DEMO_PASSWORD) throw new Error('No demo user: run `npm run setup-demo --workspace server` first');
+        const { deviceId } = await secureLogin(SERVER, DEMO_EMAIL, DEMO_PASSWORD);
+        setDevice(deviceId);
+        const list = await secureBooks();
+        setSealed(list);
+        setServer('on');
+        setServerError('');
+        return list;
+      })().catch((e) => {
+        loggedIn.current = null;
+        setServer('off');
+        setServerError(e instanceof Error ? e.message : String(e));
+        throw e;
+      })),
+    [],
+  );
+
+  const refresh = useCallback(async () => {
+    await localPdfs().then(setFiles, () => {});
+    setLoaded(true);
+    await login().catch(() => {});
+    setRound((r) => r + 1);
+  }, [login]);
+
+  useEffect(() => {
+    void refresh();
+    // Unencrypted books exist only when the server runs with PLAIN_BOOKS_DIR.
+    fetch(`${SERVER}/books`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setPlainBooks)
+      .catch(() => {});
+  }, [refresh]);
+
+  const open = useCallback((book: Book, from?: Rect, more: Partial<Reading> = {}) => {
+    showDetails(null);
+    setReading({ openedAt: Date.now(), title: book.title, source: book.source, p12: book.kind === 'file' ? TEST_P12 : undefined, book, from, ...more });
+  }, []);
+  const openFile = useCallback((path: string, title: string, more: Partial<Reading> = {}) => {
+    showDetails(null);
+    setReading({ openedAt: Date.now(), title, source: { uri: path }, p12: TEST_P12, ...more });
+  }, []);
+  const close = useCallback(() => {
+    setReading(null);
+    void localPdfs().then(setFiles, () => {});
+    setRound((r) => r + 1);
+  }, []);
+
+  const measure = async (label: string, runs: number, once: () => Promise<Result>) => {
+    setBusy(label);
+    setError(null);
+    setResult(null);
+    try {
+      // The first run is cold; the next ones show the cost without the network
+      // (and, for sealed books, read the chunks back from the disk cache).
+      for (let i = 0; i < runs; i++) {
+        const r = await once();
+        console.log('[benchmark]', i + 1, label, JSON.stringify(r));
+        void report({ run: i + 1, book: label, result: r });
+        setResult(r);
+      }
+    } catch (e) {
+      setError(String(e));
+      void report({ book: label, error: String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const measureSealed = (book: { id: string; title: string }, runs = 1) => measure(book.title, runs, () => secureBenchmark(book.id, { width: pixels }));
+  const measurePlain = (book: PlainBook, runs = 1) => measure(book.name, runs, () => benchmark(`${SERVER}/books/${book.id}`, { width: pixels }));
+
+  // Without touching the screen (adb shell am start -d …):
+  //   pdfreader://file?path=<absolute path>&page=0&demo=annotate|verify|sign|ink|reflow
+  //   pdfreader://read?book=<title>&page=500&mode=horizontal
+  //   pdfreader://secure?book=<title>&runs=2&clear=1   sealed book, secure API
+  //   pdfreader://bench?book=<file name>&runs=3         plain PDF (PLAIN_BOOKS_DIR)
+  useEffect(() => {
+    const onUrl = (url: string | null | undefined) => {
+      if (url?.startsWith('pdfreader://file')) {
+        const p = url.match(/[?&]path=([^&]+)/)?.[1];
+        if (!p) return;
+        const path = decodeURIComponent(p);
+        const page = url.match(/[?&]page=(\d+)/)?.[1];
+        openFile(path, path.split('/').pop() ?? path, { initialPage: page ? Number(page) : undefined, demo: url.match(/[?&]demo=([\w-]+)/)?.[1] });
+        return;
+      }
+      const name = url?.match(/[?&]book=([^&]+)/)?.[1];
+      if (!url || !name) return;
+      const title = decodeURIComponent(name);
+      const runs = Number(url.match(/[?&]runs=(\d+)/)?.[1] ?? 1);
+      if (url.startsWith('pdfreader://read')) {
+        const page = Number(url.match(/[?&]page=(\d+)/)?.[1] ?? 0);
+        // Without &mode=, the reader's saved layout.
+        const mode = /[?&]mode=horizontal/.test(url) ? 'horizontal' : /[?&]mode=vertical/.test(url) ? 'vertical' : undefined;
+        // &id=<bookId> opens by id, as an app with an offline library would,
+        // even if the book is no longer in the user's list.
+        const byId = url.match(/[?&]id=([^&]+)/)?.[1];
+        login()
+          .then((list) => {
+            const book = byId ? { id: byId, title } : list.find((b) => b.title === title);
+            if (!book) throw new Error(`No sealed book titled ${title}`);
+            setReading({
+              openedAt: Date.now(),
+              title: book.title,
+              source: { bookId: book.id },
+              initialPage: page,
+              initialMode: mode,
+              tour: /[?&]tour=1/.test(url),
+              jump: Number(url.match(/[?&]jump=(\d+)/)?.[1] ?? 0),
+              demo: url.match(/[?&]demo=([\w-]+)/)?.[1],
+            });
+          })
+          .catch((e) => setError(String(e)));
+      } else if (url.startsWith('pdfreader://secure')) {
+        login()
+          .then((list) => {
+            const book = list.find((b) => b.title === title);
+            if (!book) throw new Error(`No sealed book titled ${title}`);
+            if (/[?&]clear=1/.test(url)) secureClearCache();
+            return measureSealed(book, runs);
+          })
+          .catch((e) => {
+            setError(String(e));
+            void report({ book: title, error: String(e) });
+          });
+      } else if (url.startsWith('pdfreader://bench')) {
+        fetch(`${SERVER}/books`)
+          .then((r) => r.json())
+          .then((list: PlainBook[]) => {
+            const book = list.find((b) => b.name === title);
+            if (book) void measurePlain(book, runs);
+            else setError(`No book named ${title}`);
+          })
+          .catch((e) => setError(`Server: ${String(e)}`));
+      }
+    };
+    void Linking.getInitialURL().then(onUrl);
+    const sub = Linking.addEventListener('url', (e) => onUrl(e.url));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Context.Provider
+      value={{ books, loaded, server, serverError, device, plainBooks, refresh, login, reading, open, openFile, close, details, showDetails, busy, error, result, measureSealed, measurePlain, p12: TEST_P12 }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}

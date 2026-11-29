@@ -80,6 +80,8 @@ export type ReaderProps = {
   signIn?: () => Promise<unknown>;
   /** Replaces some of the icons (an element, an SVG component, an image, or a function of size and color). */
   icons?: ReaderIcons;
+  /** The document is on screen (or failed to open). */
+  onReady?: () => void;
   onClose: () => void;
 };
 
@@ -164,7 +166,7 @@ export function Reader(props: ReaderProps) {
 
 type Search = { query: string; hits: SearchHit[]; current: number; searched: number; done: boolean };
 
-function ReaderScreen({ title, source, initialPage, initialMode, tour = false, jump = 0, demo, p12, onOpenFile, report, signIn, onClose }: ReaderProps) {
+function ReaderScreen({ title, source, initialPage, initialMode, tour = false, jump = 0, demo, p12, onOpenFile, report, signIn, onReady, onClose }: ReaderProps) {
   const { icon } = useReaderIcons();
   const ref = useRef<PdfReaderViewRef>(null);
   const [prefs, setPrefs] = useState<Prefs>(() => getPreferences(DEFAULT_PREFS));
@@ -318,6 +320,26 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       say(`${what} failed: ${readable(e)}`, false, 'error');
     }
   };
+
+  // The system's back: out of what is open, then out of the book.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (working) return true;
+      if (assistant) setAssistant(false);
+      else if (search) closeSearch();
+      else if (tool !== 'none' || placing) {
+        setTool('none');
+        setSigningByHand(false);
+        setPlacing(null);
+      } else if (held) void ref.current?.endSignatureEdit();
+      else if (auto) {
+        setAuto(false);
+        setChrome(true);
+      } else onClose();
+      return true;
+    });
+    return () => sub.remove();
+  });
 
   /* --- full screen ---------------------------------------------------------------------- */
 
@@ -1125,6 +1147,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           }
         }}
         onLoad={(e) => {
+          onReady?.();
           setCount(e.pageCount);
           setPage(e.page);
           const r = e.rights;
@@ -1137,7 +1160,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           setInfo(parts);
         }}
         onPageChange={(e) => setPage(e.page)}
-        onError={(e) => setError(e.message)}
+        onError={(e) => {
+          setError(e.message);
+          onReady?.();
+        }}
         onPageError={(e) => console.warn(`page ${e.page + 1}: ${e.message}`)}
         onSelectionChange={(e) => {
           setSelection('text' in e ? e : null);

@@ -301,6 +301,13 @@ export function PdfPageImage({ reader, page, aspect, style }: { reader: number; 
   return <NativeImage reader={reader} page={page} style={[{ aspectRatio: 1 / aspect }, style]} />;
 }
 
+const NativeCover = requireNativeViewManager('ExpoPdfReader', 'ExpoPdfCover') as ComponentType<{ source: PdfSource; style?: StyleProp<ViewStyle>; pointerEvents?: 'none' }>;
+
+/** The cover of a document, drawn natively (the only way for a sealed book). Empty while it loads, or without one. */
+export function PdfCover({ source, style }: { source: PdfSource; style?: StyleProp<ViewStyle> }) {
+  return <NativeCover source={source} style={style} pointerEvents="none" />;
+}
+
 export type SignaturePadRef = {
   clear(): Promise<void>;
   /** Takes the last stroke back. */

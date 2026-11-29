@@ -86,6 +86,22 @@ export type FileOrigin = {
   pages: number[];
 };
 
+/** What a library shows of a document without opening it in a reader. */
+export type DocumentCover = {
+  /** Annotation key (`docKey`), for `Annotations.progress`. */
+  key: string;
+  pageCount: number;
+  /** Height of the first page over its width. */
+  aspect: number;
+  /** #RRGGBB, taken from the cover. */
+  color: string;
+  /** `PdfCover` has something to show. */
+  hasCover: boolean;
+  /** The cover as an image file; empty for sealed books, whose cover only `PdfCover` can draw. */
+  cover: string;
+  signatures: number;
+};
+
 export type HistoryState = { doc: string; canUndo: boolean; canRedo: boolean; undo: UndoStep | null; redo: UndoStep | null };
 
 /** What was undone. For signing: the copy was deleted, reopen `reopen`. */

@@ -1,7 +1,8 @@
 import { requireNativeModule } from 'expo-modules-core';
 
 import type { PdfReaderViewRef } from './PdfReaderView';
-import type { Annotation, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PdfSignature, ReadingProgress, SignOptions, UndoResult } from './types';
+import type { PdfSource } from './PdfReaderView';
+import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PdfSignature, ReadingProgress, SignOptions, UndoResult } from './types';
 
 export type BenchmarkRender = {
   page: number;
@@ -66,6 +67,7 @@ type NativeModule = {
   fileOrigin(path: string): Promise<FileOrigin[]>;
   revertFile(path: string): Promise<string>;
   toggleBookmark(doc: string, page: number, title: string | null): Promise<boolean>;
+  documentCover(source: PdfSource): Promise<DocumentCover>;
   readingProgress(doc: string): Promise<ReadingProgress | null>;
   annotationsSync(): Promise<{ sent: number; received: number; at: number }>;
   annotationsExport(): Promise<{ annotations: Annotation[]; progress: object[] }>;
@@ -187,6 +189,13 @@ export const Annotations = {
  * and undoing the signature deletes it.
  */
 export const markSent = (path: string) => native.markSent(path.replace(/^file:\/\//, ''));
+
+/**
+ * The cover (first page), color, page count and key of a document, for a
+ * library. Made once, then read back from the disk. A book that forbids
+ * screenshots has no cover.
+ */
+export const documentCover = (source: PdfSource) => native.documentCover(source);
 
 /* --- AI assistant ------------------------------------------------------------------ */
 
@@ -347,12 +356,13 @@ export const onFileProgress = (listener: (p: { output: string; done: number }) =
 /** Checks the digital signatures of a PDF file. `trustedRoots`: PEM roots to trust besides Android's. */
 export const verifyPdf = (path: string, trustedRoots?: string[]) => native.verifyPdf(path, trustedRoots ?? null);
 
-export type { Annotation, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PageTarget, PdfSignature, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
+export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PageTarget, PdfSignature, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
 export { searchDocument, type SearchProgress } from './search';
 export { ReaderIconsProvider, ReaderIconView, renderReaderIcon, useReaderIcons, DEFAULT_READER_ICONS, type ReaderIcon, type ReaderIconName, type ReaderIcons, type ReaderIconRenderProps } from './icons';
 export { ReflowReader, type ReflowReaderProps, type ReflowTheme } from './ReflowReader';
 
 export {
+  PdfCover,
   PdfPageImage,
   SignaturePad,
   type SignaturePadRef,

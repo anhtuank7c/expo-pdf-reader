@@ -60,6 +60,12 @@ Tất cả nằm trong `PdfReaderView` (Android), lưu trên máy bằng SQLite 
 
 Ghi chú được gắn theo tài liệu: `book:<id>` cho sách của server, `pdf:<định danh cố định của file>` cho file, nên bản đã ký của một file vẫn giữ ghi chú của nó. Vị trí được chuẩn hoá theo trang (0..1), nên đúng trên mọi màn hình và mọi mức zoom.
 
+## App mẫu: tủ sách
+
+`example/` là một tủ sách dùng [expo-morph-carousel](https://github.com/anhtuank7c/expo-morph-carousel) (các sách đang đọc tan chảy vào nhau), [expo-morph-menu](https://github.com/anhtuank7c/expo-morph-menu) (tìm sách, thêm PDF, thống kê đọc, công cụ lập trình) và Reanimated (sách mở ra từ chỗ của nó trên kệ). Bìa lấy từ `documentCover(source)` (trang đầu, màu, số trang, khoá) và `<PdfCover source>` vẽ bằng native: bìa của sách bảo vệ được lưu mã hoá, không bao giờ thành file ảnh, và sách cấm chụp màn hình thì không có bìa.
+
+Trên Windows, build native cần ninja 1.12 trở lên (`PDF_READER_NINJA=C:/duong/dan/ninja.exe`) và đã bật đường dẫn dài: xem `example/plugins/withShortNativePaths.js`.
+
 ## Icon
 
 Mỗi icon của reader có một tên (`ReaderIconName`: `bookmark`, `pen`, `search`…) và thay được, giống icon của expo-morph-menu, bằng một element, một component SVG, một ảnh (ảnh đơn sắc được tô màu), hoặc một hàm nhận `{ size, color, active }`. Mặc định là Material Community Icons của `@expo/vector-icons` (peer dependency).

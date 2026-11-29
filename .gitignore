@@ -16,3 +16,4 @@ server/data/
 .env*.local
 .gradle/
 .vscode/
+.cxx/

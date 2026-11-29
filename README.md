@@ -60,6 +60,12 @@ All in `PdfReaderView` (Android), kept on the phone in SQLite and backed up to t
 
 Annotations are keyed by document: `book:<id>` for books of the server, `pdf:<permanent file id>` for files, so a signed copy of a file keeps its notes. Positions are normalized to the page (0..1), so they hold on any screen and at any zoom.
 
+## Example: a book gallery
+
+`example/` is a book gallery built with [expo-morph-carousel](https://github.com/anhtuank7c/expo-morph-carousel) (the books being read melt into each other), [expo-morph-menu](https://github.com/anhtuank7c/expo-morph-menu) (find a book, add a PDF, reading figures, developer tools) and Reanimated (a book opens from its place on the shelf). It takes its covers from `documentCover(source)` (first page, color, page count, key) and `<PdfCover source>`, which draws them natively: the cover of a sealed book is kept encrypted and never becomes an image file, and a book that forbids screenshots has none.
+
+On Windows its native build needs a ninja 1.12 or later (`PDF_READER_NINJA=C:/path/to/ninja.exe`) and long paths turned on: see `example/plugins/withShortNativePaths.js`.
+
 ## Icons
 
 Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `search`…) and can be replaced, like the icons of expo-morph-menu, by an element, an SVG component, an image (one-color images are tinted), or a function of `{ size, color, active }`. The defaults are Material Community Icons from `@expo/vector-icons` (a peer dependency).

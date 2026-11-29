@@ -137,6 +137,17 @@ class PdfReaderModule : Module() {
         true
       }
     }
+    /** What a library shows of a document: cover, color, pages, key (Covers). */
+    AsyncFunction("documentCover") { source: Map<String, Any?>, promise: Promise ->
+      val ctx = appContext.reactContext?.applicationContext ?: throw IllegalStateException("No context")
+      Covers.io.execute {
+        try {
+          promise.resolve(Covers.info(ctx, source))
+        } catch (t: Throwable) {
+          promise.reject("ERR_COVER", t.message ?: t.javaClass.simpleName, t)
+        }
+      }
+    }
     AsyncFunction("readingProgress") { doc: String ->
       store().progress(doc)?.let { mapOf("page" to it.page, "pageCount" to it.pageCount, "readPages" to it.read.cardinality(), "updatedAt" to it.updatedAt.toDouble()) }
     }
@@ -492,6 +503,11 @@ class PdfReaderModule : Module() {
       Name("ExpoPdfPageImage")
       Prop("reader") { view: PdfPageImage, id: Int -> view.setReader(id) }
       Prop("page") { view: PdfPageImage, page: Int -> view.setPage(page) }
+    }
+
+    View(PdfCover::class) {
+      Name("ExpoPdfCover")
+      Prop("source") { view: PdfCover, s: Map<String, Any?>? -> view.setSource(s) }
     }
 
     View(SignaturePad::class) {

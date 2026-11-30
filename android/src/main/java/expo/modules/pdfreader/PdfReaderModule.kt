@@ -414,7 +414,9 @@ class PdfReaderModule : Module() {
       Prop("initialPage") { view: PdfReaderView, page: Int? -> view.setInitialPage(page) }
       Prop("tool") { view: PdfReaderView, tool: String? -> view.setTool(tool) }
       Prop("signatureEditing") { view: PdfReaderView, on: Boolean? -> view.setSignatureEditing(on) }
-      AsyncFunction("placeSignature") { view: PdfReaderView, s: Map<String, Any?> -> view.placeSignature(s) }.runOnQueue(Queues.MAIN)
+      AsyncFunction("placeSignature") { view: PdfReaderView, s: Map<String, Any?>, promise: Promise ->
+        view.whenReady { ready -> promise.resolve(if (ready) view.placeSignature(s) else null) }
+      }.runOnQueue(Queues.MAIN)
       AsyncFunction("showAnnotation") { view: PdfReaderView, id: String -> view.showAnnotation(id) }.runOnQueue(Queues.MAIN)
       AsyncFunction("endSignatureEdit") { view: PdfReaderView -> view.endEdit() }.runOnQueue(Queues.MAIN)
       Prop("inkColor") { view: PdfReaderView, color: String? -> view.setInkColor(color) }

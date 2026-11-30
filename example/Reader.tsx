@@ -1119,7 +1119,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           say(e.bookmarked ? `Page ${e.page + 1} bookmarked` : `Bookmark of page ${e.page + 1} removed`, true);
         }}
         initialPage={initialPage}
-        tool={placing ? 'note' : tool}
+        tool={placing ? 'place' : tool}
         inkColor={ink}
         inkWidth={inkWidth}
         signatureEditing={section === 'sign' && canSign && !placing}

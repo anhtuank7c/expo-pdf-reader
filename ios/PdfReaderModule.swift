@@ -296,7 +296,9 @@ public class PdfReaderModule: Module {
       Prop("autoScroll") { (v: PdfReaderView, x: Bool?) in v.setAutoScroll(x) }
       Prop("detectLinks") { (v: PdfReaderView, x: Bool?) in v.setDetectLinks(x) }
       Prop("detectCodes") { (v: PdfReaderView, x: Bool?) in v.setDetectCodes(x) }
-      AsyncFunction("placeSignature") { (v: PdfReaderView, s: [String: Any]) -> String? in v.placeSignature(s) }
+      AsyncFunction("placeSignature") { (v: PdfReaderView, s: [String: Any], p: Promise) in
+        v.whenReady { ready in p.resolve(ready ? v.placeSignature(s) : nil) }
+      }
       AsyncFunction("showAnnotation") { (v: PdfReaderView, id: String) -> Bool in v.showAnnotation(id) }
       AsyncFunction("endSignatureEdit") { (v: PdfReaderView) in v.endEdit() }
       AsyncFunction("nudgePace") { (v: PdfReaderView, f: Double) in v.nudgePace(f) }

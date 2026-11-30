@@ -58,6 +58,10 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   var scroll = CGPoint.zero
   private var lastPage = -1
   private var pendingPage = -1
+  /// Where the reader was when it left the window: there again when it is back.
+  private var resumePage = -1
+  private var waiters: [(id: Int, run: (Bool) -> Void)] = []
+  private var waiterIds = 0
   let store = AnnotationStore.shared
   let io = DispatchQueue(label: "pdf-reader-io", qos: .userInitiated)
   private let codesIo = DispatchQueue(label: "pdf-reader-codes", qos: .utility)
@@ -177,12 +181,14 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       scrollToPage(page, animated: false)
       pendingPage = -1
     }
+    if doc != nil, !pages.isEmpty { settle(true) }
   }
 
   override func willMove(toWindow w: UIWindow?) {
     super.willMove(toWindow: w)
     guard w == nil, window != nil else { return }
     saveProgressNow()
+    if doc != nil, !pages.isEmpty { resumePage = currentPage() }
     if keepAwake { UIApplication.shared.isIdleTimerDisabled = false }
     autoScroll = false
     stopMotion()
@@ -205,6 +211,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   func setSource(_ s: [String: Any]?) {
     if let a = s, let b = source, NSDictionary(dictionary: a).isEqual(to: b) { return }
     source = s
+    resumePage = -1
+    settle(false)
     reopen()
   }
   private func relayout(_ change: () -> Void) {
@@ -325,7 +333,10 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       return d
     }) { [weak self, weak r] d, error in
       guard let self = self, let r = r, self.renderer === r else { return }
-      guard let d = d else { return self.onError(["message": error.map { $0 is URLError ? r.describe($0) : $0.localizedDescription } ?? "Could not open the document"]) }
+      guard let d = d else {
+        self.settle(false)
+        return self.onError(["message": error.map { $0 is URLError ? r.describe($0) : $0.localizedDescription } ?? "Could not open the document"])
+      }
       self.doc = d
       // Before anything of the book is on screen.
       self.box.setSecure(self.forbidsScreenshots)
@@ -335,15 +346,38 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       self.layoutPages()
       let p = self.store.progress(d.docKey)
       self.read = p?.read ?? BitSet()
-      let start = self.pendingPage >= 0 ? self.pendingPage : self.initialPage >= 0 ? self.initialPage : p?.page ?? 0
+      let start = self.pendingPage >= 0 ? self.pendingPage : self.resumePage >= 0 ? self.resumePage : self.initialPage >= 0 ? self.initialPage : p?.page ?? 0
       self.scrollToPage(start, animated: false)
       self.pendingPage = self.pages.isEmpty ? start : -1
+      self.resumePage = -1
       self.loadAnnotations()
       self.loadChapters()
       self.onLoad(["pageCount": d.pageCount, "watermark": d.watermark, "rights": d.rights, "docKey": d.docKey, "signatureCount": d.signatureCount, "page": start,
                    "readPages": self.read.cardinality, "isFile": d.path != nil])
+      if !self.pages.isEmpty { self.settle(true) }
     }
     redraw()
+  }
+
+  /// Runs `work(true)` once the pages are laid out: a full screen modal takes the view off the
+  /// window, where the document is let go, and what it asks for comes before it is open again.
+  /// `work(false)` if that does not happen (another document, an error, 20 s).
+  func whenReady(_ work: @escaping (Bool) -> Void) {
+    if doc != nil, !pages.isEmpty { return work(true) }
+    guard source != nil else { return work(false) }
+    waiterIds += 1
+    let id = waiterIds
+    waiters.append((id, work))
+    // Holds the view until then: what waits is always answered.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+      guard let i = self.waiters.firstIndex(where: { $0.id == id }) else { return }
+      self.waiters.remove(at: i).run(false)
+    }
+  }
+  private func settle(_ ready: Bool) {
+    let all = waiters
+    waiters = []
+    all.forEach { $0.run(ready) }
   }
 
   func withDocument<T>(_ work: @escaping (ReaderDocument) throws -> T, _ done: @escaping (T?, Error?) -> Void) {
@@ -819,6 +853,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
 
   @objc private func tapped(_ g: UITapGestureRecognizer) { tap(g.location(in: self)) }
   private func tap(_ p: CGPoint) {
+    // Choosing a place: whatever is there.
+    if tool == "place" { return emitPagePress(p, long: false) }
     if selection != nil { return clearSelection() }
     if tool == "none", let c = ribbonAt(p) { return toggleBookmarkAt(c) }
     let hit = annotationAt(p)

@@ -223,8 +223,13 @@ class SecureClient(private val server: String, private val filesDir: File) {
    * The stored license if its signature holds and it is valid for a while,
    * otherwise a new one. A stored license that was edited (or is from before
    * signed licenses) is thrown away.
+   *
+   * One at a time: a new license revokes the previous one of this device, so
+   * a cover and a reader asking together would leave one of them without.
    */
-  fun license(bookId: String): JSONObject {
+  fun license(bookId: String): JSONObject = synchronized(licensing) { licenseLocked(bookId) }
+
+  private fun licenseLocked(bookId: String): JSONObject {
     val file = File(dir, "license-$bookId.json")
     if (file.exists()) {
       val stored = JSONObject(file.readText())
@@ -287,7 +292,15 @@ class SecureClient(private val server: String, private val filesDir: File) {
     return check(request("GET", "/v1/books/$bookId/chunks?from=$from&count=$count", signed = true, licenseId = licenseId), "chunks").body
   }
 
+  /** Whether another license than `licenseId` is stored for the book. */
+  fun replaced(bookId: String, licenseId: String): Boolean = synchronized(licensing) {
+    val file = File(dir, "license-$bookId.json")
+    file.exists() && runCatching { JSONObject(file.readText()).getString("licenseId") != licenseId }.getOrDefault(false)
+  }
+
   companion object {
+    /** Of all clients: they share the device and the stored licenses. */
+    private val licensing = Any()
     private val random = SecureRandom()
     fun sha256Hex(data: ByteArray): String =
       MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }

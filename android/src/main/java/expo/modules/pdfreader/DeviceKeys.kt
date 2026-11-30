@@ -105,6 +105,8 @@ internal object DeviceKeys {
    */
   @Synchronized
   fun importBookKey(bookId: String, secureKey: String): javax.crypto.SecretKey {
+    // Importing again replaces the key, and the one an open reader holds stops working.
+    imported[bookId]?.let { (from, key) -> if (from == secureKey && store.containsAlias(BOOK + bookId)) return key }
     // Despite its type, AndroidKeyStoreSpi reads the OAEP digest from a
     // KeyGenParameterSpec here (it casts to it); MGF1 stays SHA-1 before
     // Android 14, which is what the server encodes.
@@ -116,10 +118,15 @@ internal object DeviceKeys {
       android.security.keystore.WrappedKeyEntry(android.util.Base64.decode(secureKey, android.util.Base64.DEFAULT), IMPORT, "RSA/ECB/OAEPPadding", spec),
       null,
     )
-    return store.getKey(BOOK + bookId, null) as javax.crypto.SecretKey
+    return (store.getKey(BOOK + bookId, null) as javax.crypto.SecretKey).also { imported[bookId] = secureKey to it }
   }
 
+  /** The keys imported since the app started, and what each was imported from. */
+  private val imported = HashMap<String, Pair<String, javax.crypto.SecretKey>>()
+
+  @Synchronized
   fun deleteBookKey(bookId: String) {
+    imported.remove(bookId)
     if (store.containsAlias(BOOK + bookId)) store.deleteEntry(BOOK + bookId)
   }
 

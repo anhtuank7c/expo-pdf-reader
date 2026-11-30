@@ -24,7 +24,16 @@ class ThumbnailStore(root: File, private val docId: String, private val key: Sec
   private fun file(page: Int) = File(dir, if (key != null) "$page.bin" else "$page.jpg")
   fun has(page: Int) = file(page).exists()
 
+  /** A thumbnail that cannot be written (its key is gone, the disk is full) is only rendered again. */
   fun save(page: Int, bitmap: Bitmap) {
+    try {
+      write(page, bitmap)
+    } catch (e: Exception) {
+      android.util.Log.w("ExpoPdfReader", "Thumbnail not saved", e)
+    }
+  }
+
+  private fun write(page: Int, bitmap: Bitmap) {
     val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 72, it) }.toByteArray()
     val bytes = if (key == null) jpeg else {
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")

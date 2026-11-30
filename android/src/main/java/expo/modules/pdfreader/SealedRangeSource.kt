@@ -127,7 +127,8 @@ class SealedRangeSource(
       presentFile.writeBytes(present.toByteArray())
       sealedFile.close()
     }
-    if (revoked) {
+    // Not if a newer license took its place: the book and its key are in use.
+    if (revoked && !client.replaced(bookId, licenseId)) {
       clearBook(cacheDir, bookId)
       client.forgetLicense(bookId)
     }

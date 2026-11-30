@@ -203,7 +203,7 @@ POST   /v1/links/check                 { url } → { verdict: safe | malicious |
 POST   /v1/ai/ask                      { task, pages: [{ page, text } | { page, image }], question?, selection?, history?, bookId? }
                                        → { answer, refused, model, usage, costUsd }: the reading assistant (src/ai.js; 403 ai_not_allowed,
                                        429 ai_daily_limit, 503 when not set up)
-POST   /v1/annotations/sync            { since, annotations, progress } → { now, annotations, progress }: highlights, notes, handwriting,
+POST   /v1/annotations/sync            { since, annotations, progress } → { now, annotations, progress, refused }: highlights, notes, handwriting,
                                        bookmarks and reading progress of the user; the newer updatedAt wins, deletions are tombstones,
                                        pages read on any device stay read (src/annotations.js)
 GET    /v1/books/:id/chunks?from&count signed + X-License-Id → sealed chunks (count ≤ 8)

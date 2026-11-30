@@ -155,7 +155,21 @@ class AnnotationStore private constructor(context: Context) :
       )
     }
 
+  /** Pages read stay read: an open reader does not know those a sync brought meanwhile. */
   fun saveProgress(p: Progress, dirty: Boolean = true) {
+    val db = writableDatabase
+    db.beginTransaction()
+    try {
+      val read = p.read.clone() as BitSet
+      progress(p.doc)?.let { read.or(it.read) }
+      writeProgress(p.copy(read = read), dirty)
+      db.setTransactionSuccessful()
+    } finally {
+      db.endTransaction()
+    }
+  }
+
+  private fun writeProgress(p: Progress, dirty: Boolean) {
     writableDatabase.insertWithOnConflict(
       "progress", null,
       ContentValues().apply {
@@ -221,6 +235,9 @@ class AnnotationStore private constructor(context: Context) :
     return a to p
   }
 
+  private fun isProgressDirty(doc: String) =
+    readableDatabase.query("progress", arrayOf("dirty"), "doc = ?", arrayOf(doc), null, null, null).use { it.moveToNext() && it.getInt(0) == 1 }
+
   /** Marks what was sent as clean, unless it changed again meanwhile. */
   fun markSent(annotations: List<Annotation>, progress: List<Progress>) {
     val db = writableDatabase
@@ -234,7 +251,10 @@ class AnnotationStore private constructor(context: Context) :
     }
   }
 
-  /** Applies changes from elsewhere: the newer `updatedAt` wins. Returns how many were taken. */
+  /**
+   * Applies changes from elsewhere: the newer `updatedAt` wins, and pages read
+   * anywhere stay read. Returns how many were taken.
+   */
   fun applyRemote(annotations: List<Annotation>, progress: List<Progress>): Int {
     val db = writableDatabase
     val docs = HashSet<String>()
@@ -250,11 +270,13 @@ class AnnotationStore private constructor(context: Context) :
       }
       for (p in progress) {
         val local = progress(p.doc)
-        if (local != null && local.updatedAt >= p.updatedAt) continue
-        // Pages read anywhere stay read.
         val read = p.read.clone() as BitSet
         local?.let { read.or(it.read) }
-        saveProgress(p.copy(read = read), dirty = local != null && read != p.read)
+        val merged = (if (local != null && local.updatedAt >= p.updatedAt) local else p).copy(read = read)
+        if (merged == local) continue
+        // To send: pages the other side lacks, or a newer position not sent yet.
+        val unsent = merged.updatedAt > p.updatedAt && isProgressDirty(p.doc)
+        writeProgress(merged, dirty = read != p.read || unsent)
         taken++
       }
       db.setTransactionSuccessful()

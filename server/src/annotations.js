@@ -3,13 +3,16 @@
 // SQLite and syncs (AnnotationSync.kt):
 //
 //   POST /v1/annotations/sync  { since, annotations: [...], progress: [...] }
-//     → { now, annotations: [...], progress: [...] }
+//     → { now, annotations: [...], progress: [...], refused: [{ id, reason }] }
 //
 // The server keeps, for every item, the version with the newest `updatedAt`
 // (a deletion is a newer version with `deleted: true`), stamps what it accepts
 // with its own clock (`serverAt`), and answers with what changed since the
 // caller's `since`, which is the `now` of its previous sync. Pages read on any
-// device stay read.
+// device stay read: whoever lacks some of them is told, the sender included.
+// `refused` names what was not kept (annotation ids, and "progress:<doc>"), so
+// that the app does not take it for backed up. Reasons: invalid, too_large,
+// other_document, full.
 import express from 'express';
 
 const KINDS = new Set(['highlight', 'note', 'ink', 'bookmark']);
@@ -43,7 +46,9 @@ function cleanAnnotation(a) {
     updatedAt,
     deleted: a.deleted === true,
   };
-  return JSON.stringify(item).length <= MAX_ITEM_BYTES ? item : null;
+  if (JSON.stringify(item).length <= MAX_ITEM_BYTES) return item;
+  // A deletion must get through, whatever the size of what it deletes.
+  return item.deleted ? { ...item, rects: [], text: '', note: '', ink: null } : 'too_large';
 }
 
 function cleanProgress(p) {
@@ -80,22 +85,31 @@ export function mountAnnotations(app, { store, requireSession, now }) {
     const mine = (db.annotations[req.userId] ??= { items: {}, progress: {} });
     const touched = new Set();
     let accepted = 0;
+    const refused = [];
     let rejected = 0;
+    let merged = false;
+    // Progress to answer with although the caller sent it: it lacks pages read elsewhere.
+    const tell = new Set();
+    const refuse = (id, reason) => {
+      rejected++;
+      if (typeof id === 'string') refused.push({ id, reason });
+    };
     for (const raw of incoming) {
       const a = cleanAnnotation(raw);
-      if (!a) {
-        rejected++;
+      if (!a || a === 'too_large') {
+        refuse(raw?.id, a ?? 'invalid');
         continue;
       }
       const old = mine.items[a.id];
       // An id belongs to one document: no overwriting someone else's row.
       if (old && old.doc !== a.doc) {
-        rejected++;
+        refuse(a.id, 'other_document');
         continue;
       }
       if (old && old.updatedAt >= a.updatedAt) continue;
       if (!old && Object.keys(mine.items).length >= MAX_ITEMS_PER_USER) {
-        rejected++;
+        // Deleted and never had: nothing to keep.
+        if (!a.deleted) refuse(a.id, 'full');
         continue;
       }
       mine.items[a.id] = { ...a, serverAt: stamp() };
@@ -105,29 +119,34 @@ export function mountAnnotations(app, { store, requireSession, now }) {
     for (const raw of progress) {
       const p = cleanProgress(raw);
       if (!p) {
-        rejected++;
+        refuse(typeof raw?.doc === 'string' ? `progress:${raw.doc}` : null, 'invalid');
         continue;
       }
       const old = mine.progress[p.doc];
       const read = unionRead(old?.read, p.read);
+      if (read !== unionRead('', p.read)) tell.add(p.doc);
       if (old && old.updatedAt >= p.updatedAt) {
         // Older position, but its pages still count as read.
-        if (read !== old.read) mine.progress[p.doc] = { ...old, read, serverAt: stamp() };
+        if (read !== old.read) {
+          mine.progress[p.doc] = { ...old, read, serverAt: stamp() };
+          merged = true;
+        }
         continue;
       }
       mine.progress[p.doc] = { ...p, read, serverAt: stamp() };
       touched.add(`progress:${p.doc}`);
       accepted++;
     }
-    if (accepted || rejected) store.save();
+    if (accepted || merged) store.save();
 
     const strip = ({ serverAt, ...rest }) => rest;
     res.json({
       now: lastStamp || now(),
       accepted,
       rejected,
+      refused,
       annotations: Object.values(mine.items).filter((a) => a.serverAt > since && !touched.has(a.id)).map(strip),
-      progress: Object.values(mine.progress).filter((p) => p.serverAt > since && !touched.has(`progress:${p.doc}`)).map(strip),
+      progress: Object.values(mine.progress).filter((p) => tell.has(p.doc) || (p.serverAt > since && !touched.has(`progress:${p.doc}`))).map(strip),
     });
   });
 }

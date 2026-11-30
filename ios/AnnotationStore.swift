@@ -407,12 +407,19 @@ final class AnnotationStore {
     reading(nil) { try findProgress($0, doc) }
   }
 
+  /// Pages read stay read: an open reader does not know those a sync brought meanwhile.
   func saveProgress(_ p: Progress, dirty: Bool = true) throws {
-    try locked {
-      try run(db(), "INSERT OR REPLACE INTO progress (doc, page, pages, read, updated, dirty) VALUES (?, ?, ?, ?, ?, ?)", [
-        .text(p.doc), .int(Int64(p.page)), .int(Int64(p.pageCount)), .blob(p.read.toData()), .int(p.updatedAt), .int(dirty ? 1 : 0),
-      ])
+    try transaction { db in
+      var merged = p
+      if let old = try findProgress(db, p.doc) { merged.read.or(old.read) }
+      try writeProgress(db, merged, dirty: dirty)
     }
+  }
+
+  private func writeProgress(_ db: OpaquePointer, _ p: Progress, dirty: Bool) throws {
+    try run(db, "INSERT OR REPLACE INTO progress (doc, page, pages, read, updated, dirty) VALUES (?, ?, ?, ?, ?, ?)", [
+      .text(p.doc), .int(Int64(p.page)), .int(Int64(p.pageCount)), .blob(p.read.toData()), .int(p.updatedAt), .int(dirty ? 1 : 0),
+    ])
   }
 
   /* --- sync --------------------------------------------------------------------------- */
@@ -475,6 +482,10 @@ final class AnnotationStore {
      try query(db, "SELECT doc, page, pages, read, updated FROM progress WHERE dirty = 1", [], Self.readProgress))
   }
 
+  private func isProgressDirty(_ db: OpaquePointer, _ doc: String) throws -> Bool {
+    try query(db, "SELECT dirty FROM progress WHERE doc = ?", [.text(doc)]) { $0.int(0) }.first == 1
+  }
+
   /// Marks what was sent as clean, unless it changed again meanwhile.
   func markSent(_ annotations: [Annotation], _ progress: [Progress]) throws {
     try transaction { db in
@@ -483,7 +494,8 @@ final class AnnotationStore {
     }
   }
 
-  /// Applies changes from elsewhere: the newer `updatedAt` wins. Returns how many were taken.
+  /// Applies changes from elsewhere: the newer `updatedAt` wins, and pages read anywhere stay read.
+  /// Returns how many were taken.
   @discardableResult
   func applyRemote(_ annotations: [Annotation], _ progress: [Progress]) throws -> Int {
     var docs = Set<String>()
@@ -497,11 +509,16 @@ final class AnnotationStore {
       }
       for p in progress {
         let local = try findProgress(db, p.doc)
-        if let local, local.updatedAt >= p.updatedAt { continue }
-        // Pages read anywhere stay read.
         var merged = p
-        if let local { merged.read.or(local.read) }
-        try saveProgress(merged, dirty: local != nil && merged.read != p.read)
+        if let local {
+          if local.updatedAt >= p.updatedAt { merged = local }
+          merged.read = p.read
+          merged.read.or(local.read)
+          if merged == local { continue }
+        }
+        // To send: pages the other side lacks, or a newer position not sent yet.
+        let unsent = try merged.updatedAt > p.updatedAt && isProgressDirty(db, p.doc)
+        try writeProgress(db, merged, dirty: merged.read != p.read || unsent)
         taken += 1
       }
       return taken

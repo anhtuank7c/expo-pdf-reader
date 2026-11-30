@@ -1805,7 +1805,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   try {
                     await signIn?.();
                     const r = await Annotations.sync();
-                    say(`Backed up ${r.sent}, received ${r.received}`);
+                    say(`Backed up ${r.sent}, received ${r.received}${r.refused.length ? `, ${r.refused.length} refused by the server` : ''}`);
                   } catch (e) {
                     fail(e);
                   }

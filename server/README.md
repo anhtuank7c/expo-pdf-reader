@@ -124,6 +124,8 @@ Each signal can be hidden by a determined attacker: they raise the cost of the c
 
 The reader sets `FLAG_SECURE` on its window unless the license allows screenshots: screenshots, screen recordings and the recent-apps preview come out black, and the window is hidden from non-secure displays (casting, mirroring). The policy is per grant, so a publisher can allow screenshots for one title.
 
+A library is not covered by `FLAG_SECURE`, so the first page of a book is shown there as its cover only if the grant says so: `allowCover` (default `false`), for books whose cover is public although their content is not. Leave it off when the first page is itself the content (a notice, a contract).
+
 ### 5. Forensic watermark and alerts
 
 Besides the visible watermark, the reader draws an invisible mark over everything (`ForensicMark.kt`): 32 bits derived from the license id and their CRC-32, as 2 × 2 dots darker than the page by 6 levels out of 255, in a 48-pixel tile repeated in screen pixels. It is invisible to the eye, but a screenshot or screen recording that gets out (from a device where `FLAG_SECURE` was allowed or bypassed) leads back to its license:

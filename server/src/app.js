@@ -402,6 +402,7 @@ export function createApp({
         canPrint: g.canPrint,
         canCopy: g.canCopy,
         allowScreenshots: g.allowScreenshots ?? false,
+        allowCover: g.allowCover ?? false,
         allowAI: g.allowAI ?? false,
       },
       watermark: g.watermark ? `${maskEmail(user.email)} · ${id.slice(0, 8)}` : '',

@@ -36,11 +36,15 @@ import kotlin.math.roundToInt
  *
  * The cover of a file is an image other components can load. The cover of a
  * sealed book is kept encrypted (Android Keystore) and only drawn natively
- * (PdfCover); a book that forbids screenshots has none, as the library's
- * window can be captured.
+ * (PdfCover), and only if its license allows it (`allowCover`, or
+ * screenshots), as the library's window can be captured. The license is asked
+ * again from time to time: a right that is taken back takes the cover away.
  */
 object Covers {
   private const val WIDTH = 420
+  /** How long what a license said of a sealed book stands: with a cover, and without. */
+  private const val DAY_MS = 24 * 3600_000L
+  private const val SOON_MS = 10 * 60_000L
   private const val ALIAS = "expo.pdfreader.covers"
 
   /** One at a time, off the queue other calls share: opening may wait for the network. */
@@ -79,8 +83,24 @@ object Covers {
     val sealed = source["bookId"] is String
     val meta = File(dir(context), "$id.json")
     val image = File(dir(context), if (sealed) "$id.bin" else "$id.png")
-    val o = (if (meta.exists()) runCatching { JSONObject(meta.readText()) }.getOrNull() else null)?.takeIf { !it.optBoolean("cover") || image.exists() }
-      ?: make(context, source, sealed, image).also { meta.writeText(it.toString()) }
+    val old = (if (meta.exists()) runCatching { JSONObject(meta.readText()) }.getOrNull() else null)?.takeIf { !it.optBoolean("cover") || image.exists() }
+    val age = System.currentTimeMillis() - meta.lastModified()
+    val fresh = old != null && (!sealed || age in 0..(if (old.optBoolean("cover")) DAY_MS else SOON_MS))
+    val o = if (fresh) old!! else try {
+      make(context, source, sealed, image).also {
+        if (!it.getBoolean("cover")) forget(id, image)
+        meta.writeText(it.toString())
+      }
+    } catch (t: Throwable) {
+      if (t is SecureClient.HttpError && (t.status == 403 || t.status == 404)) {
+        // No longer this reader's book.
+        forget(id, image)
+        meta.delete()
+        throw t
+      }
+      // Offline: what is known of it.
+      old ?: throw t
+    }
     return mapOf(
       "key" to o.getString("key"), "pageCount" to o.getInt("pageCount"), "aspect" to o.getDouble("aspect"), "color" to o.getString("color"),
       "hasCover" to o.getBoolean("cover"), "cover" to if (o.getBoolean("cover") && !sealed) Uri.fromFile(image).toString() else "",
@@ -88,11 +108,17 @@ object Covers {
     )
   }
 
+  private fun forget(id: String, image: File) {
+    image.delete()
+    memory.remove(id)
+  }
+
   private fun make(context: Context, source: Map<String, Any?>, sealed: Boolean, out: File): JSONObject {
     val doc = ReaderDocument.open(source, context.cacheDir)
     try {
       val aspect = doc.aspect(0).coerceIn(0.5f, 2.2f)
-      val shown = doc.rights["allowScreenshots"] != false
+      // A library can be captured: a page of a sealed book only if its license says so.
+      val shown = !sealed || doc.rights["allowCover"] == true || doc.rights["allowScreenshots"] == true
       var color = 0xFF8D6E63.toInt()
       var done = false
       if (shown) {
@@ -161,8 +187,8 @@ object Covers {
   /** On [io]: the cover as a bitmap, or null. */
   fun bitmap(context: Context, source: Map<String, Any?>): Bitmap? {
     val id = id(source)
-    memory.get(id)?.let { return it }
     if (info(context, source)["hasCover"] != true) return null
+    memory.get(id)?.let { return it }
     val sealed = source["bookId"] is String
     return try {
       val file = File(dir(context), if (sealed) "$id.bin" else "$id.png")

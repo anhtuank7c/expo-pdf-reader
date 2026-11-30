@@ -237,6 +237,8 @@ describe('signed licenses', () => {
     assert.equal(ok(document), true);
     assert.equal(document.rights.canPrint, true);
     assert.equal(document.rights.canCopy, false);
+    // Not given: the library shows no page of the book.
+    assert.equal(document.rights.allowCover, false);
     assert.equal(ok({ ...document, expiresAt: document.expiresAt + 365 * 86_400_000 }), false);
     assert.equal(ok({ ...document, rights: { ...document.rights, canCopy: true } }), false);
   });

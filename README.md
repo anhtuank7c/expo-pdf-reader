@@ -70,7 +70,7 @@ Annotations are keyed by document: `book:<id>` for books of the server, `pdf:<pe
 
 ## Example: a book gallery
 
-`example/` is a book gallery built with [expo-morph-carousel](https://github.com/anhtuank7c/expo-morph-carousel) (the books being read melt into each other), [expo-morph-menu](https://github.com/anhtuank7c/expo-morph-menu) (find a book, add a PDF, reading figures, developer tools) and Reanimated (a book opens from its place on the shelf). It takes its covers from `documentCover(source)` (first page, color, page count, key) and `<PdfCover source>`, which draws them natively: the cover of a sealed book is kept encrypted and never becomes an image file, and a book that forbids screenshots has none.
+`example/` is a book gallery built with [expo-morph-carousel](https://github.com/anhtuank7c/expo-morph-carousel) (the books being read melt into each other), [expo-morph-menu](https://github.com/anhtuank7c/expo-morph-menu) (find a book, add a PDF, reading figures, developer tools) and Reanimated (a book opens from its place on the shelf). It takes its covers from `documentCover(source)` (first page, color, page count, key) and `<PdfCover source>`, which draws them natively: the cover of a sealed book is kept encrypted and never becomes an image file, and a sealed book has one only if its license allows it (`allowCover`, or screenshots).
 
 On Windows its native build needs a ninja 1.12 or later (`PDF_READER_NINJA=C:/path/to/ninja.exe`) and long paths turned on: see `example/plugins/withShortNativePaths.js`.
 

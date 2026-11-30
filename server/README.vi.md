@@ -124,6 +124,8 @@ Kẻ tấn công quyết tâm có thể giấu từng dấu hiệu: chúng làm 
 
 Reader đặt `FLAG_SECURE` cho cửa sổ của nó, trừ khi license cho phép chụp màn hình: ảnh chụp, video quay màn hình và ảnh xem trước trong danh sách app gần đây đều đen, và cửa sổ bị ẩn trên màn hình không an toàn (cast, chiếu màn hình). Chính sách đặt theo từng lần cấp quyền, nên nhà xuất bản có thể cho phép chụp với một đầu sách.
 
+Tủ sách không được `FLAG_SECURE` che, nên trang đầu của sách chỉ hiện làm bìa khi quyền cho phép: `allowCover` (mặc định `false`), dành cho sách có bìa công khai dù nội dung thì không. Đừng bật khi trang đầu chính là nội dung (thông báo, hợp đồng).
+
 ### 5. Watermark pháp chứng và cảnh báo
 
 Ngoài watermark nhìn thấy được, reader vẽ một dấu ẩn phủ lên mọi thứ (`ForensicMark.kt`): 32 bit lấy từ mã license cùng CRC-32 của chúng, dưới dạng các chấm 2 × 2 tối hơn nền 6 mức trên 255, trong một ô 48 pixel lặp lại theo pixel màn hình. Mắt không thấy, nhưng một ảnh chụp hay video quay màn hình bị lộ ra ngoài (từ máy được phép chụp hoặc đã vượt `FLAG_SECURE`) sẽ dẫn ngược về license của nó:

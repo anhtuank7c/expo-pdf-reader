@@ -120,6 +120,7 @@ class ReaderDocument private constructor(
           "canPrint" to r.optBoolean("canPrint"),
           "canCopy" to r.optBoolean("canCopy"),
           "allowScreenshots" to r.optBoolean("allowScreenshots", true),
+          "allowCover" to r.optBoolean("allowCover", false),
           "allowAI" to r.optBoolean("allowAI", false),
           "licenseExpiresAt" to license.optLong("expiresAt"),
         )

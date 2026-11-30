@@ -143,6 +143,8 @@ export type PdfRights = {
   canCopy: boolean;
   /** false: the reader blocks screenshots and screen recording (Android FLAG_SECURE). */
   allowScreenshots: boolean;
+  /** A library may show the first page as the cover, even if screenshots are not allowed. */
+  allowCover: boolean;
   /** Pages may be sent to the AI assistant. */
   allowAI: boolean;
   /** Until when this device may read offline (ms). */

@@ -49,6 +49,20 @@ class SyncTest {
     assertEquals(bits(1, 2, 3), store.progress(doc)!!.read)
   }
 
+  @Test fun aPositionReadNowIsNewerThanOneOfAClockAhead() {
+    store.applyRemote(emptyList(), listOf(at(9_000, bits(1), page = 10)))
+    store.saveProgress(at(500, bits(27), page = 27))
+    assertEquals(at(9_001, bits(1, 27), page = 27), store.progress(doc))
+    assertTrue(unsent())
+    // What the server still has does not take it back.
+    store.applyRemote(emptyList(), listOf(at(9_000, bits(1), page = 10)))
+    assertEquals(27, store.progress(doc)!!.page)
+    assertTrue(unsent())
+    // A later time of this phone is kept as it is.
+    store.saveProgress(at(20_000, bits(28), page = 28))
+    assertEquals(20_000L, store.progress(doc)!!.updatedAt)
+  }
+
   @Test fun whatTheServerRefusesStaysUnsent() {
     val ok = store.put(AnnotationStore.Annotation("", doc, 0, "bookmark", 0))
     val no = store.put(AnnotationStore.Annotation("", doc, 1, "bookmark", 0))

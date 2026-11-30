@@ -408,10 +408,15 @@ final class AnnotationStore {
   }
 
   /// Pages read stay read: an open reader does not know those a sync brought meanwhile.
+  /// What is to be sent is newer than what it replaces, as with annotations, even when
+  /// that came from a device whose clock is ahead.
   func saveProgress(_ p: Progress, dirty: Bool = true) throws {
     try transaction { db in
       var merged = p
-      if let old = try findProgress(db, p.doc) { merged.read.or(old.read) }
+      if let old = try findProgress(db, p.doc) {
+        merged.read.or(old.read)
+        if dirty, old.updatedAt < .max { merged.updatedAt = max(p.updatedAt, old.updatedAt + 1) }
+      }
       try writeProgress(db, merged, dirty: dirty)
     }
   }

@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { reachedPart, type Book, type Rect } from '../library';
-import { mix, type Theme } from '../theme';
+import { mix, SERIF, type Theme } from '../theme';
 
 /** Height over width every cover is shown at: an even shelf. */
 export const RATIO = 1.42;
@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
   full: { width: '100%', height: '100%' },
   center: { alignItems: 'center', justifyContent: 'center' },
   cloth: { flex: 1, margin: 10, marginLeft: 16, borderWidth: 1, borderRadius: 3, padding: 8, justifyContent: 'center' },
-  clothTitle: { color: '#fff8ea', fontFamily: 'serif', fontSize: 14, lineHeight: 18, textAlign: 'center' },
+  clothTitle: { color: '#fff8ea', fontFamily: SERIF, fontSize: 14, lineHeight: 18, textAlign: 'center' },
   book: { borderRadius: 5, elevation: 4, shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   badge: { position: 'absolute', right: 6, top: 6, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,16,12,0.72)' },
   track: { height: 4, borderRadius: 2, overflow: 'hidden' },

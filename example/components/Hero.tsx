@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 import { isStarted, type Book, type Rect } from '../library';
-import { mix, type Theme } from '../theme';
+import { mix, SERIF, type Theme } from '../theme';
 import { BookCover, ProgressBar, RATIO } from './BookCover';
 
 /** A light of the colors of the covers, following the finger from one book to the next. */
@@ -105,7 +105,7 @@ export const ProtectedShelf = memo(function ProtectedShelf({ books, c, onOpen, o
 const styles = StyleSheet.create({
   glow: { position: 'absolute', left: 0, right: 0, top: 0, overflow: 'hidden' },
   caption: { alignItems: 'center', paddingHorizontal: 32, gap: 4, paddingTop: 4 },
-  title: { fontFamily: 'serif', fontSize: 22, fontWeight: '700' },
+  title: { fontFamily: SERIF, fontSize: 22, fontWeight: '700' },
   bar: { width: '70%', marginVertical: 6 },
   read: { paddingHorizontal: 22, height: 40, borderRadius: 20, justifyContent: 'center' },
   flow: { flex: 1, alignItems: 'center', paddingTop: 8 },

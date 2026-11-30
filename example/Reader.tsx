@@ -52,6 +52,9 @@ import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './As
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Animated, BackHandler, I18nManager, Modal, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
+import { useReaderStatusBar } from './statusBar';
+import { SERIF } from './theme';
+
 /** Colors of notes written on the page. */
 const NOTE_COLORS = ['#FFD54F', '#AED581', '#F48FB1', '#81D4FA', '#CE93D8'];
 
@@ -348,6 +351,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     void setImmersive(!chrome);
   }, [chrome, shown]);
   useEffect(() => () => void setImmersive(false), []);
+  useReaderStatusBar(!chrome, look === 'night' ? 'light' : 'dark');
 
   // The navigation bar takes the reader's color (the library is light).
   useEffect(() => {
@@ -1582,7 +1586,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     <Text style={[styles.fg, { fontSize: 22 }]}>A</Text>
                   </Pressable>
                   <Pressable onPress={() => setPref({ serif: !prefs.serif })} style={[styles.sizeButton, { width: 90 }]}>
-                    <Text style={[styles.fg, { fontFamily: prefs.serif ? 'serif' : undefined }]}>{prefs.serif ? 'Serif' : 'Sans'}</Text>
+                    <Text style={[styles.fg, { fontFamily: prefs.serif ? SERIF : undefined }]}>{prefs.serif ? 'Serif' : 'Sans'}</Text>
                   </Pressable>
                 </View>
               )}

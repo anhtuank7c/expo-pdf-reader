@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CoverArt, RATIO } from '../../components/BookCover';
 import { size } from '../../components/Details';
 import { isFinished, isStarted, useLibrary, type Book } from '../../library';
-import { useTheme, type Theme } from '../../theme';
+import { SERIF, useTheme, type Theme } from '../../theme';
 
 const TITLES: Record<string, string> = { search: 'Find a book', add: 'Add a PDF', stats: 'My reading', developer: 'Developer tools' };
 
@@ -144,7 +144,7 @@ function Stats({ c }: { c: Theme }) {
       <View style={styles.numbers}>
         {numbers.map(([n, label], i) => (
           <Animated.View key={label} entering={FadeInDown.delay(i * 70).springify()} style={[styles.number, { backgroundColor: c.card }]}>
-            <Text style={{ color: c.accent, fontSize: 30, fontFamily: 'serif', fontWeight: '700' }}>{n}</Text>
+            <Text style={{ color: c.accent, fontSize: 30, fontFamily: SERIF, fontWeight: '700' }}>{n}</Text>
             <Text style={{ color: c.dim }}>{label}</Text>
           </Animated.View>
         ))}
@@ -249,7 +249,7 @@ function Developer({ c }: { c: Theme }) {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 10 },
-  title: { fontFamily: 'serif', fontSize: 26, fontWeight: '700' },
+  title: { fontFamily: SERIF, fontSize: 26, fontWeight: '700' },
   input: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, paddingHorizontal: 14, height: 52, borderRadius: 26, borderWidth: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 16 },
   add: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 20, paddingBottom: 120 },

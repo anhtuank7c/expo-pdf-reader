@@ -155,14 +155,20 @@ class AnnotationStore private constructor(context: Context) :
       )
     }
 
-  /** Pages read stay read: an open reader does not know those a sync brought meanwhile. */
+  /**
+   * Pages read stay read: an open reader does not know those a sync brought
+   * meanwhile. What is to be sent is newer than what it replaces, as with
+   * annotations, even when that came from a device whose clock is ahead.
+   */
   fun saveProgress(p: Progress, dirty: Boolean = true) {
     val db = writableDatabase
     db.beginTransaction()
     try {
       val read = p.read.clone() as BitSet
-      progress(p.doc)?.let { read.or(it.read) }
-      writeProgress(p.copy(read = read), dirty)
+      val old = progress(p.doc)
+      old?.let { read.or(it.read) }
+      val updatedAt = if (dirty && old != null && old.updatedAt < Long.MAX_VALUE) maxOf(p.updatedAt, old.updatedAt + 1) else p.updatedAt
+      writeProgress(p.copy(read = read, updatedAt = updatedAt), dirty)
       db.setTransactionSuccessful()
     } finally {
       db.endTransaction()

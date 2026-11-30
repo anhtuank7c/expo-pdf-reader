@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Details } from '../components/Details';
 import { OpenBook } from '../components/OpenBook';
 import { LibraryProvider, useLibrary } from '../library';
+import { useStatusBarOptions } from '../statusBar';
 import { useTheme } from '../theme';
 
 /** A deep link into a sheet keeps the library below it. */
@@ -43,6 +44,7 @@ export default function RootLayout() {
 function Shell() {
   const c = useTheme();
   const { reading, details } = useLibrary();
+  const statusBar = useStatusBarOptions(c.dark);
   const colors = { surface: c.card, sheetBackground: c.bg, text: c.fg, highlight: c.chip, fabIcon: c.accent, closeBackground: c.chip, closeIcon: c.fg };
   return (
     <MorphProvider
@@ -51,7 +53,7 @@ function Shell() {
       closeIcon={({ size, color }) => <MaterialCommunityIcons name="close" size={size} color={color} />}
       config={{ colorScheme: c.dark ? 'dark' : 'light', closeMenuOnDismiss: true, surface: 'solid', radius: { card: 24 }, layout: { rowHeight: 52, cardWidth: 248, fabSize: 60 }, colors: { light: colors, dark: colors } }}
     >
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, ...statusBar }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(sheet)" options={morphSheetScreenOptions} />
       </Stack>

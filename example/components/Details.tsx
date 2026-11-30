@@ -5,7 +5,7 @@ import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown, useAnimatedStyle,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isFinished, isStarted, readPart, useLibrary, type Book } from '../library';
-import type { Theme } from '../theme';
+import { SERIF, type Theme } from '../theme';
 import { CoverArt, ProgressBar, RATIO } from './BookCover';
 
 /** What a long press on a book shows. */
@@ -89,7 +89,7 @@ const styles = StyleSheet.create({
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, gap: 4 },
   lifted: { height: 120, alignItems: 'center', justifyContent: 'flex-end', marginBottom: 12 },
   cover: { width: 130, height: 130 * RATIO, borderTopRightRadius: 8, borderBottomRightRadius: 8, elevation: 10, backgroundColor: '#cdbfa8' },
-  title: { fontFamily: 'serif', fontSize: 22, fontWeight: '700', textAlign: 'center', marginBottom: 4 },
+  title: { fontFamily: SERIF, fontSize: 22, fontWeight: '700', textAlign: 'center', marginBottom: 4 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 6 },
   actions: { gap: 10, marginTop: 14 },
   button: { height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },

@@ -28,7 +28,7 @@ object AnnotationSync {
     var i = 0
     do {
       val a = annotations.drop(i).take(BATCH)
-      val p = if (i == 0) progress else emptyList()
+      val p = progress.drop(i).take(BATCH)
       val body = JSONObject()
         .put("since", since)
         .put("annotations", JSONArray(a.map(AnnotationStore::toJson)))
@@ -47,7 +47,7 @@ object AnnotationSync {
       serverNow = res.getLong("now")
       since = serverNow
       i += BATCH
-    } while (i < annotations.size)
+    } while (i < maxOf(annotations.size, progress.size))
     store.setMeta(key, serverNow.toString())
     return mapOf("sent" to sent, "received" to received, "at" to serverNow.toDouble())
   }

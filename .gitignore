@@ -17,3 +17,4 @@ server/data/
 .gradle/
 .vscode/
 .cxx/
+ios/Frameworks/

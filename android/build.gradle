@@ -12,6 +12,7 @@ android {
     versionCode 1
     versionName "0.0.1"
     consumerProguardFiles "proguard-rules.pro"
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     ndk {
       // PDFium prebuilt libraries exist for these two (npm run fetch-pdfium).
       abiFilters "arm64-v8a", "x86_64"
@@ -28,6 +29,15 @@ android {
       path "CMakeLists.txt"
     }
   }
+  // The same tests on the computer (testDebugUnitTest) and on Android (connectedDebugAndroidTest).
+  sourceSets {
+    test.java.srcDirs += "src/sharedTest/java"
+    androidTest.java.srcDirs += "src/sharedTest/java"
+  }
+  testOptions {
+    // Handler and the like do nothing on the computer.
+    unitTests.returnDefaultValues = true
+  }
   packagingOptions {
     jniLibs {
       pickFirsts += ["**/libc++_shared.so"]
@@ -39,4 +49,8 @@ dependencies {
   implementation 'com.facebook.react:react-android'
   // QR codes and barcodes printed on pages (CodeScanner.kt): pure Java, Apache 2.0.
   implementation 'com.google.zxing:core:3.5.3'
+
+  testImplementation 'junit:junit:4.13.2'
+  androidTestImplementation 'junit:junit:4.13.2'
+  androidTestImplementation 'androidx.test:runner:1.6.2'
 }

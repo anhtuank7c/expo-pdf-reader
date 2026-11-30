@@ -1,6 +1,9 @@
 import { systemNightMode } from 'expo-pdf-reader';
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+
+/** A font with serifs: the name is not the same on iOS. */
+export const SERIF = Platform.OS === 'ios' ? 'ui-serif' : 'serif';
 
 /** Paper by day, a dark reading room by night. */
 export const LIGHT = { dark: false, bg: '#f6f1e8', card: '#fffdf9', fg: '#231c14', dim: '#7c6f5e', line: '#e5dac6', chip: '#ebe2d1', accent: '#a4481f', onAccent: '#ffffff', shadow: '#3b2a16', good: '#2e7d32' };

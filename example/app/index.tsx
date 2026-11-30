@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookCover, ProgressBar } from '../components/BookCover';
 import { ContinueReading, ProtectedShelf } from '../components/Hero';
 import { isFinished, isStarted, useLibrary, type Book, type Rect } from '../library';
-import { useTheme, type Theme } from '../theme';
+import { SERIF, useTheme, type Theme } from '../theme';
 
 const FILTERS = {
   all: { label: 'All', test: () => true },
@@ -181,17 +181,17 @@ function Heading({ c, icon, text }: { c: Theme; icon: React.ComponentProps<typeo
 }
 
 const styles = StyleSheet.create({
-  big: { position: 'absolute', left: 20, fontFamily: 'serif', fontSize: 34, fontWeight: '700' },
+  big: { position: 'absolute', left: 20, fontFamily: SERIF, fontSize: 34, fontWeight: '700' },
   bar: { position: 'absolute', left: 0, right: 0, top: 0, alignItems: 'center', justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
-  barTitle: { fontFamily: 'serif', fontSize: 18, fontWeight: '700' },
+  barTitle: { fontFamily: SERIF, fontSize: 18, fontWeight: '700' },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 22, paddingBottom: 10 },
-  headingText: { fontFamily: 'serif', fontSize: 20, fontWeight: '700' },
+  headingText: { fontFamily: SERIF, fontSize: 20, fontWeight: '700' },
   chips: { paddingHorizontal: 20, gap: 8, paddingBottom: 16 },
   chip: { height: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, columnGap: 16, rowGap: 22 },
   name: { fontSize: 13, lineHeight: 17, marginTop: 8, fontWeight: '600' },
   sub: { fontSize: 12, marginTop: 2 },
   empty: { alignItems: 'center', padding: 40, gap: 8 },
-  emptyTitle: { fontFamily: 'serif', fontSize: 20, fontWeight: '700' },
+  emptyTitle: { fontFamily: SERIF, fontSize: 20, fontWeight: '700' },
   offline: { flexDirection: 'row', gap: 10, alignItems: 'center', margin: 20, padding: 14, borderRadius: 14 },
 });

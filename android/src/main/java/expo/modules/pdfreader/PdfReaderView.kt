@@ -277,7 +277,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     initialPage = value ?: -1
   }
 
-  /** none | ink (one finger writes) | note (taps are for placing notes, see onPagePress). */
+  /** none | ink (one finger writes) | note (taps are for placing notes, see onPagePress) | place (every tap goes to onPagePress). */
   private var tool = "none"
   fun setTool(value: String?) {
     val t = value ?: "none"
@@ -767,7 +767,27 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
 
   /* --- document ---------------------------------------------------------------- */
 
+  private val waiters = ArrayList<(Boolean) -> Unit>()
+
+  /**
+   * Runs `work(true)` once the pages are laid out, `work(false)` if that does
+   * not happen (no document, another one, an error, the view gone, 20 s).
+   */
+  fun whenReady(work: (Boolean) -> Unit) {
+    if (doc != null && pages.isNotEmpty()) return work(true)
+    if (renderer == null) return work(false)
+    waiters += work
+    main.postDelayed({ if (waiters.remove(work)) work(false) }, 20_000)
+  }
+
+  private fun settle(ready: Boolean) {
+    val all = waiters.toList()
+    waiters.clear()
+    all.forEach { it(ready) }
+  }
+
   private fun reopen() {
+    settle(false)
     saveProgressNow()
     renderer?.close()
     doc = null
@@ -793,6 +813,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     r.open({ ReaderDocument.open(s, cacheDir).also { it.signatureCount = Pdfium.signatureCount(it.handle) } }) { d, error ->
       if (renderer !== r) return@open
       if (d == null) {
+        settle(false)
         onError(mapOf("message" to (error?.message ?: "Could not open the document")))
         return@open
       }
@@ -819,6 +840,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
           "readPages" to read.cardinality(), "isFile" to (d.path != null),
         ),
       )
+      if (pages.isNotEmpty()) settle(true)
     }
     invalidate()
   }
@@ -863,6 +885,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     pendingZoom?.let { main.removeCallbacks(it) }
     pendingZoom = null
     super.onDetachedFromWindow()
+    settle(false)
     renderer?.close()
     renderer = null
     doc = null
@@ -876,6 +899,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       scrollToPage(page, animated = false)
       pendingPage = -1
     }
+    if (doc != null && pages.isNotEmpty()) settle(true)
   }
 
   /* --- layout ---------------------------------------------------------------------- */
@@ -1053,6 +1077,11 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+      // Choosing a place: whatever is there.
+      if (tool == "place") {
+        emitPagePress(e.x, e.y, long = false)
+        return true
+      }
       if (selection != null) {
         clearSelection()
         return true

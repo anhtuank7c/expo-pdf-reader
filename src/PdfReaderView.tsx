@@ -54,9 +54,11 @@ export type PdfReaderViewProps = ViewProps & {
   /**
    * `none`: reading (long press selects text). `ink`: one finger writes on the
    * page, two fingers scroll and zoom. `note`: taps are meant to place notes
-   * (the reader reports them with `onPagePress`).
+   * (the reader reports them with `onPagePress`); a tap on a note or a highlight
+   * still opens it. `place`: every tap is reported with `onPagePress`, whatever
+   * is there (choosing where a signature goes).
    */
-  tool?: 'none' | 'ink' | 'note';
+  tool?: 'none' | 'ink' | 'note' | 'place';
   /** Pen color (#RRGGBB) and width (a fraction of the page width, 0.004 by default). */
   inkColor?: string;
   inkWidth?: number;
@@ -197,7 +199,7 @@ export type OutlineItem = { title: string; level: number; page?: number };
 export type PdfBlock ={ type: 'heading' | 'paragraph'; text: string; /** Size relative to the body text. */ scale: number };
 
 export type PdfReaderViewRef = {
-  /** Puts a signature in the middle of what is on screen, held: drag it, resize it. Resolves to its annotation id. */
+  /** Puts a signature in the middle of what is on screen, held: drag it, resize it. Waits for the document if it is being opened (again). Resolves to its annotation id, or null if it could not. */
   placeSignature(signature: SavedSignature): Promise<string | null>;
   /** Goes to an annotation (and holds it, if it is handwriting and `signatureEditing` is on). */
   showAnnotation(id: string): Promise<boolean>;

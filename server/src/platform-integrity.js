@@ -9,7 +9,8 @@
 //   checks (MEETS_DEVICE_INTEGRITY), and optionally a Play-licensed user.
 //
 //   iOS: App Attest. The app generates a Secure Enclave key with
-//   DCAppAttestService and has Apple attest it over sha256(challenge); we
+//   DCAppAttestService and has Apple attest it over
+//   sha256(challenge|signKey|wrapKey), the device keys it registers; we
 //   verify the attestation offline: the certificate chain up to Apple's App
 //   Attest root, the nonce in the leaf, the key id, our app id (team id +
 //   bundle id), a counter of 0 and the environment.
@@ -179,7 +180,9 @@ export function appAttestVerifier({ appId, roots, environment = 'production', no
   const trusted = roots.map((pem) => new crypto.X509Certificate(pem));
   const rpIdHash = crypto.createHash('sha256').update(appId).digest();
 
-  function verify({ keyId, attestation, challenge }) {
+  // clientData: what the app had attested. The server makes it of the challenge and the
+  // keys being registered (app.js).
+  function verify({ keyId, attestation, challenge, clientData = challenge }) {
     const problems = [];
     let obj;
     try {
@@ -206,7 +209,7 @@ export function appAttestVerifier({ appId, roots, environment = 'production', no
     if (!trusted.some((root) => top.verify(root.publicKey) && top.checkIssued(root))) problems.push('chain does not lead to the App Attest root');
 
     // 2. The nonce: sha256(authData ‖ sha256(challenge)) in the leaf.
-    const clientDataHash = crypto.createHash('sha256').update(String(challenge)).digest();
+    const clientDataHash = crypto.createHash('sha256').update(String(clientData)).digest();
     const nonce = crypto.createHash('sha256').update(Buffer.concat([authData, clientDataHash])).digest();
     const ext = extensionValue(certs[0], APP_ATTEST_NONCE_OID);
     const inCert = ext?.children?.[0]?.children?.[0]?.value;

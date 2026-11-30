@@ -157,7 +157,7 @@ object PageTargets {
       var i = 0
       while (i + 4 <= x.length) {
         val id = x.substring(i, i + 2)
-        val len = x.substring(i + 2, i + 4).toIntOrNull() ?: break
+        val len = x.substring(i + 2, i + 4).toIntOrNull()?.takeIf { it >= 0 } ?: break
         if (i + 4 + len > x.length) break
         out[id] = x.substring(i + 4, i + 4 + len)
         i += 4 + len

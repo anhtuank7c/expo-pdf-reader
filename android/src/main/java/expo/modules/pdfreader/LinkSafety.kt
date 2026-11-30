@@ -69,6 +69,8 @@ object LinkSafety {
     "baohiemxahoi" to setOf("baohiemxahoi.gov.vn"),
   )
 
+  private val NUMBER = Regex("\\d+|0x[0-9a-f]*")
+
   private val DOWNLOAD_DANGER = setOf("apk", "exe", "msi", "bat", "cmd", "scr", "com", "jar", "vbs", "ps1", "dmg", "pkg")
 
   data class Verdict(val level: String, val reasons: List<String>, val scheme: String, val host: String?, val shownHost: String?)
@@ -94,7 +96,7 @@ object LinkSafety {
       return Verdict("danger", listOf("The address is malformed"), scheme, null, null)
     }
     // http://bank.vn@evil.example goes to evil.example.
-    if (uri.rawUserInfo != null) {
+    if (uri.rawUserInfo != null || url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').contains('@')) {
       danger = true
       reasons += "The address hides where it really goes (“…@${uri.host}”)"
     }
@@ -144,7 +146,8 @@ object LinkSafety {
     } catch (_: Exception) {
       ascii
     }
-    if (Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(ascii) || ascii.startsWith("[") || ascii.contains(':')) {
+    // Browsers read a last part that is a number (3232235777, 0xC0A80101, 192.168.257) as an IP address.
+    if (NUMBER.matches(ascii.trimEnd('.').substringAfterLast('.')) || ascii.startsWith("[") || ascii.contains(':')) {
       caution = true
       reasons += "A bare IP address instead of a name"
     }

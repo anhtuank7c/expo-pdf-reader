@@ -33,7 +33,7 @@ enum AnnotationSync {
     var i = 0
     repeat {
       let a = Array(annotations.dropFirst(i).prefix(batch))
-      let p = i == 0 ? progress : []
+      let p = Array(progress.dropFirst(i).prefix(batch))
       let r = try client.request("POST", "/v1/annotations/sync", json: [
         "since": since, "annotations": a.map(AnnotationStore.toJson), "progress": p.map(AnnotationStore.progressToJson),
       ])
@@ -48,7 +48,7 @@ enum AnnotationSync {
       serverNow = now
       since = serverNow
       i += batch
-    } while i < annotations.count
+    } while i < max(annotations.count, progress.count)
     try store.setMeta(key, String(serverNow))
     return ["sent": sent, "received": received, "at": Double(serverNow)]
   }

@@ -96,7 +96,7 @@ enum LinkSafety {
       return Verdict(level: "danger", reasons: ["The address is malformed"], scheme: scheme)
     }
     // http://bank.vn@evil.example goes to evil.example.
-    if uri.userInfo != nil {
+    if uri.userInfo != nil || withAuthority.first(url)?.groups[2].has("@") == true {
       danger = true
       reasons.append("The address hides where it really goes (“…@\(uri.host ?? "null")”)")
     }
@@ -133,7 +133,7 @@ enum LinkSafety {
     return Verdict(level: danger ? "danger" : caution ? "caution" : "safe", reasons: reasons, scheme: scheme, host: host, shownHost: shownHost)
   }
 
-  private static let ipv4 = Rx("^\\d{1,3}(\\.\\d{1,3}){3}$")
+  private static let number = Rx("^([0-9]+|0x[0-9a-f]*)$")
 
   private static func hostChecks(_ host: String) -> (level: String, reasons: [String]) {
     var reasons: [String] = []
@@ -144,7 +144,8 @@ enum LinkSafety {
     let ascii = encoded.lowercased()
     let units = Array(ascii.utf16)
     let unicode = Idn.toUnicode(ascii)
-    if ipv4.matches(units) || units.starts(with: "[") || units.has(":") {
+    // Browsers read a last part that is a number (3232235777, 0xC0A80101, 192.168.1.1) as an IP address.
+    if number.matches(units.dropLastWhile { $0 == 0x2E }.afterLast(".")) || units.starts(with: "[") || units.has(":") {
       caution = true
       reasons.append("A bare IP address instead of a name")
     }

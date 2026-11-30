@@ -65,6 +65,8 @@ object PdfSignatures {
         base + verify(f.contents, f.range, fileLength, bytes, trustedRoots, base["time"] as Double?)
       } catch (e: Exception) {
         base + mapOf("integrity" to "unreadable", "problem" to (e.message ?: e.javaClass.simpleName))
+      } catch (e: AssertionError) {
+        base + mapOf("integrity" to "unreadable", "problem" to (e.message ?: "unreadable"))
       }
     }
   }
@@ -256,6 +258,9 @@ object PdfSignatures {
     true
   } catch (_: Exception) {
     false
+  } catch (_: AssertionError) {
+    // Android 9's provider, on a certificate it cannot make sense of.
+    false
   }
 
   private val systemRoots: List<X509Certificate> by lazy {
@@ -321,6 +326,8 @@ object PdfSignatures {
     CertPathValidator.getInstance("PKIX").validate(CERT_FACTORY.generateCertPath(path), params)
     true
   } catch (_: Exception) {
+    false
+  } catch (_: AssertionError) {
     false
   }
 

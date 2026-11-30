@@ -463,8 +463,11 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
 
   companion object {
     private const val MAX_TOKEN = 16L shl 20
-    private const val MAX_STREAM = 64 shl 20
-    private const val MAX_OBJECTS = 1 shl 20
+    // By the memory an app may have on this phone: an entry of the table takes about
+    // 100 bytes, and a stream being inflated up to three times its size.
+    private val MEMORY = Runtime.getRuntime().maxMemory()
+    private val MAX_STREAM = minOf(64L shl 20, MEMORY / 12).toInt()
+    private val MAX_OBJECTS = minOf(1L shl 20, MEMORY / 400).toInt()
 
     /** Serializes a value the way it was read (strings and numbers verbatim). */
     fun write(v: Any?, out: StringBuilder) {

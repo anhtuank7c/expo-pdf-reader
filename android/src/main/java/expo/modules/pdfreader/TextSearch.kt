@@ -27,6 +27,11 @@ object TextSearch {
 
   fun hasAccents(q: String) = fold(q, keepAccents = false) != fold(q, keepAccents = true)
 
+  private const val MAX_CLUSTER = 32
+
+  /** A combining mark, or a Hangul vowel or final that joins the letter before it. */
+  private fun joins(c: Char) = Character.getType(c) == Character.NON_SPACING_MARK.toInt() || c in '\u1160'..'\u11FF'
+
   /** The hits on the page, as ranges of character indexes of [TextPage.text]. */
   fun find(page: TextPage, query: String): List<IntRange> {
     val keep = hasAccents(query)
@@ -35,30 +40,36 @@ object TextSearch {
     // The page folded, with the index of the character each folded char comes from.
     val sb = StringBuilder(page.count)
     var from = IntArray(page.count * 2 + 1)
+    var to = IntArray(from.size)
     var n = 0
-    for (i in 0 until page.count) {
+    fun add(c: Char, first: Int, last: Int) {
+      sb.append(c)
+      // A letter may fold into several (a Hangul syllable: three).
+      if (n == from.size) {
+        from = from.copyOf(n * 2)
+        to = to.copyOf(n * 2)
+      }
+      from[n] = first
+      to[n++] = last
+    }
+    var next = 0
+    while (next < page.count) {
+      val i = next++
       val c = page.text[i]
       if (page.hyphen(i) || c == '\u0002' || c == '￾') continue
       if (c.isWhitespace() || page.generated(i)) {
-        if (sb.isNotEmpty() && sb[sb.length - 1] != ' ') {
-          sb.append(' ')
-          if (n == from.size) from = from.copyOf(n * 2)
-          from[n++] = i
-        }
+        if (sb.isNotEmpty() && sb[sb.length - 1] != ' ') add(' ', i, i)
         continue
       }
-      for (f in fold(c.toString(), keep)) {
-        sb.append(f)
-        // A letter may fold into several (a Hangul syllable: three).
-        if (n == from.size) from = from.copyOf(n * 2)
-        from[n++] = i
-      }
+      // With the accents written after it, if they are apart: e, ^ and ´ are one ế.
+      while (next < page.count && next - i < MAX_CLUSTER && joins(page.text[next]) && !page.generated(next)) next++
+      for (f in fold(page.text.substring(i, next), keep)) add(f, i, next - 1)
     }
     val hay = sb.toString()
     val out = ArrayList<IntRange>()
     var at = hay.indexOf(q)
     while (at >= 0 && out.size < 500) {
-      out += from[at]..from[at + q.length - 1]
+      out += from[at]..to[at + q.length - 1]
       at = hay.indexOf(q, at + q.length)
     }
     return out

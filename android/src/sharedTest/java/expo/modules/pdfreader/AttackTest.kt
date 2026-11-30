@@ -236,6 +236,20 @@ class AttackTest {
     }
   }
 
+  /** A stream that inflates to far more than the memory. */
+  @Test fun inflationBombs() {
+    val z = ByteArrayOutputStream().also { o ->
+      java.util.zip.DeflaterOutputStream(o).use { d -> val k = ByteArray(1 shl 20); repeat(600) { d.write(k) } }
+    }.toByteArray()
+    val head = "%PDF-1.5\n9 0 obj<</Type/XRef/Size 10/W[1 4 2]/Root 1 0 R/Filter/FlateDecode/Length ${z.size}>>\nstream\n"
+    try {
+      PdfFile(file(head.toByteArray() + z + "\nendstream endobj\nstartxref\n9\n%%EOF".toByteArray())).close()
+      fail("it opens")
+    } catch (e: IllegalArgumentException) {
+      assertEquals("a cross reference or object stream too large", e.message)
+    }
+  }
+
   @Test fun objectStreamsInsideThemselves() {
     val free = intArrayOf(0, 0, 0)
     open(withXref("", "1 4 2", listOf(free, intArrayOf(2, 1, 0))))
@@ -293,6 +307,24 @@ class AttackTest {
     val p = page("thuế thue")
     assertEquals(listOf(0..3), TextSearch.find(p, "thuế"))
     assertEquals(listOf(0..3, 5..8), TextSearch.find(p, "thue"))
+  }
+
+  @Test fun linksThatHideAnAddress() {
+    for (u in listOf("https://3232235777", "https://0xC0A80101/a", "https://192.168.1.1")) assertEquals(u, "caution", LinkSafety.analyze(u).level)
+    assertEquals("danger", LinkSafety.analyze("https://@evil.example/").level)
+    for (u in listOf("https://example.com", "https://3232235777.example.com", "https://example.com/a@b", "https://0x.example.vn")) assertEquals(u, "safe", LinkSafety.analyze(u).level)
+  }
+
+  /** Some PDFs write an accented letter as the letter and its accents. */
+  @Test fun accentsWrittenApart() {
+    val apart = java.text.Normalizer.normalize("thuế thue", java.text.Normalizer.Form.NFD)
+    assertEquals(11, apart.length)
+    assertEquals(listOf(0..5), TextSearch.find(page(apart), "thuế"))
+    assertEquals(listOf(0..5), TextSearch.find(page(apart), java.text.Normalizer.normalize("THUẾ", java.text.Normalizer.Form.NFD)))
+    assertEquals(listOf(0..5, 7..10), TextSearch.find(page(apart), "thue"))
+    assertEquals(listOf(0..5), TextSearch.find(page(java.text.Normalizer.normalize("한국", java.text.Normalizer.Form.NFD)), "한국"))
+    // Marks without end.
+    survives { TextSearch.find(page("e" + "\u0301".repeat(200_000)), "thuế") }
   }
 
   /** Undoing a signature whose original is gone would delete the only copy. */

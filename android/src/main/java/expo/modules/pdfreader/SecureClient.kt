@@ -131,7 +131,15 @@ class SecureClient(private val server: String, private val filesDir: File) {
     // A device registered before the server checked attestation registers
     // again, once, with attested keys.
     val attested = deviceFile.takeIf { it.exists() }?.let { JSONObject(it.readText()).optInt("v") >= 3 } == true
-    if (deviceId == null || !attested) register() else DeviceKeys.ensure()
+    if (deviceId == null || !attested) register() else {
+      DeviceKeys.ensure()
+      // Registered with an import key before the key was tried: if it is of no
+      // use, no book opens on this device until it registers without one.
+      val device = JSONObject(deviceFile.readText())
+      if (!device.optBoolean("importTried")) {
+        if (DeviceKeys.importUnavailable()) register() else deviceFile.writeText(device.put("importTried", true).toString())
+      }
+    }
     loadLicenseKey()
   }
 
@@ -208,7 +216,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
     deviceId = check(r, "device registration").json().getString("deviceId")
     // Version 2: registered with an import key when the Keystore has one.
     // Version 3: with a Play Integrity verdict when the server asks for one.
-    deviceFile.writeText(JSONObject().put("deviceId", deviceId).put("attested", mode != "off").put("v", 3).toString())
+    deviceFile.writeText(JSONObject().put("deviceId", deviceId).put("attested", mode != "off").put("v", 3).put("importTried", true).toString())
   }
 
   /** Drops the stored license of a book (access ended). */

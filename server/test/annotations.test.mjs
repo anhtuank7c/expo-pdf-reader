@@ -125,6 +125,68 @@ describe('annotation backup', () => {
     assert.equal(clash.rejected, 1);
   });
 
+  // Documents of their own, so that the tests do not see each other's.
+  const bits = (...pages) => {
+    const b = Buffer.alloc(4);
+    pages.forEach((p) => (b[p >> 3] |= 1 << (p & 7)));
+    return b.toString('base64');
+  };
+  const pagesOf = (read) => {
+    const b = Buffer.from(read, 'base64');
+    return Array.from({ length: b.length * 8 }, (_, p) => p).filter((p) => b[p >> 3] & (1 << (p & 7)));
+  };
+  const at = (doc, updatedAt, ...pages) => ({ doc, page: pages[0], pageCount: 30, read: bits(...pages), updatedAt });
+
+  test('the device that sends the newer position is told the pages read elsewhere', async () => {
+    const phone = await login('a@example.test');
+    const tablet = await login('a@example.test');
+    const t = Date.now();
+    await tablet([], [at('book:newer', t, 1, 2)]);
+    const r = await phone([], [at('book:newer', t + 1, 9)]);
+    assert.deepEqual(pagesOf(r.progress.find((p) => p.doc === 'book:newer').read), [1, 2, 9]);
+    // Told once: nothing new the next time, and no answer to what the server had in full.
+    assert.deepEqual((await phone()).progress, []);
+    assert.deepEqual((await phone([], [at('book:newer', t + 2, 1, 2, 9)])).progress, []);
+  });
+
+  test('pages of an older position reach the other device and the disk', async () => {
+    const phone = await login('a@example.test');
+    const tablet = await login('a@example.test');
+    const t = Date.now();
+    await phone([], [at('book:older', t, 5)]);
+    await tablet();
+    const r = await tablet([], [at('book:older', t - 1, 20)]);
+    assert.equal(r.accepted, 0);
+    const p = (await phone()).progress.find((x) => x.doc === 'book:older');
+    assert.deepEqual([p.page, p.updatedAt, pagesOf(p.read)], [5, t, [5, 20]]);
+    const saved = createStore(store.dir).db.annotations.u1.progress['book:older'];
+    assert.deepEqual(pagesOf(saved.read), [5, 20]);
+  });
+
+  test('what is refused is named, with the reason; the rest is kept', async () => {
+    const mine = await login('a@example.test');
+    const t = Date.now();
+    await mine([highlight('taken', t)]);
+    const strokes = Array.from({ length: 40 }, () => Array.from({ length: 1000 }, (_, k) => k / 7));
+    const big = highlight('big', t, { kind: 'ink', ink: { width: 0.004, strokes } });
+    const r = await mine(
+      [highlight('fine', t), highlight('odd', t, { kind: 'script' }), highlight('taken', t + 1, { doc: 'pdf:ffff' }), big, null],
+      [{ doc: 'javascript:x', page: 1, updatedAt: t }],
+    );
+    assert.equal(r.accepted, 1);
+    assert.equal(r.rejected, 5);
+    assert.deepEqual(r.refused, [
+      { id: 'odd', reason: 'invalid' },
+      { id: 'taken', reason: 'other_document' },
+      { id: 'big', reason: 'too_large' },
+      { id: 'progress:javascript:x', reason: 'invalid' },
+    ]);
+    // Its deletion needs no drawing, and must get through.
+    const gone = await mine([{ ...big, updatedAt: t + 5, deleted: true }]);
+    assert.deepEqual([gone.accepted, gone.refused], [1, []]);
+    assert.equal(store.db.annotations.u1.items.big.deleted, true);
+  });
+
   test('without a session: 401; too many at once: 413', async () => {
     const r = await fetch(`${base}/v1/annotations/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(r.status, 401);

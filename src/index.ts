@@ -5,6 +5,14 @@ import type { PdfReaderViewRef } from './PdfReaderView';
 import type { PdfSource } from './PdfReaderView';
 import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PdfSignature, ReadingProgress, SignOptions, UndoResult } from './types';
 
+export type SyncResult = {
+  sent: number;
+  received: number;
+  at: number;
+  /** Not backed up, and sent again next time: an annotation id or "progress:<doc>", and why (invalid, too_large, other_document, full). */
+  refused: { id: string; reason: string }[];
+};
+
 export type BenchmarkRender = {
   page: number;
   width: number;
@@ -70,7 +78,7 @@ type NativeModule = {
   toggleBookmark(doc: string, page: number, title: string | null): Promise<boolean>;
   documentCover(source: PdfSource): Promise<DocumentCover>;
   readingProgress(doc: string): Promise<ReadingProgress | null>;
-  annotationsSync(): Promise<{ sent: number; received: number; at: number }>;
+  annotationsSync(): Promise<SyncResult>;
   annotationsExport(): Promise<{ annotations: Annotation[]; progress: object[] }>;
   annotationsMarkExported(ids: string[]): Promise<void>;
   annotationsImport(items: Annotation[]): Promise<number>;
@@ -161,7 +169,8 @@ export const Annotations = {
   progress: (doc: string) => native.readingProgress(doc),
   /**
    * Backs everything up to the signed-in user's profile on the sample server
-   * and brings back what other devices saved (after `secureLogin`).
+   * and brings back what other devices saved (after `secureLogin`). What the
+   * server refuses stays unsent: see `refused`.
    */
   sync: () => native.annotationsSync(),
   /** For your own backend: what changed and was not exported yet… */

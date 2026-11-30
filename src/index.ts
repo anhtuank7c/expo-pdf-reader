@@ -127,7 +127,7 @@ export type SecureLoginOptions = {
 export const secureLogin = (server: string, email: string, password: string, options: SecureLoginOptions = {}) =>
   native.secureLogin(server, email, password, options);
 
-/** Books the signed-in user owns. */
+/** Books the signed-in user owns. The covers kept of other sealed books are deleted. */
 export const secureBooks = () => native.secureBooks();
 
 /**

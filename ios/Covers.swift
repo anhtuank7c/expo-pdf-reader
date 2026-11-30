@@ -71,6 +71,27 @@ enum Covers {
     memory.with { $0.remove(name) }
   }
 
+  /// What is kept of sealed books other than these goes: they are no longer the reader's.
+  static func keepOnly(_ books: [String]) {
+    io.async {
+      let keep = Set(books.map { id(["bookId": $0]) })
+      let dir = Folders.cache("covers")
+      for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+        let name = f.deletingPathExtension().lastPathComponent
+        if keep.contains(name) { continue }
+        let sealed: Bool
+        switch f.pathExtension {
+        case "bin": sealed = true
+        case "json":
+          let o = (try? Data(contentsOf: f)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+          sealed = (o?["key"] as? String)?.hasPrefix("book:") == true
+        default: sealed = false
+        }
+        if sealed { forget(name, f) }
+      }
+    }
+  }
+
   private static func make(_ source: [String: Any], _ sealed: Bool, _ file: URL) throws -> [String: Any] {
     let doc = try ReaderDocument.open(source)
     defer { doc.close() }

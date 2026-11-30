@@ -66,7 +66,11 @@ public class PdfReaderModule: Module {
       }
     }
     AsyncFunction("secureBooks") { (p: Promise) in
-      self.run(self.netQueue, p) { try self.client().books().map { b in b.filter { ["id", "title", "fileSize", "chunkCount"].contains($0.key) } } }
+      self.run(self.netQueue, p) {
+        let list = try self.client().books()
+        Covers.keepOnly(list.compactMap { $0["id"] as? String })
+        return list.map { b in b.filter { ["id", "title", "fileSize", "chunkCount"].contains($0.key) } }
+      }
     }
     AsyncFunction("secureBenchmark") { (book: String, options: [String: Any], p: Promise) in
       self.run(self.heavyQueue, p) {

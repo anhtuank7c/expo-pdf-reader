@@ -113,6 +113,18 @@ object Covers {
     memory.remove(id)
   }
 
+  /** What is kept of sealed books other than these goes: they are no longer the reader's. */
+  fun keepOnly(context: Context, books: List<String>) = io.execute {
+    val keep = books.map { id(mapOf("bookId" to it)) }.toSet()
+    dir(context).listFiles()?.forEach { f ->
+      val name = f.name.substringBefore('.')
+      if (name in keep) return@forEach
+      val sealed = f.name.endsWith(".bin") || f.name.endsWith(".bin.tmp") ||
+        (f.name.endsWith(".json") && runCatching { JSONObject(f.readText()).getString("key").startsWith("book:") }.getOrDefault(false))
+      if (sealed) forget(name, f)
+    }
+  }
+
   private fun make(context: Context, source: Map<String, Any?>, sealed: Boolean, out: File): JSONObject {
     val doc = ReaderDocument.open(source, context.cacheDir)
     try {

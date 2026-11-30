@@ -55,6 +55,7 @@ class PdfReaderModule : Module() {
 
     AsyncFunction("secureBooks") {
       val list = requireClient().books()
+      appContext.reactContext?.applicationContext?.let { c -> Covers.keepOnly(c, (0 until list.length()).map { list.getJSONObject(it).getString("id") }) }
       (0 until list.length()).map { i ->
         val b = list.getJSONObject(i)
         mapOf("id" to b.getString("id"), "title" to b.getString("title"), "fileSize" to b.getLong("fileSize"), "chunkCount" to b.getInt("chunkCount"))

@@ -25,6 +25,7 @@ internal object DeviceKeys {
   /** Android 9+: unwraps books' content keys inside the Keystore (secure key import). */
   private const val IMPORT = "expo-pdf-reader.import"
   private const val BOOK = "expo-pdf-reader.book."
+  private const val PROBE = "expo-pdf-reader.probe"
   private val store: KeyStore by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
   /** Keys without attestation, if missing (servers with ATTESTATION=off). */
@@ -65,6 +66,20 @@ internal object DeviceKeys {
         // This Keystore cannot import keys: content keys are unwrapped in memory.
         store.deleteEntry(IMPORT)
       }
+      // Made, but of no use: the same, rather than books that never open.
+      if (importUnavailable()) store.deleteEntry(IMPORT)
+    }
+  }
+
+  /** There is an import key, and the Keystore refuses to import with it ([KeyImportProbe]). */
+  @Synchronized
+  fun importUnavailable(): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 28) return false
+    val key = store.getCertificate(IMPORT)?.publicKey ?: return false
+    return try {
+      KeyImportProbe.unavailable(key) { importEntry(PROBE, it) }
+    } finally {
+      if (store.containsAlias(PROBE)) store.deleteEntry(PROBE)
     }
   }
 
@@ -107,6 +122,12 @@ internal object DeviceKeys {
   fun importBookKey(bookId: String, secureKey: String): javax.crypto.SecretKey {
     // Importing again replaces the key, and the one an open reader holds stops working.
     imported[bookId]?.let { (from, key) -> if (from == secureKey && store.containsAlias(BOOK + bookId)) return key }
+    importEntry(BOOK + bookId, android.util.Base64.decode(secureKey, android.util.Base64.DEFAULT))
+    return (store.getKey(BOOK + bookId, null) as javax.crypto.SecretKey).also { imported[bookId] = secureKey to it }
+  }
+
+  @androidx.annotation.RequiresApi(28)
+  private fun importEntry(alias: String, wrapper: ByteArray) {
     // Despite its type, AndroidKeyStoreSpi reads the OAEP digest from a
     // KeyGenParameterSpec here (it casts to it); MGF1 stays SHA-1 before
     // Android 14, which is what the server encodes.
@@ -114,11 +135,10 @@ internal object DeviceKeys {
       .setDigests(KeyProperties.DIGEST_SHA256)
       .build()
     store.setEntry(
-      BOOK + bookId,
-      android.security.keystore.WrappedKeyEntry(android.util.Base64.decode(secureKey, android.util.Base64.DEFAULT), IMPORT, "RSA/ECB/OAEPPadding", spec),
+      alias,
+      android.security.keystore.WrappedKeyEntry(wrapper, IMPORT, "RSA/ECB/OAEPPadding", spec),
       null,
     )
-    return (store.getKey(BOOK + bookId, null) as javax.crypto.SecretKey).also { imported[bookId] = secureKey to it }
   }
 
   /** The keys imported since the app started, and what each was imported from. */

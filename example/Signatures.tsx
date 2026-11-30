@@ -16,7 +16,9 @@ export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; 
   const [keep, setKeep] = useState(true);
   const [count, setCount] = useState(0);
   return (
-    <Modal visible animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
+    // Over the reader: a full screen modal takes it off the window on iOS, where it lets its
+    // document go, and there would be no page to put the signature on.
+    <Modal visible animationType="slide" presentationStyle="overFullScreen" onRequestClose={onCancel} statusBarTranslucent>
       <View style={[styles.screen, { backgroundColor: c.sheet, paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.head}>
           <Pressable onPress={onCancel} hitSlop={10} style={styles.headSide}>

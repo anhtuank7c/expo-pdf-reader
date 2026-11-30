@@ -131,12 +131,12 @@ final class SecureClient {
     for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("license-") && f.pathExtension == "json" {
       try? FileManager.default.removeItem(at: f)
     }
-    // The server checks Android's key attestation only: on iOS the proof is App Attest.
+    // Key attestation is Android's: on iOS the proof is App Attest, over the challenge and the keys.
     var body: [String: Any] = ["name": "Apple \(UIDevice.current.model)", "signKey": try DeviceKeys.signPublicKey(), "wrapKey": try DeviceKeys.wrapPublicKey()]
     if (c["platform"] as? String ?? "off") != "off" {
       var p: [String: Any] = ["kind": "appattest", "challenge": challenge]
       do {
-        let (id, attestation) = try Self.attest(challenge)
+        let (id, attestation) = try Self.attest("\(challenge)|\(body["signKey"] ?? "")|\(body["wrapKey"] ?? "")")
         p["keyId"] = id
         p["attestation"] = attestation
       } catch { p["error"] = error.localizedDescription }
@@ -149,10 +149,10 @@ final class SecureClient {
     try Self.write(try JSONSerialization.data(withJSONObject: ["deviceId": id, "attested": false, "v": 3] as [String: Any]), deviceFile)
   }
 
-  private static func attest(_ challenge: String) throws -> (String, String) {
+  private static func attest(_ clientData: String) throws -> (String, String) {
     let s = DCAppAttestService.shared
     guard s.isSupported else { throw PdfError("App Attest is not available on this device") }
-    guard let c = Data(base64Encoded: challenge) else { throw PdfError("Bad challenge") }
+    let c = Data(clientData.utf8)
     let done = DispatchSemaphore(value: 0)
     let out = Locked<Result<(String, String), Error>>(.failure(PdfError("App Attest did not answer")))
     s.generateKey { id, e in

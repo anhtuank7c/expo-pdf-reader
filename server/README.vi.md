@@ -9,7 +9,7 @@ npm install                                   # ở thư mục gốc của repo
 npm run setup-demo --workspace server -- ../fixtures/book.pdf   # user demo + sách đã mã hoá
 npm run server                                # http://127.0.0.1:3100
 npm run demo --workspace server -- ../fixtures/book.pdf         # đóng vai điện thoại, so từng byte
-npm test --workspace server                   # 68 test: DRM, tin cậy thiết bị, sao lưu ghi chú, trợ lý AI, kiểm tra link, luồng hợp lệ, các kiểu tấn công
+npm test --workspace server                   # 73 test: DRM, tin cậy thiết bị, sao lưu ghi chú, trợ lý AI, kiểm tra link, luồng hợp lệ, các kiểu tấn công
 ```
 
 `setup-demo` tạo user `reader@example.test` với mật khẩu sinh ngẫu nhiên, ghi vào `server/data/demo-user.json`. Mọi thứ trong `server/data/` (user, khoá đã bọc, sách đã mã hoá, bí mật của bản demo, audit log) đều bị git bỏ qua.
@@ -150,10 +150,10 @@ Bộ giải mã (`src/watermark.js`, có sẵn phần đọc PNG) lấy trung b�
 
 Server nhờ Google giải mã token rồi kiểm tra package, nonce, tuổi của token (5 phút), `PLAY_RECOGNIZED` và `MEETS_DEVICE_INTEGRITY`.
 
-**iOS, App Attest.** Module chưa có phần iOS; phía server đã sẵn sàng.
+**iOS, App Attest.** Module tự làm khi server yêu cầu toàn vẹn nền tảng. Với `ATTESTATION=require`, một chứng thực App Attest hợp lệ thay cho xác thực khoá của Android; nó bảo đảm cho app, không bảo đảm nơi cất khoá.
 
 1. Xcode: capability App Attest (`com.apple.developer.devicecheck.appattest-environment`: `production` hoặc `development`).
-2. App: `DCAppAttestService.shared.generateKey`, rồi `attestKey(keyId, clientDataHash: SHA256(challenge))`, và gửi `platform: { kind: "appattest", challenge, keyId, attestation }` (base64) cùng lúc đăng ký.
+2. App: `DCAppAttestService.shared.generateKey`, rồi `attestKey(keyId, clientDataHash: SHA256(challenge + "|" + signKey + "|" + wrapKey))` (các chuỗi đúng như khi gửi, mã UTF-8), nên chứng thực vô giá trị với khoá khác, và gửi `platform: { kind: "appattest", challenge, keyId, attestation }` (base64) cùng lúc đăng ký.
 3. Server: `APP_ATTEST_APP_ID=<team id>.<bundle id>`, `APP_ATTEST_ROOT=<đường dẫn Apple_App_Attestation_Root_CA.pem>` (tải ở https://www.apple.com/certificateauthority/), `APP_ATTEST_ENV=production|development`.
 
 Server xác minh offline: chuỗi chứng chỉ lên tới root của Apple, nonce trong chứng chỉ lá, key id, hash của app id, bộ đếm bằng 0 và môi trường.

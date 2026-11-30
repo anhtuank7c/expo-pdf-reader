@@ -9,7 +9,7 @@ npm install                                   # in the repository root
 npm run setup-demo --workspace server -- ../fixtures/book.pdf   # demo user + sealed book
 npm run server                                # http://127.0.0.1:3100
 npm run demo --workspace server -- ../fixtures/book.pdf         # plays the phone, checks the bytes
-npm test --workspace server                   # 68 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
+npm test --workspace server                   # 73 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
 ```
 
 `setup-demo` creates `reader@example.test` with a generated password, written to `server/data/demo-user.json`. Everything under `server/data/` (users, wrapped keys, sealed books, demo secrets, audit log) is ignored by git.
@@ -150,10 +150,10 @@ The platform's own verdict at registration, with the same challenge (`src/platfo
 
 The server has Google decrypt the token and checks the package, the nonce, its age (5 minutes), `PLAY_RECOGNIZED` and `MEETS_DEVICE_INTEGRITY`.
 
-**iOS, App Attest.** The module has no iOS side yet; the server side is ready.
+**iOS, App Attest.** The module does it when the server asks for platform integrity. With `ATTESTATION=require`, an attestation that passes takes the place of Android's key attestation; it vouches for the app, not for where the keys are kept.
 
 1. Xcode: the App Attest capability (`com.apple.developer.devicecheck.appattest-environment`: `production` or `development`).
-2. The app: `DCAppAttestService.shared.generateKey`, then `attestKey(keyId, clientDataHash: SHA256(challenge))`, and send `platform: { kind: "appattest", challenge, keyId, attestation }` (base64) with the registration.
+2. The app: `DCAppAttestService.shared.generateKey`, then `attestKey(keyId, clientDataHash: SHA256(challenge + "|" + signKey + "|" + wrapKey))` (the strings as sent, in UTF-8), so that the attestation is worth nothing for other keys, and send `platform: { kind: "appattest", challenge, keyId, attestation }` (base64) with the registration.
 3. The server: `APP_ATTEST_APP_ID=<team id>.<bundle id>`, `APP_ATTEST_ROOT=<path of Apple_App_Attestation_Root_CA.pem>` (from https://www.apple.com/certificateauthority/), `APP_ATTEST_ENV=production|development`.
 
 The server verifies the attestation offline: the chain up to Apple's root, the nonce in the leaf certificate, the key id, the app id hash, a counter of 0 and the environment.

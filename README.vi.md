@@ -16,7 +16,7 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
   - DRM nâng cao: xác thực khoá, khoá nội dung nhập thẳng vào Keystore (không bao giờ nằm trong app), dấu hiệu can thiệp, R8, `FLAG_SECURE`, và dấu ẩn pháp chứng truy từ ảnh chụp màn hình bị lộ về license của nó.
 - `PdfReaderView` (Android): view đọc sách. Một view native vẽ mọi trang bằng Canvas; một thread render sở hữu tài liệu, render trang đang xem trước rồi tới các trang kề, bỏ những trang đã trôi khỏi màn hình. Cuộn dọc hoặc lật trang ngang, véo và chạm hai lần để zoom với tile 512 px sắc nét khi dừng tay, bitmap phần cứng (GPU) được đẩy lên ở thread render, và ảnh nhỏ của mọi trang đã xem được lưu trên đĩa (mã hoá bằng khoá của sách với sách an toàn), nên lướt ngược lại không bao giờ thấy trang trắng.
 - `example/`: app đăng nhập vào server mẫu, mở từng cuốn sách đã mã hoá trong reader và đo hiệu năng.
-- `server/`: server sách mẫu. License gắn với thiết bị, request có ký và sách được mã hoá AES-256-GCM theo từng đoạn, nên lộ link hay lộ token phiên cũng không lấy được sách; 68 bài test bao DRM, tin cậy thiết bị, sao lưu ghi chú, trợ lý AI, kiểm tra link, luồng hợp lệ và các kiểu tấn công. Xem [server/README.vi.md](server/README.vi.md).
+- `server/`: server sách mẫu. License gắn với thiết bị, request có ký và sách được mã hoá AES-256-GCM theo từng đoạn, nên lộ link hay lộ token phiên cũng không lấy được sách; 73 bài test bao DRM, tin cậy thiết bị, sao lưu ghi chú, trợ lý AI, kiểm tra link, luồng hợp lệ và các kiểu tấn công. Xem [server/README.vi.md](server/README.vi.md).
 
 ```bash
 npm install
@@ -25,6 +25,14 @@ npm run setup-demo --workspace server -- book.pdf      # user demo, sách đã m
 npm run server                                         # http://127.0.0.1:3100
 adb reverse tcp:3100 tcp:3100
 npm run android                                        # cần development build, không chạy trong Expo Go
+```
+
+Test module Android với tài liệu, chữ ký và chứng chỉ giả mạo, chạy trên máy tính và trên điện thoại hoặc emulator. Hãy chạy cả hai: bộ kiểm chứng chỉ của Android không phải bộ của máy tính, và mỗi phiên bản Android lại khác nhau.
+
+```bash
+cd example && npx expo prebuild -p android && cd android
+./gradlew :expo-pdf-reader:testDebugUnitTest
+./gradlew :expo-pdf-reader:connectedDebugAndroidTest
 ```
 
 `PLAIN_BOOKS_DIR=/duong/dan/pdf npm run server` phục vụ thêm PDF chưa mã hoá cho benchmark PDFium thuần. Sách trong `fixtures/`, mọi file `*.pdf`, `server/data/` và `example/.env.local` đều bị git bỏ qua.

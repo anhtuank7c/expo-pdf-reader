@@ -276,7 +276,9 @@ export function createApp({
       else if (!verifier) platform = { ok: false, problems: [`${p.kind} is not configured on this server`] };
       else {
         try {
-          platform = await verifier.verify(p);
+          // App Attest signs the keys too: an attestation of one iPhone must
+          // not register the keys of another device. Ours, never the client's.
+          platform = await verifier.verify({ ...p, clientData: `${p.challenge}|${signKey}|${wrapKey}` });
         } catch (e) {
           platform = { ok: false, problems: [`${p.kind}: ${e.message}`] };
         }
@@ -294,7 +296,11 @@ export function createApp({
     if (attestMode !== 'off') {
       const c = att && challenges.get(att.challenge);
       if (att) challenges.delete(att.challenge);
-      if (!att || !c || c.userId !== req.userId || c.expiresAt < now()) {
+      // iOS has no key attestation: an App Attest attestation over these keys
+      // takes its place. It vouches for the app, not for where the keys are kept.
+      if (!att && !importKey && platform?.ok && platform.verdict?.platform === 'appattest') {
+        checked = { ok: true, problems: [], by: 'appattest' };
+      } else if (!att || !c || c.userId !== req.userId || c.expiresAt < now()) {
         checked = { ok: false, problems: [att ? 'unknown or expired challenge' : 'no attestation'] };
       } else {
         const opts = { challenge: att.challenge, revoked: attestation.revoked, packages: attestation.packages, signatureDigests: attestation.signatureDigests };

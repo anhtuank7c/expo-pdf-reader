@@ -216,7 +216,8 @@ describe('registration with PLATFORM_INTEGRITY=require', () => {
     assert.deepEqual((await none.json()).problems, ['no platform integrity']);
 
     const { challenge } = await (await c.request('GET', '/v1/attestation/challenge')).json();
-    const platform = { kind: 'appattest', challenge, ...attest({ root, appId: APP, challenge }) };
+    const clientData = `${challenge}|${body.signKey}|${body.wrapKey}`;
+    const platform = { kind: 'appattest', challenge, ...attest({ root, appId: APP, challenge: clientData }) };
     const ok = await c.request('POST', '/v1/devices', { json: { ...body, platform }, signed: true });
     assert.equal(ok.status, 201);
     const { deviceId } = await ok.json();
@@ -224,5 +225,69 @@ describe('registration with PLATFORM_INTEGRITY=require', () => {
     // The challenge is spent.
     const again = await c.request('POST', '/v1/devices', { json: { ...body, platform }, signed: true });
     assert.deepEqual((await again.json()).problems, ['unknown or expired challenge']);
+  });
+});
+
+describe('App Attest with ATTESTATION=require', () => {
+  const APP = 'TEAM123456.dev.example.pdfreader';
+  const PASSWORD = randomId(12);
+  const root = testRoot();
+  let dir, server, base, store;
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdf-appattest-'));
+    store = createStore(path.join(dir, 'data'));
+    const keys = localKeyProvider({ dataDir: store.dir, env: {}, log: () => {} });
+    const signer = licenseSigner({ dataDir: store.dir, env: {}, log: () => {} });
+    store.db.users.u1 = { id: 'u1', email: 'reader@example.test', password: hashPassword(PASSWORD) };
+    const platformIntegrity = { mode: 'log', verifiers: { appattest: appAttestVerifier({ appId: APP, roots: [root.pem] }) } };
+    const app = createApp({ store, keys, signer, attestation: { mode: 'require' }, platformIntegrity, log: () => {} });
+    await new Promise((r) => (server = app.listen(0, '127.0.0.1', r)));
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  after(() => {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Registers with an attestation of `clientData(challenge, keys)`; `sent` goes with it. */
+  async function register(clientData, { from = root, sent = {}, body: more = {} } = {}) {
+    const c = new BookClient(base);
+    await c.login('reader@example.test', PASSWORD);
+    const { challenge } = await (await c.request('GET', '/v1/attestation/challenge')).json();
+    const body = { name: 'iPhone', signKey: c.keys.signPublic, wrapKey: c.keys.wrapPublic, ...more };
+    const platform = { kind: 'appattest', challenge, ...attest({ root: from, appId: APP, challenge: clientData(challenge, body) }), ...sent };
+    return c.request('POST', '/v1/devices', { json: { ...body, platform }, signed: true });
+  }
+  const bound = (challenge, b) => `${challenge}|${b.signKey}|${b.wrapKey}`;
+
+  test('an attestation of the keys being registered: registered', async () => {
+    const r = await register(bound);
+    assert.equal(r.status, 201);
+    const device = store.db.devices[(await r.json()).deviceId];
+    assert.equal(device.attestation.ok, true);
+    assert.equal(device.attestation.by, 'appattest');
+  });
+
+  test('an attestation relayed from another iPhone, for other keys: refused', async () => {
+    const other = new BookClient(base).keys;
+    assert.equal((await register((c, b) => `${c}|${other?.signPublic ?? 'x'}|${b.wrapKey}`)).status, 403);
+    assert.equal((await register((c, b) => `${c}|${b.signKey}|x`)).status, 403);
+    assert.equal((await register((c) => c)).status, 403);
+  });
+
+  test('the client does not choose what is attested', async () => {
+    const r = await register(() => 'chosen', { sent: { clientData: 'chosen' } });
+    assert.equal(r.status, 403);
+  });
+
+  test('another root, or keys that need their own attestation: refused', async () => {
+    assert.equal((await register(bound, { from: testRoot('Someone Else Root') })).status, 403);
+    const { publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    assert.equal((await register(bound, { body: { importKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') } })).status, 403);
+  });
+
+  test('a failed Android attestation is not excused by App Attest', async () => {
+    assert.equal((await register(bound, { body: { attestation: { challenge: 'x', signChain: [], wrapChain: [] } } })).status, 403);
   });
 });

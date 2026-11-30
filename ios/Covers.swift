@@ -4,10 +4,15 @@ import UIKit
 
 /// What a library shows of a document without opening it: its cover, a color,
 /// its key and page count. Made once, kept on disk; encrypted for a sealed
-/// book, and none for a book that forbids screenshots.
+/// book, which has one only if its license allows it (`allowCover`, or
+/// screenshots), as a library can be captured. The license is asked again from
+/// time to time: a right that is taken back takes the cover away.
 enum Covers {
   static let io = DispatchQueue(label: "pdf-covers", qos: .userInitiated)
   private static let width = 420
+  /// How long what a license said of a sealed book stands: with a cover, and without.
+  private static let day: TimeInterval = 24 * 3600
+  private static let soon: TimeInterval = 10 * 60
   private static let memory = Locked(LRU<String, CGImage>(limit: 24 << 20))
   private static let paper = UIColor(red: 0x8D / 255, green: 0x6E / 255, blue: 0x63 / 255, alpha: 1)
 
@@ -38,14 +43,32 @@ enum Covers {
     let image = dir.appendingPathComponent(sealed ? "\(name).bin" : "\(name).png")
     var o = (try? Data(contentsOf: meta)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
     if o?["hasCover"] as? Bool == true, !FileManager.default.fileExists(atPath: image.path) { o = nil }
-    if o == nil {
-      let made = try make(source, sealed, image)
-      try? JSONSerialization.data(withJSONObject: made).write(to: meta, options: .atomic)
-      o = made
+    let written = (try? FileManager.default.attributesOfItem(atPath: meta.path))?[.modificationDate] as? Date
+    let age = written.map { Date().timeIntervalSince($0) } ?? -1
+    if o == nil || (sealed && !(0...(o?["hasCover"] as? Bool == true ? day : soon)).contains(age)) {
+      do {
+        let made = try make(source, sealed, image)
+        if made["hasCover"] as? Bool != true { forget(name, image) }
+        try? JSONSerialization.data(withJSONObject: made).write(to: meta, options: .atomic)
+        o = made
+      } catch let e as SecureClient.HttpError where e.status == 403 || e.status == 404 {
+        // No longer this reader's book.
+        forget(name, image)
+        try? FileManager.default.removeItem(at: meta)
+        throw e
+      } catch {
+        // Offline: what is known of it.
+        if o == nil { throw error }
+      }
     }
     var out = o ?? [:]
     out["cover"] = out["hasCover"] as? Bool == true && !sealed ? image.absoluteString : ""
     return out
+  }
+
+  private static func forget(_ name: String, _ image: URL) {
+    try? FileManager.default.removeItem(at: image)
+    memory.with { $0.remove(name) }
   }
 
   private static func make(_ source: [String: Any], _ sealed: Bool, _ file: URL) throws -> [String: Any] {
@@ -54,7 +77,9 @@ enum Covers {
     let aspect = min(max(doc.aspect(0), 0.5), 2.2)
     var color = paper
     var done = false
-    if doc.pageCount > 0, doc.rights["allowScreenshots"] as? Bool != false, let page = try? doc.render(0, width: width, height: Int((CGFloat(width) * aspect).rounded())) {
+    // A library can be captured: a page of a sealed book only if its license says so.
+    let shown = !sealed || doc.rights["allowCover"] as? Bool == true || doc.rights["allowScreenshots"] as? Bool == true
+    if doc.pageCount > 0, shown, let page = try? doc.render(0, width: width, height: Int((CGFloat(width) * aspect).rounded())) {
       color = dominant(page)
       if let png = asCover(page).pngData() {
         let bytes = sealed ? try AES.GCM.seal(png, using: key()).combined : png
@@ -108,8 +133,8 @@ enum Covers {
   /// On `io`.
   static func image(_ source: [String: Any]) -> CGImage? {
     let name = id(source)
-    if let i = memory.with({ $0.get(name) }) { return i }
     guard (try? info(source))?["hasCover"] as? Bool == true else { return nil }
+    if let i = memory.with({ $0.get(name) }) { return i }
     let sealed = source["bookId"] is String
     let dir = Folders.cache("covers")
     if let d = try? Data(contentsOf: dir.appendingPathComponent(sealed ? "\(name).bin" : "\(name).png")),

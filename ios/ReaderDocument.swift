@@ -99,7 +99,7 @@ final class ReaderDocument {
     var rights: [String: Any] = [:]
     if let r = license?["rights"] as? [String: Any] {
       rights = ["kind": r["kind"] as? String ?? "", "rentalEndsAt": r["rentalEndsAt"] as? NSNumber ?? 0, "canPrint": r["canPrint"] as? Bool ?? false, "canCopy": r["canCopy"] as? Bool ?? false,
-                "allowScreenshots": r["allowScreenshots"] as? Bool ?? true, "allowAI": r["allowAI"] as? Bool ?? false, "licenseExpiresAt": license?["expiresAt"] as? NSNumber ?? 0]
+                "allowScreenshots": r["allowScreenshots"] as? Bool ?? true, "allowCover": r["allowCover"] as? Bool ?? false, "allowAI": r["allowAI"] as? Bool ?? false, "licenseExpiresAt": license?["expiresAt"] as? NSNumber ?? 0]
     }
     let id = pdf.fileId()
     let key = book.map { "book:\($0)" } ?? (id.isEmpty ? "file:" + sha256Hex(StoredPath.pack(name)).prefix(32) : "pdf:" + id.map { String(format: "%02x", $0) }.joined())

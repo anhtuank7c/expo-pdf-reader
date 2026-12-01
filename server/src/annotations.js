@@ -2,7 +2,7 @@
 // page, handwriting, bookmarks, and reading progress. The app keeps them in
 // SQLite and syncs (AnnotationSync.kt):
 //
-//   POST /v1/annotations/sync  { since, annotations: [...], progress: [...] }
+//   POST /v1/annotations/sync  { since, sentAt, annotations: [...], progress: [...] }
 //     → { now, annotations: [...], progress: [...], refused: [{ id, reason }] }
 //
 // The server keeps, for every item, the version with the newest `updatedAt`
@@ -12,13 +12,24 @@
 // device stay read: whoever lacks some of them is told, the sender included.
 // `refused` names what was not kept (annotation ids, and "progress:<doc>"), so
 // that the app does not take it for backed up. Reasons: invalid, too_large,
-// other_document, full.
+// other_document, full. An item is kept whole or refused, never cut.
+//
+// `sentAt` is the caller's clock. When it is off, the times the caller sends
+// are put on the server's clock, and those it gets on its own: a device whose
+// clock is ahead does not win over what was read or written later elsewhere.
 import express from 'express';
 
 const KINDS = new Set(['highlight', 'note', 'ink', 'bookmark']);
 const MAX_BATCH = 500;
 const MAX_ITEM_BYTES = 256 * 1024;
 const MAX_ITEMS_PER_USER = 50_000;
+/** A smaller difference may be the time the request took. */
+const MIN_SKEW = 30_000;
+/** How far ahead of the server's clock a time can be kept. */
+const MAX_AHEAD = 60_000;
+
+const isRects = (v) => Array.isArray(v) && v.every((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite));
+const isStrokes = (v) => Array.isArray(v) && v.every((s) => Array.isArray(s) && s.every(Number.isFinite));
 
 function cleanAnnotation(a) {
   if (!a || typeof a !== 'object') return null;
@@ -27,27 +38,26 @@ function cleanAnnotation(a) {
   if (typeof doc !== 'string' || doc.length > 200 || !/^(book|pdf|file):[\w.-]+$/.test(doc)) return null;
   if (!Number.isInteger(page) || page < 0 || page > 100_000) return null;
   if (!KINDS.has(kind) || !Number.isFinite(updatedAt)) return null;
+  // A deletion must get through, whatever is in what it deletes.
+  const deleted = a.deleted === true;
+  if (!deleted && ((a.rects != null && !isRects(a.rects)) || (a.ink != null && !isStrokes(a.ink.strokes)))) return null;
   const item = {
     id,
     doc,
     page,
     kind,
     color: typeof a.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(a.color) ? a.color : '#FFEB3B',
-    rects: Array.isArray(a.rects) ? a.rects.filter((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite)).slice(0, 200) : [],
-    text: typeof a.text === 'string' ? a.text.slice(0, 10_000) : '',
-    note: typeof a.note === 'string' ? a.note.slice(0, 10_000) : '',
-    ink:
-      a.ink && Array.isArray(a.ink.strokes)
-        ? { width: Number(a.ink.width) || 0.004, strokes: a.ink.strokes.filter((s) => Array.isArray(s) && s.every(Number.isFinite)).slice(0, 2000) }
-        : null,
+    rects: isRects(a.rects) ? a.rects : [],
+    text: typeof a.text === 'string' ? a.text : '',
+    note: typeof a.note === 'string' ? a.note : '',
+    ink: a.ink && isStrokes(a.ink.strokes) ? { width: Number(a.ink.width) || 0.004, strokes: a.ink.strokes } : null,
     x: Number(a.x) || 0,
     y: Number(a.y) || 0,
     createdAt: Number(a.createdAt) || updatedAt,
     updatedAt,
-    deleted: a.deleted === true,
+    deleted,
   };
   if (JSON.stringify(item).length <= MAX_ITEM_BYTES) return item;
-  // A deletion must get through, whatever the size of what it deletes.
   return item.deleted ? { ...item, rects: [], text: '', note: '', ink: null } : 'too_large';
 }
 
@@ -55,7 +65,8 @@ function cleanProgress(p) {
   if (!p || typeof p !== 'object') return null;
   if (typeof p.doc !== 'string' || p.doc.length > 200 || !/^(book|pdf|file):[\w.-]+$/.test(p.doc)) return null;
   if (!Number.isInteger(p.page) || !Number.isFinite(p.updatedAt)) return null;
-  const read = typeof p.read === 'string' && p.read.length <= 20_000 ? p.read : '';
+  if (typeof p.read === 'string' && p.read.length > 20_000) return 'too_large';
+  const read = typeof p.read === 'string' ? p.read : '';
   return { doc: p.doc, page: p.page, pageCount: Number.isInteger(p.pageCount) ? p.pageCount : 0, read, updatedAt: p.updatedAt };
 }
 
@@ -74,6 +85,10 @@ export function mountAnnotations(app, { store, requireSession, now }) {
   let lastStamp = 0;
   // Strictly increasing, so `since` never misses two changes in the same millisecond.
   const stamp = () => (lastStamp = Math.max(now(), lastStamp + 1));
+  // Saved before times were put on the server's clock.
+  for (const mine of Object.values(db.annotations)) {
+    for (const x of [...Object.values(mine.items), ...Object.values(mine.progress)]) x.updatedAt = Math.min(x.updatedAt, x.serverAt + MAX_AHEAD);
+  }
 
   app.post('/v1/annotations/sync', requireSession, express.json({ limit: '8mb' }), (req, res) => {
     const body = req.body ?? {};
@@ -81,6 +96,10 @@ export function mountAnnotations(app, { store, requireSession, now }) {
     const incoming = Array.isArray(body.annotations) ? body.annotations : [];
     const progress = Array.isArray(body.progress) ? body.progress : [];
     if (incoming.length > MAX_BATCH || progress.length > MAX_BATCH) return res.status(413).json({ error: 'batch_too_large', max: MAX_BATCH });
+
+    const ahead = Number.isFinite(body.sentAt) ? body.sentAt - now() : 0;
+    const skew = Math.abs(ahead) < MIN_SKEW ? 0 : ahead;
+    const onServersClock = (t) => Math.min(t - skew, now() + MAX_AHEAD);
 
     const mine = (db.annotations[req.userId] ??= { items: {}, progress: {} });
     const touched = new Set();
@@ -100,6 +119,7 @@ export function mountAnnotations(app, { store, requireSession, now }) {
         refuse(raw?.id, a ?? 'invalid');
         continue;
       }
+      a.updatedAt = onServersClock(a.updatedAt);
       const old = mine.items[a.id];
       // An id belongs to one document: no overwriting someone else's row.
       if (old && old.doc !== a.doc) {
@@ -118,10 +138,11 @@ export function mountAnnotations(app, { store, requireSession, now }) {
     }
     for (const raw of progress) {
       const p = cleanProgress(raw);
-      if (!p) {
-        refuse(typeof raw?.doc === 'string' ? `progress:${raw.doc}` : null, 'invalid');
+      if (!p || p === 'too_large') {
+        refuse(typeof raw?.doc === 'string' ? `progress:${raw.doc}` : null, p ?? 'invalid');
         continue;
       }
+      p.updatedAt = onServersClock(p.updatedAt);
       const old = mine.progress[p.doc];
       const read = unionRead(old?.read, p.read);
       if (read !== unionRead('', p.read)) tell.add(p.doc);
@@ -139,7 +160,7 @@ export function mountAnnotations(app, { store, requireSession, now }) {
     }
     if (accepted || merged) store.save();
 
-    const strip = ({ serverAt, ...rest }) => rest;
+    const strip = ({ serverAt, ...rest }) => ({ ...rest, updatedAt: rest.updatedAt + skew });
     res.json({
       now: lastStamp || now(),
       accepted,

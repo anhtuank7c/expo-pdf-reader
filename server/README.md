@@ -9,7 +9,7 @@ npm install                                   # in the repository root
 npm run setup-demo --workspace server -- ../fixtures/book.pdf   # demo user + sealed book
 npm run server                                # http://127.0.0.1:3100
 npm run demo --workspace server -- ../fixtures/book.pdf         # plays the phone, checks the bytes
-npm test --workspace server                   # 73 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
+npm test --workspace server                   # 82 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
 ```
 
 `setup-demo` creates `reader@example.test` with a generated password, written to `server/data/demo-user.json`. Everything under `server/data/` (users, wrapped keys, sealed books, demo secrets, audit log) is ignored by git.
@@ -203,9 +203,10 @@ POST   /v1/links/check                 { url } → { verdict: safe | malicious |
 POST   /v1/ai/ask                      { task, pages: [{ page, text } | { page, image }], question?, selection?, history?, bookId? }
                                        → { answer, refused, model, usage, costUsd }: the reading assistant (src/ai.js; 403 ai_not_allowed,
                                        429 ai_daily_limit, 503 when not set up)
-POST   /v1/annotations/sync            { since, annotations, progress } → { now, annotations, progress, refused }: highlights, notes, handwriting,
+POST   /v1/annotations/sync            { since, sentAt, annotations, progress } → { now, annotations, progress, refused }: highlights, notes, handwriting,
                                        bookmarks and reading progress of the user; the newer updatedAt wins, deletions are tombstones,
-                                       pages read on any device stay read (src/annotations.js)
+                                       pages read on any device stay read; kept whole or refused; sentAt: the clock of
+                                       the device, allowed for when it is off (src/annotations.js)
 GET    /v1/books/:id/chunks?from&count signed + X-License-Id → sealed chunks (count ≤ 8)
 ```
 

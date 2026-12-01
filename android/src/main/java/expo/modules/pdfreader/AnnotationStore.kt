@@ -102,15 +102,10 @@ class AnnotationStore private constructor(context: Context) :
   /* --- annotations ------------------------------------------------------------------ */
 
   fun list(doc: String, includeDeleted: Boolean = false): List<Annotation> =
-    readableDatabase.query(
-      "annotations", null, if (includeDeleted) "doc = ?" else "doc = ? AND deleted = 0", arrayOf(doc),
-      null, null, "page, created",
-    ).use { c -> generateSequence { if (c.moveToNext()) read(c) else null }.toList() }
+    rows(if (includeDeleted) "doc = ?" else "doc = ? AND deleted = 0", arrayOf(doc), "page, created")
 
   fun get(id: String): Annotation? =
-    readableDatabase.query("annotations", null, "id = ?", arrayOf(id), null, null, null).use { c ->
-      if (c.moveToNext()) read(c) else null
-    }
+    rows("id = ?", arrayOf(id)).firstOrNull()
 
   /** Undo and redo of the changes made through [put] and [delete]. */
   val history = AnnotationHistory(this)
@@ -193,8 +188,10 @@ class AnnotationStore private constructor(context: Context) :
   /* --- sync --------------------------------------------------------------------------- */
 
   fun meta(key: String): String? =
-    readableDatabase.query("meta", arrayOf("value"), "key = ?", arrayOf(key), null, null, null).use { c ->
-      if (c.moveToNext()) c.getString(0) else null
+    reading { db ->
+      db.rawQuery("SELECT ${start("value")} FROM meta WHERE key = ?", arrayOf(key)).use { c ->
+        if (c.moveToNext()) whole(db, c, 0, "meta", "value", "key", key) else null
+      }
     }
 
   fun setMeta(key: String, value: String) {
@@ -224,11 +221,9 @@ class AnnotationStore private constructor(context: Context) :
     return true
   }
 
-  /** Changes not sent yet: annotations (tombstones included) and progress. */
-  fun dirty(): Pair<List<Annotation>, List<Progress>> {
-    val a = readableDatabase.query("annotations", null, "dirty = 1", null, null, null, null).use { c ->
-      generateSequence { if (c.moveToNext()) read(c) else null }.toList()
-    }
+  /** Changes not sent yet: annotations (tombstones included) and progress. Not those of more than [maxBytes]: see [dirtyOver]. */
+  fun dirty(maxBytes: Int = Int.MAX_VALUE): Pair<List<Annotation>, List<Progress>> {
+    val a = rows("dirty = 1 AND $BYTES <= $maxBytes", emptyArray())
     val p = readableDatabase.query("progress", null, "dirty = 1", null, null, null, null).use { c ->
       generateSequence {
         if (!c.moveToNext()) null else Progress(
@@ -241,8 +236,11 @@ class AnnotationStore private constructor(context: Context) :
     return a to p
   }
 
-  private fun isProgressDirty(doc: String) =
-    readableDatabase.query("progress", arrayOf("dirty"), "doc = ?", arrayOf(doc), null, null, null).use { it.moveToNext() && it.getInt(0) == 1 }
+  /** The unsent annotations of more than [maxBytes], without what is long in them: reading it could take all the memory. */
+  fun dirtyOver(maxBytes: Int): List<Annotation> = rows("dirty = 1 AND $BYTES > $maxBytes", emptyArray(), long = false)
+
+  private fun isDirty(table: String, key: String, value: String) =
+    readableDatabase.query(table, arrayOf("dirty"), "$key = ?", arrayOf(value), null, null, null).use { it.moveToNext() && it.getInt(0) == 1 }
 
   /** Marks what was sent as clean, unless it changed again meanwhile. */
   fun markSent(annotations: List<Annotation>, progress: List<Progress>) {
@@ -260,16 +258,20 @@ class AnnotationStore private constructor(context: Context) :
   /**
    * Applies changes from elsewhere: the newer `updatedAt` wins, and pages read
    * anywhere stay read. Returns how many were taken.
+   *
+   * What is dated in the future was written when the clock was ahead: when it
+   * has been sent, the server's version is not older, whatever the times.
    */
   fun applyRemote(annotations: List<Annotation>, progress: List<Progress>): Int {
     val db = writableDatabase
     val docs = HashSet<String>()
     var taken = 0
+    val future = System.currentTimeMillis() + 60_000
     db.beginTransaction()
     try {
       for (a in annotations) {
         val local = get(a.id)
-        if (local != null && local.updatedAt >= a.updatedAt) continue
+        if (local != null && local.updatedAt >= a.updatedAt && (local.updatedAt <= future || local == a || isDirty("annotations", "id", a.id))) continue
         db.insertWithOnConflict("annotations", null, values(a, dirty = false), SQLiteDatabase.CONFLICT_REPLACE)
         docs += a.doc
         taken++
@@ -278,10 +280,11 @@ class AnnotationStore private constructor(context: Context) :
         val local = progress(p.doc)
         val read = p.read.clone() as BitSet
         local?.let { read.or(it.read) }
-        val merged = (if (local != null && local.updatedAt >= p.updatedAt) local else p).copy(read = read)
+        val keep = local != null && local.updatedAt >= p.updatedAt && (local.updatedAt <= future || isDirty("progress", "doc", p.doc))
+        val merged = (if (keep) local!! else p).copy(read = read)
         if (merged == local) continue
         // To send: pages the other side lacks, or a newer position not sent yet.
-        val unsent = merged.updatedAt > p.updatedAt && isProgressDirty(p.doc)
+        val unsent = merged.updatedAt > p.updatedAt && isDirty("progress", "doc", p.doc)
         writeProgress(merged, dirty = read != p.read || unsent)
         taken++
       }
@@ -313,8 +316,49 @@ class AnnotationStore private constructor(context: Context) :
     put("dirty", if (dirty) 1 else 0)
   }
 
-  private fun read(c: Cursor): Annotation {
-    val s = { name: String -> c.getString(c.getColumnIndexOrThrow(name)) ?: "" }
+  private fun rows(where: String, args: Array<String>, order: String = "rowid", long: Boolean = true): List<Annotation> = reading { db ->
+    db.rawQuery(
+      "SELECT id, doc, page, kind, color, x, y, created, updated, deleted, ${LONG.joinToString { if (long) start(it) else "NULL, NULL" }} FROM annotations WHERE $where ORDER BY $order", args,
+    ).use { c -> generateSequence { if (c.moveToNext()) read(db, c) else null }.toList() }
+  }
+
+  /** One state of the database, for what takes several queries to read. */
+  private fun <T> reading(block: (SQLiteDatabase) -> T): T {
+    val db = readableDatabase
+    db.beginTransactionNonExclusive()
+    try {
+      return block(db).also { db.setTransactionSuccessful() }
+    } finally {
+      db.endTransaction()
+    }
+  }
+
+  /** A column that can be long: its first bytes, and how many there are. A row over 2 MB cannot be read at once. */
+  private fun start(column: String) = "substr(CAST($column AS BLOB), 1, $PIECE), length(CAST($column AS BLOB))"
+
+  /** The whole text of [column], whose [start] is at [i] in [c]. */
+  private fun whole(db: SQLiteDatabase, c: Cursor, i: Int, table: String, column: String, key: String, value: String): String? {
+    val first = c.getBlob(i) ?: return if (c.isNull(i + 1)) null else ""
+    val size = c.getInt(i + 1)
+    if (first.size >= size) return String(first)
+    val bytes = first.copyOf(size)
+    var at = first.size
+    while (at < size) {
+      val piece = db.rawQuery("SELECT substr(CAST($column AS BLOB), ${at + 1}, $PIECE) FROM $table WHERE $key = ?", arrayOf(value))
+        .use { p -> if (p.moveToNext()) p.getBlob(0) else null }
+      check(piece != null && piece.isNotEmpty()) { "$table.$column: read $at of $size bytes" }
+      piece.copyInto(bytes, at)
+      at += piece.size
+    }
+    return String(bytes)
+  }
+
+  private fun read(db: SQLiteDatabase, c: Cursor): Annotation {
+    val id = c.getString(c.getColumnIndexOrThrow("id"))
+    val s = { name: String ->
+      val k = LONG.indexOf(name)
+      (if (k < 0) c.getString(c.getColumnIndexOrThrow(name)) else whole(db, c, c.columnCount - 2 * (LONG.size - k), "annotations", name, "id", id)) ?: ""
+    }
     val ink = s("ink").takeIf { it.isNotEmpty() }?.let { JSONObject(it) }
     return Annotation(
       id = s("id"), doc = s("doc"), page = c.getInt(c.getColumnIndexOrThrow("page")), kind = s("kind"),
@@ -333,6 +377,12 @@ class AnnotationStore private constructor(context: Context) :
     fun get(context: Context) = instance ?: synchronized(this) {
       instance ?: AnnotationStore(context.applicationContext).also { instance = it }
     }
+
+    /** The columns that can be long. */
+    private val LONG = listOf("rects", "text", "note", "ink")
+    private val BYTES = LONG.joinToString("+", "(", ")") { "ifnull(length(CAST($it AS BLOB)), 0)" }
+    /** Bytes read at once of each of them: all four are well under the 2 MB of a CursorWindow. */
+    private const val PIECE = 256 * 1024
 
     const val YELLOW = 0xFFFFEB3B.toInt()
 

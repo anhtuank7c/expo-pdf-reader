@@ -111,6 +111,57 @@ class RotationTest {
     }
   }
 
+  private fun scroll(name: String) = PdfReaderView::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+  /** The middle of the view on [page], in fractions of it. */
+  private fun center(page: Int): Pair<Float, Float> = main {
+    val p = field<Array<RectF>>("pages")[page]
+    val zoom = field<Float>("zoom")
+    Pair(((field<Float>("scrollXf") + view.width / 2f) / zoom - p.left) / p.width(), ((field<Float>("scrollYf") + view.height / 2f) / zoom - p.top) / p.height())
+  }
+
+  private fun put(page: Int, x: Float, y: Float) = main {
+    val p = field<Array<RectF>>("pages")[page]
+    val zoom = field<Float>("zoom")
+    scroll("scrollXf").setFloat(view, (p.left + x * p.width()) * zoom - view.width / 2f)
+    scroll("scrollYf").setFloat(view, (p.top + y * p.height()) * zoom - view.height / 2f)
+  }
+
+  private fun keeps(page: Int, x: Float, y: Float) {
+    put(page, x, y)
+    for (turned in listOf(true, false, true, false)) {
+      if (turned) size(H, W) else size(W, H)
+      val c = center(page)
+      assertEquals("x, turned: $turned", x, c.first, 0.01f)
+      assertEquals("y, turned: $turned", y, c.second, 0.01f)
+    }
+  }
+
+  /** The text being read stays in the middle of the screen. */
+  @Test fun continuousKeepsThePlaceOnThePage() {
+    show()
+    for (y in listOf(0.05f, 0.3f, 0.8f, 0.98f)) keeps(12, 0.5f, y)
+  }
+
+  @Test fun continuousZoomedInKeepsThePlace() {
+    show()
+    main { scroll("zoom").setFloat(view, 2.5f) }
+    for (y in listOf(0.1f, 0.5f, 0.9f)) keeps(12, 0.4f, y)
+  }
+
+  /** A page shown from its top is, after a rotation too. */
+  @Test fun continuousKeepsTheTop() {
+    show()
+    for (page in listOf(0, 12)) {
+      main { view.goToPage(page, false) }
+      for (turned in listOf(true, false)) {
+        if (turned) size(H, W) else size(W, H)
+        val top = main { field<Float>("scrollYf") - (field<Array<RectF>>("pages")[page].top - field<Float>("gap")) }
+        assertEquals("page $page, turned: $turned", 0f, top, 1f)
+      }
+    }
+  }
+
   private companion object {
     const val W = 720
     const val H = 1280

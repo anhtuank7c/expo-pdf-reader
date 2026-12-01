@@ -46,6 +46,8 @@ class ScanMemoryTest {
     try {
       // Less than the 3.6 MB of pixels stays free.
       try { while (true) ballast += ByteArray(1 shl 20) } catch (_: OutOfMemoryError) {}
+      // Between 1 and 2 MB: with nothing left, the error itself could not be made, nor handled.
+      ballast.removeAt(ballast.lastIndex)
       assertEquals(emptyList<Any>(), PageTargets.codes(bitmap))
     } finally {
       ballast.clear()

@@ -1,0 +1,131 @@
+package expo.modules.pdfreader
+
+import android.graphics.RectF
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import com.facebook.react.bridge.BridgeReactContext
+import com.facebook.react.bridge.CatalystInstance
+import com.facebook.react.bridge.ReactApplicationContext
+import expo.modules.core.ModuleRegistry
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.ModulesProvider
+import expo.modules.kotlin.modules.Module
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.lang.ref.WeakReference
+
+/** The view itself, without React Native: a new size keeps the page. */
+@Suppress("DEPRECATION")
+class RotationTest {
+  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private val file = File(instrumentation.targetContext.cacheDir, "rotation.pdf")
+  // AppContext keeps it weakly.
+  private lateinit var react: ReactApplicationContext
+  private lateinit var view: PdfReaderView
+
+  /** React Native that has no modules: the events of the view go nowhere. */
+  private class NoReact(c: android.content.Context) : BridgeReactContext(c) {
+    private val none = java.lang.reflect.Proxy.newProxyInstance(CatalystInstance::class.java.classLoader, arrayOf(CatalystInstance::class.java)) { _, _, _ -> null } as CatalystInstance
+    override fun getCatalystInstance() = none
+  }
+
+  private fun <T> main(body: () -> T): T {
+    var r: Result<T>? = null
+    instrumentation.runOnMainSync { r = runCatching(body) }
+    return r!!.getOrThrow()
+  }
+
+  private fun <T> field(name: String): T {
+    @Suppress("UNCHECKED_CAST")
+    return PdfReaderView::class.java.getDeclaredField(name).apply { isAccessible = true }.get(view) as T
+  }
+
+  private fun size(w: Int, h: Int) = main { view.layout(0, 0, w, h) }
+  private fun page() = main { view.currentPageIndex() }
+
+  @Before fun open() {
+    file.writeBytes(pdf(30))
+    main {
+      react = NoReact(instrumentation.targetContext)
+      val app = AppContext(
+        object : ModulesProvider { override fun getModulesMap(): Map<Class<out Module>, String?> = emptyMap() },
+        ModuleRegistry(emptyList(), emptyList()), WeakReference(react),
+      )
+      view = PdfReaderView(react, app)
+      view.setDetectCodes(false)
+    }
+  }
+
+  @After fun close() {
+    main { field<PageRenderer?>("renderer")?.close() }
+    file.delete()
+  }
+
+  private fun show(mode: String = "vertical", snap: Boolean = false, rtl: Boolean = false) {
+    main {
+      view.setMode(mode)
+      view.setSnapToPage(snap)
+      view.setPageDirection(if (rtl) "rtl" else "ltr")
+      view.setSource(mapOf("uri" to file.path))
+    }
+    size(W, H)
+    val until = SystemClock.uptimeMillis() + 20_000
+    while (main { field<Array<RectF>>("pages").size } != 30) {
+      assertTrue("opens", SystemClock.uptimeMillis() < until)
+      Thread.sleep(50)
+    }
+  }
+
+  /** Turned and turned back on [page]. */
+  private fun check(page: Int) {
+    assertEquals("before", page, page())
+    size(H, W)
+    assertEquals("landscape", page, page())
+    size(W, H)
+    assertEquals("portrait again", page, page())
+  }
+
+  private fun turn(vararg pages: Int) = pages.forEach {
+    main { view.goToPage(it, false) }
+    check(it)
+  }
+
+  @Test fun horizontalPages() { show("horizontal"); turn(18, 4, 25, 0, 29) }
+  @Test fun rightToLeft() { show("horizontal", rtl = true); turn(18, 4, 25, 0, 29) }
+  @Test fun verticalPages() { show(snap = true); turn(18, 4, 25, 0, 29) }
+  @Test fun continuous() { show(); turn(18, 4, 25, 0, 29) }
+
+  /** The middle of the screen just after and just before the top of a page. */
+  @Test fun continuousAtABoundary() {
+    show()
+    for (p in listOf(13, 7, 21)) for ((dy, expected) in listOf(5f to p, -40f to p - 1)) {
+      main {
+        val f = PdfReaderView::class.java.getDeclaredField("scrollYf").apply { isAccessible = true }
+        f.setFloat(view, field<Array<RectF>>("pages")[p].top + dy - H / 2f)
+      }
+      check(expected)
+    }
+  }
+
+  private companion object {
+    const val W = 720
+    const val H = 1280
+
+    /** Empty A4 pages. */
+    fun pdf(n: Int): ByteArray {
+      val objects = listOf("<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count $n/Kids[${(3 until 3 + n).joinToString(" ") { "$it 0 R" }}]>>") +
+        List(n) { "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>" }
+      val s = StringBuilder("%PDF-1.4\n")
+      val at = objects.mapIndexed { i, o -> s.length.also { s.append("${i + 1} 0 obj$o\nendobj\n") } }
+      val xref = s.length
+      s.append("xref\n0 ${objects.size + 1}\n0000000000 65535 f \n")
+      at.forEach { s.append("%010d 00000 n \n".format(java.util.Locale.US, it)) }
+      s.append("trailer<</Size ${objects.size + 1}/Root 1 0 R>>\nstartxref\n$xref\n%%EOF\n")
+      return s.toString().toByteArray(Charsets.US_ASCII)
+    }
+  }
+}

@@ -2,6 +2,8 @@ package expo.modules.pdfreader
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.os.Build
+import android.util.Log
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -10,6 +12,8 @@ import com.google.zxing.NotFoundException
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.multi.GenericMultipleBarcodeReader
+import kotlin.math.sqrt
+import kotlin.math.roundToInt
 
 /**
  * What can be tapped on a page, beyond annotations:
@@ -71,8 +75,35 @@ object PageTargets {
     DecodeHintType.CHARACTER_SET to "UTF-8",
   )
 
-  /** Codes on a rendered page (several per page). Not on the main thread. */
-  fun codes(bitmap: Bitmap): List<Target> {
+  private const val SCAN_WIDTH = 1600
+  private const val SCAN_MAX_HEIGHT = 3200
+
+  /**
+   * The size a page is drawn at to look for codes: large enough for small
+   * ones, smaller when that would take over a quarter of the heap. A pixel
+   * costs 4 bytes as an int and about 1.5 in the decoder, and 4 more for the
+   * bitmap before Android 8, where bitmaps are on the heap too.
+   */
+  fun scanSize(
+    aspect: Float,
+    maxMemory: Long = Runtime.getRuntime().maxMemory(),
+    bitmapsOnHeap: Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.O,
+  ): Pair<Int, Int> {
+    val h = (SCAN_WIDTH * aspect).roundToInt().coerceIn(1, SCAN_MAX_HEIGHT)
+    val pixels = maxMemory / 4 / (if (bitmapsOnHeap) 9.5 else 5.5)
+    val scale = sqrt(pixels / (SCAN_WIDTH.toDouble() * h)).coerceAtMost(1.0)
+    return (SCAN_WIDTH * scale).toInt().coerceAtLeast(1) to (h * scale).toInt().coerceAtLeast(1)
+  }
+
+  /** Codes on a rendered page (several per page); none if memory is too short to look. Not on the main thread. */
+  fun codes(bitmap: Bitmap): List<Target> = try {
+    scan(bitmap)
+  } catch (e: OutOfMemoryError) {
+    Log.w("ExpoPdfReader", "no memory to look for codes: ${e.message}")
+    emptyList()
+  }
+
+  private fun scan(bitmap: Bitmap): List<Target> {
     val w = bitmap.width
     val h = bitmap.height
     val px = IntArray(w * h)

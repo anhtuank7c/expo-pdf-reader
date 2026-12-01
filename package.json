@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit -p example",
     "example": "cd example && expo start",
     "android": "cd example && expo run:android",
+    "test:ios": "node scripts/ios-tests.mjs",
     "server": "npm start --workspace server"
   },
   "peerDependencies": {

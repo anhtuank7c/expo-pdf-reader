@@ -35,6 +35,13 @@ cd example && npx expo prebuild -p android && cd android
 ./gradlew :expo-pdf-reader:connectedDebugAndroidTest
 ```
 
+Tests of the iOS view (that a rotation keeps the page), on a simulator. The script generates the test project next to the app's and takes CocoaPods' `xcodeproj`.
+
+```bash
+cd example && npx expo prebuild -p ios && cd ..
+npm run test:ios -- <simulator id>                     # xcrun simctl list devices
+```
+
 `PLAIN_BOOKS_DIR=/path/to/pdfs npm run server` also serves unencrypted PDFs for the raw PDFium benchmark. Books in `fixtures/`, any `*.pdf`, `server/data/` and `example/.env.local` are ignored by git.
 
 ## Reading tools

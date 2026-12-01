@@ -443,9 +443,10 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       val found = PageTargets.links(Pdfium.pageLinks(d.handle, page), text) + PageTargets.inText(text)
       // The page drawn large enough for small codes, decoded off the render thread.
       val bmp = if (scanCodes) {
-        val w = 1600
-        val h = (w * d.aspect(page)).roundToInt().coerceAtMost(3200)
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { if (Pdfium.renderTile(d.handle, page, it, 0, 0, w, h, 0) != 0) it.eraseColor(Color.WHITE) }
+        val (w, h) = PageTargets.scanSize(d.aspect(page))
+        // No memory for it: the links and text still count.
+        val b = try { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) } catch (_: OutOfMemoryError) { null }
+        b?.also { if (Pdfium.renderTile(d.handle, page, it, 0, 0, w, h, 0) != 0) it.eraseColor(Color.WHITE) }
       } else null
       found to bmp
     }) { r, _ ->

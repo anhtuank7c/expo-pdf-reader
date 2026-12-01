@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
+import { mountAnnotations } from '../src/annotations.js';
 import { createApp } from '../src/app.js';
 import { hashPassword, randomId } from '../src/crypto.js';
 import { localKeyProvider } from '../src/keys.js';
@@ -185,6 +186,100 @@ describe('annotation backup', () => {
     const gone = await mine([{ ...big, updatedAt: t + 5, deleted: true }]);
     assert.deepEqual([gone.accepted, gone.refused], [1, []]);
     assert.equal(store.db.annotations.u1.items.big.deleted, true);
+  });
+
+  test('long notes, many strokes and many rectangles are kept whole, or refused', async () => {
+    const mine = await login('a@example.test');
+    const t = Date.now();
+    const note = 'ữ'.repeat(10_001);
+    const strokes = Array.from({ length: 2001 }, () => [0.1, 0.2, 0.3, 0.4]);
+    const rects = Array.from({ length: 201 }, () => [0.1, 0.2, 0.3, 0.4]);
+    const whole = [highlight('long', t, { text: note, note }), highlight('many', t, { kind: 'ink', ink: { width: 0.004, strokes } }), highlight('rects', t, { rects })];
+    assert.deepEqual((await mine(whole)).refused, []);
+    const { items, progress } = store.db.annotations.u1;
+    assert.deepEqual([items.long.text, items.long.note, items.many.ink.strokes, items.rects.rects], [note, note, strokes, rects]);
+    const r = await mine(
+      [
+        highlight('toolong', t, { note: 'x'.repeat(300_000) }),
+        highlight('badstroke', t, { kind: 'ink', ink: { width: 0.004, strokes: [[0.1, 0.2], ['x', 0]] } }),
+        highlight('badrect', t, { rects: [[0, 0, 1, 1], [0, 0, 1]] }),
+      ],
+      [{ ...at('book:huge', t, 1), read: 'A'.repeat(20_001) }],
+    );
+    assert.deepEqual(r.refused, [
+      { id: 'toolong', reason: 'too_large' },
+      { id: 'badstroke', reason: 'invalid' },
+      { id: 'badrect', reason: 'invalid' },
+      { id: 'progress:book:huge', reason: 'too_large' },
+    ]);
+    assert.equal(items.toolong ?? items.badstroke ?? items.badrect ?? progress['book:huge'], undefined);
+    assert.equal((await mine([highlight('many', t + 1, { deleted: true, ink: { strokes: [['x']] } })])).accepted, 1);
+  });
+
+  // A device whose clock is off by `ms`: its times, and the one it sends with.
+  const device = async (ms) => {
+    const { token } = await (await fetch(`${base}/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'a@example.test', password: PASSWORD }) })).json();
+    let since = 0;
+    return async (annotations = [], progress = []) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const own = (x) => ({ ...x, updatedAt: x.updatedAt + ms });
+      const body = JSON.stringify({ since, sentAt: Date.now() + ms, annotations: annotations.map(own), progress: progress.map(own) });
+      const r = await (await fetch(`${base}/v1/annotations/sync`, { method: 'POST', headers, body })).json();
+      since = r.now;
+      return r;
+    };
+  };
+  const HOUR = 3_600_000;
+
+  for (const [name, off] of [['ahead', HOUR], ['behind', -HOUR]]) {
+    test(`a clock ${name}: what was read or written last wins, whoever syncs first`, async () => {
+      const t = Date.now();
+      for (const oddFirst of [true, false]) {
+        for (const oddReadLast of [true, false]) {
+          const odd = await device(off);
+          const right = await device(0);
+          const id = `${name}-${oddFirst}-${oddReadLast}`;
+          const times = oddReadLast ? { odd: t - 10_000, right: t - 600_000 } : { odd: t - 600_000, right: t - 10_000 };
+          const sendOdd = () => odd([highlight(id, times.odd, { note: 'odd' })], [at(`book:${id}`, times.odd, 3)]);
+          const sendRight = () => right([highlight(id, times.right, { note: 'right' })], [at(`book:${id}`, times.right, 4)]);
+          if (oddFirst) (await sendOdd(), await sendRight());
+          else (await sendRight(), await sendOdd());
+          const { items, progress } = store.db.annotations.u1;
+          assert.equal(items[id].note, oddReadLast ? 'odd' : 'right', id);
+          assert.equal(progress[`book:${id}`].page, oddReadLast ? 3 : 4, id);
+          assert.deepEqual(pagesOf(progress[`book:${id}`].read), [3, 4]);
+        }
+      }
+    });
+  }
+
+  test('a device gets times on its own clock', async () => {
+    const t = Date.now() - 5000;
+    await (await device(0))([highlight('clock', t)], [at('book:clock', t, 4)]);
+    const r = await (await device(HOUR))();
+    for (const x of [r.annotations.find((a) => a.id === 'clock'), r.progress.find((p) => p.doc === 'book:clock')]) {
+      assert.ok(Math.abs(x.updatedAt - (t + HOUR)) < 5000, String(x.updatedAt - t));
+    }
+  });
+
+  test('an app that does not send its time cannot date things in the future; later changes still win', async () => {
+    const old = await login('a@example.test');
+    const t = Date.now();
+    await old([highlight('future', t + HOUR)], [at('book:future', t + HOUR, 3)]);
+    const { items, progress } = store.db.annotations.u1;
+    for (const x of [items.future, progress['book:future']]) assert.ok(x.updatedAt <= Date.now() + 60_000);
+    await new Promise((r) => setTimeout(r, 5));
+    const r = await old([highlight('future', t + HOUR + 1, { note: 'second' })], [at('book:future', t + HOUR + 1, 9)]);
+    assert.equal(r.accepted, 2);
+    assert.equal(items.future.note + progress['book:future'].page, 'second9');
+  });
+
+  test('times saved in the future by an earlier server are brought back', () => {
+    const t = Date.now();
+    const db = { users: {}, annotations: { u: { items: { a: { updatedAt: t + HOUR, serverAt: t }, b: { updatedAt: t - 5, serverAt: t } }, progress: { p: { updatedAt: t + HOUR, serverAt: t } } } } };
+    mountAnnotations({ post() {} }, { store: { db, save() {} }, requireSession() {}, now: Date.now });
+    const { items, progress } = db.annotations.u;
+    assert.deepEqual([items.a.updatedAt, items.b.updatedAt, progress.p.updatedAt], [t + 60_000, t - 5, t + 60_000]);
   });
 
   test('without a session: 401; too many at once: 413', async () => {

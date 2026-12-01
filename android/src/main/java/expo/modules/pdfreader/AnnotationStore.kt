@@ -241,8 +241,8 @@ class AnnotationStore private constructor(context: Context) :
     return a to p
   }
 
-  private fun isProgressDirty(doc: String) =
-    readableDatabase.query("progress", arrayOf("dirty"), "doc = ?", arrayOf(doc), null, null, null).use { it.moveToNext() && it.getInt(0) == 1 }
+  private fun isDirty(table: String, key: String, value: String) =
+    readableDatabase.query(table, arrayOf("dirty"), "$key = ?", arrayOf(value), null, null, null).use { it.moveToNext() && it.getInt(0) == 1 }
 
   /** Marks what was sent as clean, unless it changed again meanwhile. */
   fun markSent(annotations: List<Annotation>, progress: List<Progress>) {
@@ -260,16 +260,20 @@ class AnnotationStore private constructor(context: Context) :
   /**
    * Applies changes from elsewhere: the newer `updatedAt` wins, and pages read
    * anywhere stay read. Returns how many were taken.
+   *
+   * What is dated in the future was written when the clock was ahead: when it
+   * has been sent, the server's version is not older, whatever the times.
    */
   fun applyRemote(annotations: List<Annotation>, progress: List<Progress>): Int {
     val db = writableDatabase
     val docs = HashSet<String>()
     var taken = 0
+    val future = System.currentTimeMillis() + 60_000
     db.beginTransaction()
     try {
       for (a in annotations) {
         val local = get(a.id)
-        if (local != null && local.updatedAt >= a.updatedAt) continue
+        if (local != null && local.updatedAt >= a.updatedAt && (local.updatedAt <= future || local == a || isDirty("annotations", "id", a.id))) continue
         db.insertWithOnConflict("annotations", null, values(a, dirty = false), SQLiteDatabase.CONFLICT_REPLACE)
         docs += a.doc
         taken++
@@ -278,10 +282,11 @@ class AnnotationStore private constructor(context: Context) :
         val local = progress(p.doc)
         val read = p.read.clone() as BitSet
         local?.let { read.or(it.read) }
-        val merged = (if (local != null && local.updatedAt >= p.updatedAt) local else p).copy(read = read)
+        val keep = local != null && local.updatedAt >= p.updatedAt && (local.updatedAt <= future || isDirty("progress", "doc", p.doc))
+        val merged = (if (keep) local!! else p).copy(read = read)
         if (merged == local) continue
         // To send: pages the other side lacks, or a newer position not sent yet.
-        val unsent = merged.updatedAt > p.updatedAt && isProgressDirty(p.doc)
+        val unsent = merged.updatedAt > p.updatedAt && isDirty("progress", "doc", p.doc)
         writeProgress(merged, dirty = read != p.read || unsent)
         taken++
       }

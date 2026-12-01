@@ -16,7 +16,7 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
   - advanced DRM: key attestation, content keys imported into the Keystore (never in the app), tampering signals, R8, `FLAG_SECURE`, and an invisible forensic mark that traces a leaked screenshot to its license.
 - `PdfReaderView` (Android): the reader. One native view draws every page on a Canvas; a render thread owns the document and renders the visible page first, then its neighbors, dropping pages that left the screen. Vertical scroll or horizontal pages, pinch and double-tap zoom with sharp 512 px tiles at rest, GPU (hardware) bitmaps uploaded on the render thread, and a thumbnail of every page seen kept on disk (encrypted with the book's key for sealed books) so flinging back is never blank.
 - `example/`: an app that signs in to the sample server, opens each sealed book and the PDF files on the phone in the reader (with its tools, the reading mode and signing), and measures them.
-- `server/`: the sample book server. Device-bound licenses, signed requests and books sealed in AES-256-GCM chunks, so a leaked link or session token is not enough to get a book; 73 tests cover the DRM, device trust, annotation backup, the AI assistant, link checks, the legitimate path and the attacks. See [server/README.md](server/README.md).
+- `server/`: the sample book server. Device-bound licenses, signed requests and books sealed in AES-256-GCM chunks, so a leaked link or session token is not enough to get a book; 82 tests cover the DRM, device trust, annotation backup, the AI assistant, link checks, the legitimate path and the attacks. See [server/README.md](server/README.md).
 
 ```bash
 npm install

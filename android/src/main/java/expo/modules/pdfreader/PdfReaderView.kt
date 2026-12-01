@@ -896,9 +896,11 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     super.onSizeChanged(w, h, oldw, oldh)
     // The pages and the scroll are still of the old size (a rotation).
     val page = if (pages.isEmpty()) pendingPage else currentPage(oldw, oldh)
+    val place = if (page >= 0) placeOn(page, oldw, oldh) else null
     layoutPages()
     if (page >= 0 && pages.isNotEmpty()) {
       scrollToPage(page, animated = false)
+      place?.let { showAtCenter(page, it) }
       pendingPage = -1
     }
     if (doc != null && pages.isNotEmpty()) settle(true)
@@ -981,6 +983,26 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       snapToPage -> Pair(scrollXf, i * height * zoom)
       else -> Pair(scrollXf, (p.top - gap - insetTop) * zoom)
     }
+  }
+
+  /**
+   * Continuous: where the middle of the view is on [page], as fractions of it.
+   * null at the top of the page (there, the top is what to keep) and in the
+   * paged modes, which show whole pages.
+   */
+  private fun placeOn(page: Int, w: Int, h: Int): Pair<Float, Float>? {
+    if (paged || page !in pages.indices || pages[page].width() <= 0f) return null
+    if (abs(scrollYf - max(0f, pageOffset(page).second)) < 2 * density && zoom <= 1.01f) return null
+    val p = pages[page]
+    return Pair(((scrollXf + w / 2f) / zoom - p.left) / p.width(), (((scrollYf + h / 2f) / zoom - p.top) / p.height()).coerceIn(0f, 1f))
+  }
+
+  private fun showAtCenter(page: Int, place: Pair<Float, Float>) {
+    val p = pages[page]
+    scrollXf = (p.left + place.first * p.width()) * zoom - width / 2f
+    scrollYf = (p.top + place.second * p.height()) * zoom - height / 2f
+    clampScroll()
+    invalidate()
   }
 
   private fun scrollToPage(page: Int, animated: Boolean) {

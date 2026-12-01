@@ -70,6 +70,43 @@ final class RotationTests: XCTestCase {
     }
   }
 
+  private func center(_ page: Int) -> CGPoint {
+    let p = view.pages[page]
+    return CGPoint(x: ((view.scroll.x + view.w / 2) / view.zoom - p.minX) / p.width, y: ((view.scroll.y + view.h / 2) / view.zoom - p.minY) / p.height)
+  }
+  private func turned(_ t: Bool) { size(t ? CGSize(width: portrait.height, height: portrait.width) : portrait) }
+  private func keeps(_ page: Int, _ x: CGFloat, _ y: CGFloat, line: UInt = #line) {
+    let p = view.pages[page]
+    view.scroll = CGPoint(x: (p.minX + x * p.width) * view.zoom - view.w / 2, y: (p.minY + y * p.height) * view.zoom - view.h / 2)
+    for t in [true, false, true, false] {
+      turned(t)
+      XCTAssertEqual(center(page).x, x, accuracy: 0.01, "turned: \(t)", line: line)
+      XCTAssertEqual(center(page).y, y, accuracy: 0.01, "turned: \(t)", line: line)
+    }
+  }
+
+  /// The text being read stays in the middle of the screen.
+  func testContinuousKeepsThePlaceOnThePage() {
+    show()
+    for y in [0.05, 0.3, 0.8, 0.98] { keeps(12, 0.5, y) }
+  }
+  func testContinuousZoomedInKeepsThePlace() {
+    show()
+    view.zoom = 2.5
+    for y in [0.1, 0.5, 0.9] { keeps(12, 0.4, y) }
+  }
+  /// A page shown from its top is, after a rotation too.
+  func testContinuousKeepsTheTop() {
+    show()
+    for page in [0, 12] {
+      view.goToPage(page, false)
+      for t in [true, false] {
+        turned(t)
+        XCTAssertEqual(view.scroll.y, view.pageOffset(page).y, accuracy: 1, "page \(page), turned: \(t)")
+      }
+    }
+  }
+
   /// Between the new size and the layout (React Native sets props there), the page is still the old one's.
   func testPropsBeforeLayout() {
     show("horizontal")

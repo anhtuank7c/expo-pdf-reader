@@ -487,6 +487,10 @@ final class AnnotationStore {
      try query(db, "SELECT doc, page, pages, read, updated FROM progress WHERE dirty = 1", [], Self.readProgress))
   }
 
+  private func isDirty(_ db: OpaquePointer, _ id: String) throws -> Bool {
+    try query(db, "SELECT dirty FROM annotations WHERE id = ?", [.text(id)]) { $0.int(0) }.first == 1
+  }
+
   private func isProgressDirty(_ db: OpaquePointer, _ doc: String) throws -> Bool {
     try query(db, "SELECT dirty FROM progress WHERE doc = ?", [.text(doc)]) { $0.int(0) }.first == 1
   }
@@ -500,14 +504,18 @@ final class AnnotationStore {
   }
 
   /// Applies changes from elsewhere: the newer `updatedAt` wins, and pages read anywhere stay read.
-  /// Returns how many were taken.
+  /// What is dated in the future was written when the clock was ahead: when it has been sent,
+  /// the server's version is not older, whatever the times. Returns how many were taken.
   @discardableResult
   func applyRemote(_ annotations: [Annotation], _ progress: [Progress]) throws -> Int {
     var docs = Set<String>()
+    let future = Self.now() + 60_000
     let taken: Int = try transaction { db in
       var taken = 0
       for a in annotations {
-        if let local = try find(db, a.id), local.updatedAt >= a.updatedAt { continue }
+        if let local = try find(db, a.id), local.updatedAt >= a.updatedAt {
+          if try local.updatedAt <= future || local == a || isDirty(db, a.id) { continue }
+        }
         try insert(db, a, dirty: false)
         docs.insert(a.doc)
         taken += 1
@@ -516,7 +524,7 @@ final class AnnotationStore {
         let local = try findProgress(db, p.doc)
         var merged = p
         if let local {
-          if local.updatedAt >= p.updatedAt { merged = local }
+          if try local.updatedAt >= p.updatedAt && (local.updatedAt <= future || isProgressDirty(db, p.doc)) { merged = local }
           merged.read = p.read
           merged.read.or(local.read)
           if merged == local { continue }

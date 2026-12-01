@@ -176,11 +176,13 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     super.layoutSubviews()
     guard box.frame != bounds else { return }
     let page = pages.isEmpty ? pendingPage : currentPage()
+    let place = placeOn(page)
     box.frame = bounds
     for v in [pagesView, over, inkLayer, editLayer, markView] as [UIView] { v.frame = bounds }
     layoutPages()
     if page >= 0, !pages.isEmpty {
       scrollToPage(page, animated: false)
+      if let place { showAtCenter(page, place) }
       pendingPage = -1
     }
     if doc != nil, !pages.isEmpty { settle(true) }
@@ -471,6 +473,20 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     if horizontal { return CGPoint(x: CGFloat(rtl ? pages.count - 1 - i : i) * w * zoom, y: scroll.y) }
     if snapToPage { return CGPoint(x: scroll.x, y: CGFloat(i) * h * zoom) }
     return CGPoint(x: scroll.x, y: (pages[i].minY - gap - insetTop) * zoom)
+  }
+  /// Continuous: where the middle of the view is on `page`, as fractions of it. nil at the top of
+  /// the page (there, the top is what to keep) and in the paged modes, which show whole pages.
+  private func placeOn(_ page: Int) -> CGPoint? {
+    guard !paged, pages.indices.contains(page), pages[page].width > 0 else { return nil }
+    if abs(scroll.y - max(0, pageOffset(page).y)) < 2, zoom <= 1.01 { return nil }
+    let p = pages[page]
+    return CGPoint(x: ((scroll.x + w / 2) / zoom - p.minX) / p.width, y: min(max(((scroll.y + h / 2) / zoom - p.minY) / p.height, 0), 1))
+  }
+  private func showAtCenter(_ page: Int, _ place: CGPoint) {
+    let p = pages[page]
+    scroll = CGPoint(x: (p.minX + place.x * p.width) * zoom - w / 2, y: (p.minY + place.y * p.height) * zoom - h / 2)
+    clampScroll()
+    redraw()
   }
   func scrollToPage(_ page: Int, animated: Bool) {
     guard !pages.isEmpty else { return }

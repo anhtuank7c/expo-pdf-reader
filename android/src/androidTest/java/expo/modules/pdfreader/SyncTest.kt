@@ -114,6 +114,39 @@ class SyncTest {
     assertTrue(store.dirty().first.isEmpty())
   }
 
+  /** Android reads at most 2 MB of a row at once. */
+  @Test fun aRowOver2MBIsReadWholeAndDoesNotStopTheOthers() {
+    val small = note("small")
+    val text = "aữ😀\u0000".repeat(300_000) // 9 bytes each: characters are cut between two pieces
+    val stroke = FloatArray(20_000) { it / 20_000f }
+    val huge = store.put(AnnotationStore.Annotation("", doc, 1, "ink", 0, note = text, strokes = listOf(stroke)))
+    for (a in listOf(store.get(huge.id)!!, store.list(doc).single { it.id == huge.id })) {
+      assertTrue(a.note == text)
+      assertTrue(a.strokes.single().contentEquals(stroke))
+    }
+    val sent = mutableListOf<String>()
+    val r = sync { b -> b.getJSONArray("annotations").let { a -> (0 until a.length()).forEach { sent += a.getJSONObject(it).getString("id") } } }
+    assertEquals(listOf(small.id), sent)
+    assertEquals(listOf(mapOf("id" to huge.id, "reason" to "too_large")), r["refused"])
+    assertEquals(listOf("" to 0), store.dirtyOver(2 shl 20).map { it.note to it.strokes.size })
+    assertEquals(emptyList<String>(), store.dirty(2 shl 20).first.map { it.id })
+    store.delete(huge.id)
+    assertEquals(1, sync {}["sent"])
+    assertTrue(store.list(doc).none { it.id == huge.id })
+    store.setMeta("big:$doc", text)
+    assertTrue(store.meta("big:$doc") == text)
+    store.removeMeta("big:$doc")
+    assertEquals(null, store.meta("big:$doc"))
+  }
+
+  @Test fun emptyTextsAreReadEmpty() {
+    val a = note("")
+    assertEquals(a, store.get(a.id))
+    store.setMeta("empty:$doc", "")
+    assertEquals("", store.meta("empty:$doc"))
+    store.removeMeta("empty:$doc")
+  }
+
   private val ahead = System.currentTimeMillis() + 3_600_000
 
   /** Sent when the clock was ahead, and put right since: it must not hide what others do now. */

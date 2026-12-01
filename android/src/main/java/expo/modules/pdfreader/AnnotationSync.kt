@@ -49,16 +49,18 @@ object AnnotationSync {
   /** `key`: where the time of the last sync is kept. `post`: the body's answer from the server. */
   internal fun sync(key: String, store: AnnotationStore, post: (JSONObject) -> JSONObject): Map<String, Any> {
     var since = store.meta(key)?.toLongOrNull() ?: 0L
-    val (changed, progress) = store.dirty()
+    val (changed, progress) = store.dirty(MAX_BYTES)
     var sent = 0
     var received = 0
     val refused = mutableListOf<Map<String, String>>()
-    val annotations = changed.mapNotNull { a ->
-      if (AnnotationStore.toJson(a).toString().toByteArray().size <= MAX_BYTES) return@mapNotNull a
+    val tooLarge = { a: AnnotationStore.Annotation ->
       // Its deletion needs nothing of what is in it.
-      if (a.deleted) return@mapNotNull a.copy(rects = emptyList(), text = "", note = "", strokes = emptyList())
-      refused += mapOf("id" to a.id, "reason" to "too_large")
-      null
+      if (!a.deleted) refused += mapOf("id" to a.id, "reason" to "too_large")
+      a.takeIf { it.deleted }?.copy(rects = emptyList(), text = "", note = "", strokes = emptyList())
+    }
+    val annotations = store.dirtyOver(MAX_BYTES).mapNotNull(tooLarge) + changed.mapNotNull { a ->
+      if (AnnotationStore.toJson(a).toString().toByteArray().size <= MAX_BYTES) return@mapNotNull a
+      tooLarge(a)
     }
     val batchesA = batches(annotations, AnnotationStore::toJson)
     val batchesP = batches(progress, AnnotationStore::progressToJson)

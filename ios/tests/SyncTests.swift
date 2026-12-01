@@ -73,6 +73,17 @@ final class SyncTests: XCTestCase {
     XCTAssertTrue(store.dirty().annotations.isEmpty)
   }
 
+  func testARowOver2MBIsReadWholeAndDoesNotStopTheOthers() throws {
+    let text = String(repeating: "aữ😀", count: 400_000)
+    let small = try note("small"), huge = try note(text)
+    XCTAssertTrue(store.get(huge.id)?.note == text)
+    let server = Server()
+    let r = try AnnotationSync.sync(client: server, store: store)
+    XCTAssertEqual(server.ids, [[small.id]])
+    XCTAssertEqual(r["refused"] as? [[String: String]], [["id": huge.id, "reason": "too_large"]])
+    try store.delete(huge.id)
+  }
+
   /// Sent when the clock was ahead, and put right since: it must not hide what others do now.
   func testWhatWasSentInTheFutureDoesNotHideWhatIsNewer() throws {
     let now = AnnotationStore.now()

@@ -65,8 +65,10 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   let store = AnnotationStore.shared
   let io = DispatchQueue(label: "pdf-reader-io", qos: .userInitiated)
   private let codesIo = DispatchQueue(label: "pdf-reader-codes", qos: .utility)
-  var w: CGFloat { bounds.width }
-  var h: CGFloat { bounds.height }
+  /// The size the pages are laid out for. `bounds` has the new size before
+  /// layoutSubviews (a rotation), while the pages and the scroll are of the old one.
+  var w: CGFloat { box.bounds.width }
+  var h: CGFloat { box.bounds.height }
   var scale: CGFloat { window?.screen.scale ?? UIScreen.main.scale }
   var paged: Bool { horizontal || snapToPage }
 

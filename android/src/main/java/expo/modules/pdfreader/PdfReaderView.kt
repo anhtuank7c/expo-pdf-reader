@@ -259,8 +259,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   private val paged get() = mode == Mode.HORIZONTAL || snapToPage
 
   /** The page slot under the middle of the screen, in a paged mode. */
-  private fun slotAtCenter(): Int {
-    val slot = (if (mode == Mode.HORIZONTAL) (scrollXf + width / 2f) / (width * zoom) else (scrollYf + height / 2f) / (height * zoom))
+  private fun slotAtCenter(w: Int = width, h: Int = height): Int {
+    val slot = (if (mode == Mode.HORIZONTAL) (scrollXf + w / 2f) / (w * zoom) else (scrollYf + h / 2f) / (h * zoom))
       .toInt().coerceIn(0, max(pages.size - 1, 0))
     // Right to left: the first page is the rightmost slot.
     return if (rtl && mode == Mode.HORIZONTAL) pages.size - 1 - slot else slot
@@ -894,7 +894,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
-    val page = if (pages.isEmpty()) pendingPage else currentPage()
+    // The pages and the scroll are still of the old size (a rotation).
+    val page = if (pages.isEmpty()) pendingPage else currentPage(oldw, oldh)
     layoutPages()
     if (page >= 0 && pages.isNotEmpty()) {
       scrollToPage(page, animated = false)
@@ -959,10 +960,10 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   /** The page under the middle of the view. */
-  private fun currentPage(): Int {
+  private fun currentPage(w: Int = width, h: Int = height): Int {
     if (pages.isEmpty()) return 0
-    if (paged) return slotAtCenter()
-    val y = (scrollYf + height / 2f) / zoom
+    if (paged) return slotAtCenter(w, h)
+    val y = (scrollYf + h / 2f) / zoom
     var lo = 0
     var hi = pages.size - 1
     while (lo < hi) {

@@ -249,13 +249,23 @@ class SecureClient(private val server: String, private val filesDir: File) {
         } catch (_: java.io.IOException) {
           null
         }
-        if (status?.status == 403 && status.json().optString("error") == "tampering_detected") {
-          val f = status.json().optJSONArray("flags")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } }
+        val said = status?.let { r -> runCatching { r.json() }.getOrNull() } ?: JSONObject()
+        if (status?.status == 403 && said.optString("error") == "tampering_detected") {
+          val f = said.optJSONArray("flags")?.let { a -> (0 until a.length()).joinToString(", ") { a.getString(it) } }
           throw HttpError(403, "Protected books cannot be opened while debugging or hooking tools run ($f)")
         }
-        if (status == null || (status.status == 200 && status.json().optString("status") == "active")) return stored
+        val state = if (status?.status == 200) said.optString("status") else ""
+        if (state == "active") return stored
+        // No verdict on the license, as offline: no network, a server in
+        // trouble, or something that answers in its place.
+        val refused = status != null && status.status in 400..499 && status.status != 408 && status.status != 429
+        if (state.isEmpty() && !refused) return stored
+        // Refused (a server that no longer knows it, or this device): a new
+        // license takes its place, if there is one.
+        if (!refused) file.delete()
+      } else {
+        file.delete()
       }
-      file.delete()
     }
     val body = JSONObject().put("integrity", integrity())
     var r = request("POST", "/v1/books/$bookId/license", body, signed = true)

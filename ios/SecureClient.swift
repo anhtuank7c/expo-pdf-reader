@@ -190,9 +190,18 @@ final class SecureClient {
         let status: Response?
         do { status = try request("POST", "/v1/licenses/\(id)/check", json: ["integrity": IntegrityCheck.collect()], signed: true) } catch is URLError { status = nil }
         if let s = status, let t = tampering(s) { throw t }
-        if status == nil || (status?.status == 200 && status?.json["status"] as? String == "active") { return stored }
+        let state = status?.status == 200 ? status?.json["status"] as? String ?? "" : ""
+        if state == "active" { return stored }
+        // No verdict on the license, as offline: no network, a server in
+        // trouble, or something that answers in its place.
+        let refused = status.map { (400...499).contains($0.status) && $0.status != 408 && $0.status != 429 } ?? false
+        if state.isEmpty, !refused { return stored }
+        // Refused (a server that no longer knows it, or this device): a new
+        // license takes its place, if there is one.
+        if !refused { try? FileManager.default.removeItem(at: file) }
+      } else {
+        try? FileManager.default.removeItem(at: file)
       }
-      try? FileManager.default.removeItem(at: file)
     }
     guard let safe = book.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) else { throw PdfError("Not a book") }
     func ask() throws -> Response { try request("POST", "/v1/books/\(safe)/license", json: ["integrity": IntegrityCheck.collect()], signed: true) }

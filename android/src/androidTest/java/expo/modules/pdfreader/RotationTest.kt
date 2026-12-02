@@ -17,6 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.lang.ref.WeakReference
+import kotlin.math.max
 
 /** The view itself, without React Native: a new size keeps the page. */
 @Suppress("DEPRECATION")
@@ -63,6 +64,36 @@ class RotationTest {
   @After fun close() {
     main { field<PageRenderer?>("renderer")?.close() }
     file.delete()
+  }
+
+  /** A book that could not be opened: the reader is there, with no page. */
+  @Test fun gesturesWithNoPage() {
+    for (mode in listOf("vertical", "horizontal")) for (rtl in listOf(false, true)) {
+      main {
+        view.setMode(mode)
+        view.setPageDirection(if (rtl) "rtl" else "ltr")
+      }
+      size(W, H)
+      fun touch(vararg at: Triple<Long, Int, Float>) {
+        val t0 = SystemClock.uptimeMillis()
+        for ((dt, action, y) in at) {
+          SystemClock.sleep(max(0, t0 + dt - SystemClock.uptimeMillis()))
+          main {
+            val e = android.view.MotionEvent.obtain(t0, SystemClock.uptimeMillis(), action, W / 2f, y, 0)
+            view.dispatchTouchEvent(e)
+            e.recycle()
+          }
+        }
+        SystemClock.sleep(700)
+      }
+      val y = H / 2f
+      val (down, up, move) = listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_MOVE)
+      touch(Triple(0, down, y), Triple(60, up, y))
+      touch(Triple(0, down, y), Triple(40, up, y), Triple(140, down, y), Triple(180, up, y))
+      touch(Triple(0, down, y), Triple(900, up, y))
+      touch(Triple(0, down, y), Triple(30, move, y - 80), Triple(60, move, y - 200), Triple(80, up, y - 260))
+      assertEquals(0, page())
+    }
   }
 
   private fun show(mode: String = "vertical", snap: Boolean = false, rtl: Boolean = false) {

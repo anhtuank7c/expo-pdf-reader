@@ -191,7 +191,7 @@ POST   /v1/auth/login                  { email, password } → { token, expiresA
 POST   /v1/auth/device       có ký      phiên mới cho thiết bị đã đăng ký, không cần mật khẩu (phiên hết hạn, server khởi động lại)
 POST   /v1/auth/logout
 GET    /v1/attestation/challenge       challenge dùng một lần (5 phút) → { challenge, mode, platform }
-POST   /v1/devices          signed     { name, signKey, wrapKey, importKey?, attestation?, platform? } → { deviceId }   tối đa 3
+POST   /v1/devices          signed     { name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   tối đa 3; `replaces`: thiết bị của chính người dùng, bị thu hồi khi khoá mới được nhận
 DELETE /v1/devices/:id                 thu hồi thiết bị và các license của nó
 GET    /v1/license-key                 khoá công khai dùng để ký license
 GET    /v1/books                       các sách người dùng được đọc, kèm loại quyền và hạn thuê

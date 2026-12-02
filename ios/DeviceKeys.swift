@@ -7,8 +7,16 @@ import Security
 /// Enclave does not have, so a Keychain key of this device only. A content key
 /// is therefore unwrapped into the app's memory, unlike on Android 9+.
 enum DeviceKeys {
-  private static let sign = "expo-pdf-reader.sign"
-  private static let wrap = "expo-pdf-reader.wrap"
+  /// Two sets of keys: the one in use, and the next one while it is being
+  /// registered. "" is the set of earlier versions, "2" the other.
+  private static let current = Locked("")
+  static var slot: String {
+    get { current.get }
+    set { current.set(newValue) }
+  }
+  static func other(_ s: String = slot) -> String { s == "" ? "2" : "" }
+  private static func sign(_ s: String) -> String { "expo-pdf-reader.sign" + s }
+  private static func wrap(_ s: String) -> String { "expo-pdf-reader.wrap" + s }
   private static let lock = NSRecursiveLock()
 
   private static func tag(_ t: String) -> Data { Data(t.utf8) }
@@ -35,20 +43,20 @@ enum DeviceKeys {
 
   static func ensure() throws {
     lock.lock(); defer { lock.unlock() }
-    if find(sign) == nil || find(wrap) == nil { try generate() }
+    if find(sign(slot)) == nil || find(wrap(slot)) == nil { try generate() }
   }
 
-  static func generate() throws {
+  static func generate(_ s: String = slot) throws {
     lock.lock(); defer { lock.unlock() }
-    reset()
-    if SecureEnclave.isAvailable { try? make(sign, kSecAttrKeyTypeECSECPrimeRandom, 256, enclave: true) }
-    if find(sign) == nil { try make(sign, kSecAttrKeyTypeECSECPrimeRandom, 256, enclave: false) }
-    try make(wrap, kSecAttrKeyTypeRSA, 2048, enclave: false)
+    reset(s)
+    if SecureEnclave.isAvailable { try? make(sign(s), kSecAttrKeyTypeECSECPrimeRandom, 256, enclave: true) }
+    if find(sign(s)) == nil { try make(sign(s), kSecAttrKeyTypeECSECPrimeRandom, 256, enclave: false) }
+    try make(wrap(s), kSecAttrKeyTypeRSA, 2048, enclave: false)
   }
 
-  static func reset() {
+  static func reset(_ s: String = slot) {
     lock.lock(); defer { lock.unlock() }
-    for t in [sign, wrap] { SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag(t)] as CFDictionary) }
+    for t in [sign(s), wrap(s)] { SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag(t)] as CFDictionary) }
   }
 
   private static func key(_ t: String) throws -> SecKey {
@@ -61,10 +69,10 @@ enum DeviceKeys {
   }
 
   /// The raw 65-byte point, which the server takes from iOS.
-  static func signPublicKey() throws -> String { try publicBytes(sign).base64EncodedString() }
+  static func signPublicKey(_ s: String = slot) throws -> String { try publicBytes(sign(s)).base64EncodedString() }
 
   /// X.509 SubjectPublicKeyInfo around the PKCS #1 key Security exports.
-  static func wrapPublicKey() throws -> String {
+  static func wrapPublicKey(_ s: String = slot) throws -> String {
     func der(_ tag: UInt8, _ body: Data) -> Data {
       var len = Data()
       if body.count < 128 { len.append(UInt8(body.count)) } else {
@@ -77,12 +85,12 @@ enum DeviceKeys {
       return Data([tag]) + len + body
     }
     let rsa = Data([0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00])
-    return der(0x30, rsa + der(0x03, Data([0]) + (try publicBytes(wrap)))).base64EncodedString()
+    return der(0x30, rsa + der(0x03, Data([0]) + (try publicBytes(wrap(s))))).base64EncodedString()
   }
 
-  static func signature(_ message: Data) throws -> Data {
+  static func signature(_ message: Data, _ s: String = slot) throws -> Data {
     var e: Unmanaged<CFError>?
-    guard let s = SecKeyCreateSignature(try key(sign), .ecdsaSignatureMessageX962SHA256, message as CFData, &e) else {
+    guard let s = SecKeyCreateSignature(try key(sign(s)), .ecdsaSignatureMessageX962SHA256, message as CFData, &e) else {
       throw PdfError("Can't sign: \(e?.takeRetainedValue().localizedDescription ?? "")")
     }
     return s as Data
@@ -90,7 +98,7 @@ enum DeviceKeys {
 
   /// RSA-OAEP with SHA-1 and MGF1-SHA-1, as the server wraps content keys.
   static func unwrap(_ wrapped: Data) throws -> SymmetricKey {
-    guard let d = SecKeyCreateDecryptedData(try key(wrap), .rsaEncryptionOAEPSHA1, wrapped as CFData, nil) else { throw PdfError("Can't unwrap the key of this book") }
+    guard let d = SecKeyCreateDecryptedData(try key(wrap(slot)), .rsaEncryptionOAEPSHA1, wrapped as CFData, nil) else { throw PdfError("Can't unwrap the key of this book") }
     return SymmetricKey(data: d as Data)
   }
 }

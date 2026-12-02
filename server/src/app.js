@@ -319,14 +319,23 @@ export function createApp({
         return res.status(403).json({ error: 'device_not_trusted', problems: checked.problems });
       }
     }
-    if (store.devicesOf(req.userId).length >= L.maxDevices) {
+    // `replaces`: this user's device whose keys these take the place of. It
+    // stays until the new one is accepted, then is revoked with it: a phone
+    // whose registration fails keeps what it had.
+    const old = typeof req.body?.replaces === 'string' ? db.devices[req.body.replaces] : null;
+    const replaced = old && old.userId === req.userId && !old.revokedAt ? old : null;
+    if (store.devicesOf(req.userId).filter((d) => d !== replaced).length >= L.maxDevices) {
       return res.status(409).json({ error: 'too_many_devices', max: L.maxDevices });
     }
     const id = randomId();
     db.devices[id] = { id, userId: req.userId, name: String(name ?? 'device').slice(0, 64), signKey, wrapKey, importKey: importKey ?? null, createdAt: now(), attestation: checked, platform };
+    if (replaced) {
+      replaced.revokedAt = now();
+      for (const l of Object.values(db.licenses)) if (l.deviceId === replaced.id && !l.revokedAt) l.revokedAt = now();
+    }
     store.save();
-    log(`device ${id} registered for ${req.userId}`);
-    res.status(201).json({ deviceId: id });
+    log(`device ${id} registered for ${req.userId}${replaced ? `, in place of ${replaced.id}` : ''}`);
+    res.status(201).json({ deviceId: id, replaced: Boolean(replaced) });
   });
 
   app.delete('/v1/devices/:id', requireSession, (req, res) => {

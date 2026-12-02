@@ -20,10 +20,16 @@ import javax.crypto.spec.PSource
  * cannot sign requests or unwrap content keys.
  */
 internal object DeviceKeys {
-  private const val SIGN = "expo-pdf-reader.sign"
-  private const val WRAP = "expo-pdf-reader.wrap"
+  /**
+   * Two sets of keys: the one in use, and the next one while it is being
+   * registered. "" is the set of earlier versions, "2" the other.
+   */
+  @Volatile var slot = ""
+  fun other(s: String = slot) = if (s == "") "2" else ""
+  private fun signAlias(s: String) = "expo-pdf-reader.sign$s"
+  private fun wrapAlias(s: String) = "expo-pdf-reader.wrap$s"
   /** Android 9+: unwraps books' content keys inside the Keystore (secure key import). */
-  private const val IMPORT = "expo-pdf-reader.import"
+  private fun importAlias(s: String) = "expo-pdf-reader.import$s"
   private const val BOOK = "expo-pdf-reader.book."
   private const val PROBE = "expo-pdf-reader.probe"
   private val store: KeyStore by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
@@ -31,7 +37,7 @@ internal object DeviceKeys {
   /** Keys without attestation, if missing (servers with ATTESTATION=off). */
   @Synchronized
   fun ensure() {
-    if (!store.containsAlias(SIGN) || !store.containsAlias(WRAP)) generate(null)
+    if (!store.containsAlias(signAlias(slot)) || !store.containsAlias(wrapAlias(slot))) generate(null)
   }
 
   /**
@@ -41,14 +47,14 @@ internal object DeviceKeys {
    * separate security chip) is used when the phone has one, else the TEE.
    */
   @Synchronized
-  fun generate(challenge: ByteArray?) {
-    reset()
-    generatePair(KeyProperties.KEY_ALGORITHM_EC, challenge) { alias ->
+  fun generate(challenge: ByteArray?, s: String = slot) {
+    reset(s)
+    generatePair(KeyProperties.KEY_ALGORITHM_EC, challenge, signAlias(s)) { alias ->
       KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
         .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
         .setDigests(KeyProperties.DIGEST_SHA256)
     }
-    generatePair(KeyProperties.KEY_ALGORITHM_RSA, challenge) { alias ->
+    generatePair(KeyProperties.KEY_ALGORITHM_RSA, challenge, wrapAlias(s)) { alias ->
       KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_DECRYPT)
         .setKeySize(2048)
         .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
@@ -56,7 +62,7 @@ internal object DeviceKeys {
     }
     if (android.os.Build.VERSION.SDK_INT >= 28) {
       try {
-        generatePair(KeyProperties.KEY_ALGORITHM_RSA, challenge, IMPORT) { alias ->
+        generatePair(KeyProperties.KEY_ALGORITHM_RSA, challenge, importAlias(s)) { alias ->
           KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_WRAP_KEY)
             .setKeySize(2048)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
@@ -64,20 +70,20 @@ internal object DeviceKeys {
         }
       } catch (_: Exception) {
         // This Keystore cannot import keys: content keys are unwrapped in memory.
-        store.deleteEntry(IMPORT)
+        store.deleteEntry(importAlias(s))
       }
       // Made, but of no use: the same, rather than books that never open.
-      if (importUnavailable()) store.deleteEntry(IMPORT)
+      if (importUnavailable(s)) store.deleteEntry(importAlias(s))
     }
   }
 
   /** There is an import key, and the Keystore refuses to import with it ([KeyImportProbe]). */
   @Synchronized
-  fun importUnavailable(): Boolean {
+  fun importUnavailable(s: String = slot): Boolean {
     if (android.os.Build.VERSION.SDK_INT < 28) return false
-    val key = store.getCertificate(IMPORT)?.publicKey ?: return false
+    val key = store.getCertificate(importAlias(s))?.publicKey ?: return false
     return try {
-      KeyImportProbe.unavailable(key) { importEntry(PROBE, it) }
+      KeyImportProbe.unavailable(key) { importEntry(PROBE, it, s) }
     } finally {
       if (store.containsAlias(PROBE)) store.deleteEntry(PROBE)
     }
@@ -86,7 +92,7 @@ internal object DeviceKeys {
   private fun generatePair(
     algorithm: String,
     challenge: ByteArray?,
-    alias: String = if (algorithm == KeyProperties.KEY_ALGORITHM_EC) SIGN else WRAP,
+    alias: String,
     spec: (String) -> KeyGenParameterSpec.Builder,
   ) {
     fun attempt(strongBox: Boolean) {
@@ -105,12 +111,12 @@ internal object DeviceKeys {
   }
 
   /** The attestation chain of a key, leaf first, base64 DER. */
-  fun chain(sign: Boolean): List<String> =
-    store.getCertificateChain(if (sign) SIGN else WRAP)?.map { b64(it.encoded) } ?: emptyList()
+  fun chain(sign: Boolean, s: String = slot): List<String> =
+    store.getCertificateChain(if (sign) signAlias(s) else wrapAlias(s))?.map { b64(it.encoded) } ?: emptyList()
 
   /** The import key and its chain, if this Keystore can import keys. */
-  fun importPublicKey(): String? = store.getCertificate(IMPORT)?.publicKey?.encoded?.let { b64(it) }
-  fun importChain(): List<String> = store.getCertificateChain(IMPORT)?.map { b64(it.encoded) } ?: emptyList()
+  fun importPublicKey(s: String = slot): String? = store.getCertificate(importAlias(s))?.publicKey?.encoded?.let { b64(it) }
+  fun importChain(s: String = slot): List<String> = store.getCertificateChain(importAlias(s))?.map { b64(it.encoded) } ?: emptyList()
 
   /**
    * Puts a book's content key into the Keystore from the server's
@@ -127,16 +133,16 @@ internal object DeviceKeys {
   }
 
   @androidx.annotation.RequiresApi(28)
-  private fun importEntry(alias: String, wrapper: ByteArray) {
+  private fun importEntry(alias: String, wrapper: ByteArray, s: String = slot) {
     // Despite its type, AndroidKeyStoreSpi reads the OAEP digest from a
     // KeyGenParameterSpec here (it casts to it); MGF1 stays SHA-1 before
     // Android 14, which is what the server encodes.
-    val spec = KeyGenParameterSpec.Builder(IMPORT, KeyProperties.PURPOSE_WRAP_KEY)
+    val spec = KeyGenParameterSpec.Builder(importAlias(s), KeyProperties.PURPOSE_WRAP_KEY)
       .setDigests(KeyProperties.DIGEST_SHA256)
       .build()
     store.setEntry(
       alias,
-      android.security.keystore.WrappedKeyEntry(wrapper, IMPORT, "RSA/ECB/OAEPPadding", spec),
+      android.security.keystore.WrappedKeyEntry(wrapper, importAlias(s), "RSA/ECB/OAEPPadding", spec),
       null,
     )
   }
@@ -151,12 +157,12 @@ internal object DeviceKeys {
   }
 
   /** X.509 SubjectPublicKeyInfo, base64: what the server's /v1/devices expects. */
-  fun signPublicKey(): String = b64(store.getCertificate(SIGN).publicKey.encoded)
-  fun wrapPublicKey(): String = b64(store.getCertificate(WRAP).publicKey.encoded)
+  fun signPublicKey(s: String = slot): String = b64(store.getCertificate(signAlias(s)).publicKey.encoded)
+  fun wrapPublicKey(s: String = slot): String = b64(store.getCertificate(wrapAlias(s)).publicKey.encoded)
 
   /** SHA256withECDSA, DER encoded, by the Keystore. */
-  fun sign(message: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
-    initSign(store.getKey(SIGN, null) as PrivateKey)
+  fun sign(message: ByteArray, s: String = slot): ByteArray = Signature.getInstance("SHA256withECDSA").run {
+    initSign(store.getKey(signAlias(s), null) as PrivateKey)
     update(message)
     sign()
   }
@@ -165,7 +171,7 @@ internal object DeviceKeys {
   fun unwrap(wrapped: ByteArray): ByteArray = Cipher.getInstance("RSA/ECB/OAEPPadding").run {
     init(
       Cipher.DECRYPT_MODE,
-      store.getKey(WRAP, null) as PrivateKey,
+      store.getKey(wrapAlias(slot), null) as PrivateKey,
       OAEPParameterSpec("SHA-1", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT),
     )
     doFinal(wrapped)
@@ -173,10 +179,10 @@ internal object DeviceKeys {
 
   /** Forgets the keys: the server then needs a new device registration. */
   @Synchronized
-  fun reset() {
-    store.deleteEntry(SIGN)
-    store.deleteEntry(WRAP)
-    store.deleteEntry(IMPORT)
+  fun reset(s: String = slot) {
+    store.deleteEntry(signAlias(s))
+    store.deleteEntry(wrapAlias(s))
+    store.deleteEntry(importAlias(s))
   }
 
   private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)

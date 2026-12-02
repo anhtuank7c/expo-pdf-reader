@@ -9,7 +9,7 @@ npm install                                   # in the repository root
 npm run setup-demo --workspace server -- ../fixtures/book.pdf   # demo user + sealed book
 npm run server                                # http://127.0.0.1:3100
 npm run demo --workspace server -- ../fixtures/book.pdf         # plays the phone, checks the bytes
-npm test --workspace server                   # 82 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
+npm test --workspace server                   # 83 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
 ```
 
 `setup-demo` creates `reader@example.test` with a generated password, written to `server/data/demo-user.json`. Everything under `server/data/` (users, wrapped keys, sealed books, demo secrets, audit log) is ignored by git.
@@ -191,7 +191,7 @@ POST   /v1/auth/login                  { email, password } → { token, expiresA
 POST   /v1/auth/device       signed     a new session for a registered device, no password (expired session, server restart)
 POST   /v1/auth/logout
 GET    /v1/attestation/challenge       one-time challenge (5 min) → { challenge, mode, platform }
-POST   /v1/devices          signed     { name, signKey, wrapKey, importKey?, attestation?, platform? } → { deviceId }   max 3
+POST   /v1/devices          signed     { name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   max 3; `replaces`: this user's device revoked once the new keys are accepted
 DELETE /v1/devices/:id                 revokes the device and its licenses
 GET    /v1/license-key                 public key that signs licenses
 GET    /v1/books                       the books the user may read, with their kind and rental end

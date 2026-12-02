@@ -27,6 +27,12 @@ class LicenseTest {
   @Volatile private var onLogin = 200 to """{"token":"t"}"""
   @Volatile private var onBooks = 200 to """[{"id":"b","title":"B","fileSize":1,"chunkCount":1}]"""
   private lateinit var client: SecureClient
+  /** The devices registered, by id: their signing keys. Requests are checked as the server does. */
+  private val devices = java.util.concurrent.ConcurrentHashMap<String, java.security.PublicKey>()
+  private val revoked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+  private val replaces = java.util.Collections.synchronizedList(mutableListOf<String>())
+  @Volatile private var onDevices: Pair<Int, String>? = null
+  @Volatile private var knowsReplaces = true
 
   private fun license(): String {
     val l = JSONObject().put("licenseId", "l${++made}").put("bookId", "b").put("expiresAt", System.currentTimeMillis() + 86_400_000)
@@ -38,14 +44,51 @@ class LicenseTest {
     return l.put("signature", Base64.encodeToString(signature, Base64.NO_WRAP)).toString()
   }
 
+  private fun publicKey(b64: String) =
+    java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(Base64.decode(b64, Base64.DEFAULT)))
+
+  private fun signedBy(key: java.security.PublicKey, method: String, path: String, h: Map<String, String>, body: ByteArray): Boolean {
+    val canonical = listOf(method, path, h["x-timestamp"] ?: "", h["x-nonce"] ?: "", h["x-license-id"] ?: "", SecureClient.sha256Hex(body)).joinToString("\n")
+    return runCatching {
+      Signature.getInstance("SHA256withECDSA").run {
+        initVerify(key)
+        update(canonical.toByteArray())
+        verify(Base64.decode(h["x-signature"], Base64.DEFAULT))
+      }
+    }.getOrDefault(false)
+  }
+
+  private fun answer(method: String, path: String, h: Map<String, String>, body: ByteArray): Pair<Int, String> {
+    if (path == "/v1/devices" && method == "POST") {
+      val b = JSONObject(String(body))
+      val key = publicKey(b.getString("signKey"))
+      if (!signedBy(key, method, path, h, body)) return 401 to "{}"
+      onDevices?.let { return it }
+      val id = "d${devices.size + 1}"
+      devices[id] = key
+      val old = b.optString("replaces").takeIf { knowsReplaces && devices.containsKey(it) && it !in revoked }
+      old?.let { replaces += it; revoked += it }
+      return 201 to (if (knowsReplaces) """{"deviceId":"$id","replaced":${old != null}}""" else """{"deviceId":"$id"}""")
+    }
+    if (h["x-signature"] != null) {
+      val id = h["x-device-id"] ?: ""
+      val key = devices[id]
+      if (key == null || id in revoked || !signedBy(key, method, path, h, body)) return 401 to "{}"
+    }
+    if (method == "DELETE" && path.startsWith("/v1/devices/")) {
+      revoked += path.substringAfterLast("/")
+      return 204 to ""
+    }
+    return answer(path)
+  }
+
   private fun answer(path: String): Pair<Int, String> = when {
     path.endsWith("/check") -> onCheck
     path.endsWith("/license") -> onLicense ?: (200 to license())
     path == "/v1/auth/login" -> onLogin
     path == "/v1/books" -> onBooks
-    path == "/v1/auth/device" -> 401 to "{}"
+    path == "/v1/auth/device" -> 200 to """{"token":"t"}"""
     path == "/v1/attestation/challenge" -> 200 to """{"challenge":"AAAA","mode":"off","platform":"off"}"""
-    path == "/v1/devices" -> 201 to """{"deviceId":"d"}"""
     path == "/v1/license-key" -> 200 to """{"publicKey":"${Base64.encodeToString(key.public.encoded, Base64.NO_WRAP)}"}"""
     else -> 404 to "{}"
   }
@@ -60,16 +103,17 @@ class LicenseTest {
             val b = StringBuilder()
             while (true) { val c = input.read(); if (c < 0 || c == 10) return b.toString().trim(); b.append(c.toChar()) }
           }
-          val path = line().split(" ").getOrNull(1) ?: return@use
-          var length = 0
+          val request = line().split(" ")
+          val path = request.getOrNull(1) ?: return@use
+          val headers = HashMap<String, String>()
           while (true) {
             val h = line()
             if (h.isEmpty()) break
-            if (h.startsWith("Content-Length:", ignoreCase = true)) length = h.substringAfter(":").trim().toInt()
+            headers[h.substringBefore(":").trim().lowercase()] = h.substringAfter(":").trim()
           }
-          repeat(length) { input.read() }
-          asked += path
-          val (status, body) = answer(path)
+          val sent = ByteArray(headers["content-length"]?.toInt() ?: 0) { input.read().toByte() }
+          asked += "${request[0]} $path"
+          val (status, body) = answer(request[0], path, headers, sent)
           it.getOutputStream().write("HTTP/1.1 $status X\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
         }
       } catch (_: java.io.IOException) {
@@ -77,19 +121,25 @@ class LicenseTest {
     }
   }
 
+  private fun forgetKeys() {
+    DeviceKeys.reset("")
+    DeviceKeys.reset("2")
+  }
+
   @Before fun open() {
     files.deleteRecursively()
-    DeviceKeys.reset()
+    forgetKeys()
     Thread { serve() }.apply { isDaemon = true }.start()
     client = SecureClient("http://127.0.0.1:${socket.localPort}", files)
     client.login("a@example.test", "p")
     assertEquals("l1", client.license("b").getString("licenseId"))
+    assertEquals("d1", client.deviceId)
   }
 
   @After fun close() {
     socket.close()
     files.deleteRecursively()
-    DeviceKeys.reset()
+    forgetKeys()
   }
 
   private fun stored() = files.walk().any { it.name == "license-b.json" }
@@ -196,6 +246,60 @@ class LicenseTest {
     assertEquals("b2", c.books().getJSONObject(0).getString("id"))
     onBooks = 503 to ""
     assertEquals("b2", c.books().getJSONObject(0).getString("id"))
+  }
+
+  /** The server forgot this device, and taking new keys fails: the device keeps its keys, its id and its licenses. */
+  @Test fun aFailedRegistrationLeavesTheDeviceAsItWas() {
+    for (refusal in listOf(503 to "{}", 409 to """{"error":"too_many_devices"}""", 403 to """{"error":"device_not_trusted"}""", 400 to "{}")) {
+      revoked += "d1"
+      onDevices = refusal
+      assertTrue("$refusal", runCatching { client.license("b") }.isFailure)
+      assertTrue("$refusal", stored())
+      assertEquals("$refusal", "d1", client.deviceId)
+      // Known again: the stored license, checked with requests signed by the keys of before.
+      revoked -= "d1"
+      onDevices = null
+      assertEquals("$refusal", "l1", client.license("b").getString("licenseId"))
+    }
+    assertEquals(1, devices.size)
+    assertEquals("d1", signIn().deviceId)
+    // The same at sign-in.
+    registeredLongAgo()
+    onDevices = 503 to "{}"
+    assertTrue(runCatching { signIn() }.isFailure)
+    assertTrue(stored())
+    onDevices = null
+    assertEquals("d1", client.deviceId)
+    assertEquals("l1", client.license("b").getString("licenseId"))
+  }
+
+  /** Registered before keys were attested (version 2): new keys at sign-in, in place of the device. */
+  private fun registeredLongAgo() {
+    val device = files.walk().first { it.name == "device.json" }
+    device.writeText(JSONObject(device.readText()).put("v", 2).toString())
+  }
+
+  @Test fun aRegistrationReplacesTheDevice() {
+    registeredLongAgo()
+    val c = signIn()
+    assertEquals("d2", c.deviceId)
+    assertEquals(listOf("d1"), replaces)
+    assertTrue(asked.none { it.startsWith("DELETE") })
+    // Its content key was wrapped to the previous keys.
+    assertFalse(stored())
+    assertEquals("l2", c.license("b").getString("licenseId"))
+    // The new keys sign, also once the app starts again; the previous ones are gone.
+    assertEquals("l2", signIn().license("b").getString("licenseId"))
+    assertTrue(runCatching { DeviceKeys.signPublicKey(DeviceKeys.other()) }.isFailure)
+  }
+
+  /** A server of before, without `replaces`: the previous registration is revoked once the new one is in. */
+  @Test fun aServerWithoutReplaces() {
+    knowsReplaces = false
+    revoked += "d1"
+    assertEquals("l2", client.license("b").getString("licenseId"))
+    val i = asked.indexOf("POST /v1/devices")
+    assertTrue(i >= 0 && asked.indexOf("DELETE /v1/devices/d1") > i)
   }
 
   @Test fun tamperingIsRefused() {

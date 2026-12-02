@@ -11,8 +11,15 @@ final class LicenseTests: XCTestCase {
   private let onLogin = Locked<(Int, String)>((200, #"{"token":"t"}"#))
   private let onBooks = Locked<(Int, String)>((200, #"[{"id":"b","title":"B","fileSize":1,"chunkCount":1}]"#))
   private let made = Locked(0)
-  private let asked = Locked(0)
+  private let licenses = Locked(0)
   private var client: SecureClient!
+  /// The devices registered, by id: their signing keys. Requests are checked as the server does.
+  private let devices = Locked<[String: P256.Signing.PublicKey]>([:])
+  private let revoked = Locked<Set<String>>([])
+  private let replaces = Locked<[String]>([])
+  private let asked = Locked<[String]>([])
+  private let onDevices = Locked<(Int, String)?>(nil)
+  private let knowsReplaces = Locked(true)
   private var dir: URL { Folders.support(String(sha256Hex(client.server).prefix(16))) }
   private var stored: Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent("license-b.json").path) }
 
@@ -24,19 +31,40 @@ final class LicenseTests: XCTestCase {
   }
 
   override func setUpWithError() throws {
+    try? FileManager.default.removeItem(at: Folders.support("keys"))
+    DeviceKeys.slot = ""
     let publicKey = key.publicKey.derRepresentation.base64EncodedString()
-    try server.start { [unowned self] path in
+    try server.start { [unowned self] method, path, h, body in
+      self.asked.set(self.asked.get + ["\(method) \(path)"])
+      if method == "POST", path == "/v1/devices" {
+        let b = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        guard let raw = (b["signKey"] as? String).flatMap({ Data(base64Encoded: $0) }), let key = try? P256.Signing.PublicKey(x963Representation: raw),
+              Self.signed(by: key, method, path, h, body) else { return (401, "{}") }
+        if let refusal = self.onDevices.get { return refusal }
+        let id = "d\(self.devices.get.count + 1)"
+        self.devices.set(self.devices.get.merging([id: key]) { $1 })
+        let old = (b["replaces"] as? String).flatMap { self.knowsReplaces.get && self.devices.get[$0] != nil && !self.revoked.get.contains($0) ? $0 : nil }
+        if let o = old { self.replaces.set(self.replaces.get + [o]); self.revoked.set(self.revoked.get.union([o])) }
+        return (201, self.knowsReplaces.get ? #"{"deviceId":"\#(id)","replaced":\#(old != nil)}"# : #"{"deviceId":"\#(id)"}"#)
+      }
+      if h["x-signature"] != nil {
+        let id = h["x-device-id"] ?? ""
+        guard let key = self.devices.get[id], !self.revoked.get.contains(id), Self.signed(by: key, method, path, h, body) else { return (401, "{}") }
+      }
+      if method == "DELETE", path.hasPrefix("/v1/devices/") {
+        self.revoked.set(self.revoked.get.union([String(path.split(separator: "/").last ?? "")]))
+        return (204, "")
+      }
       if path.hasSuffix("/check") { return self.onCheck.get }
       if path.hasSuffix("/license") {
-        self.asked.set(self.asked.get + 1)
+        self.licenses.set(self.licenses.get + 1)
         return self.onLicense.get ?? (200, (try? self.license()) ?? "")
       }
       switch path {
       case "/v1/auth/login": return self.onLogin.get
       case "/v1/books": return self.onBooks.get
-      case "/v1/auth/device": return (401, "{}")
+      case "/v1/auth/device": return (200, #"{"token":"t"}"#)
       case "/v1/attestation/challenge": return (200, #"{"challenge":"AAAA","mode":"off","platform":"off"}"#)
-      case "/v1/devices": return (201, #"{"deviceId":"d"}"#)
       case "/v1/license-key": return (200, #"{"publicKey":"\#(publicKey)"}"#)
       default: return (404, "{}")
       }
@@ -44,12 +72,22 @@ final class LicenseTests: XCTestCase {
     client = SecureClient(server: "http://127.0.0.1:\(server.port)")
     try client.login("a@example.test", "p")
     XCTAssertEqual(try id(), "l1")
+    XCTAssertEqual(client.deviceId, "d1")
+  }
+
+  private static func signed(by key: P256.Signing.PublicKey, _ method: String, _ path: String, _ h: [String: String], _ body: Data) -> Bool {
+    let canonical = [method, path, h["x-timestamp"] ?? "", h["x-nonce"] ?? "", h["x-license-id"] ?? "", sha256Hex(body)].joined(separator: "\n")
+    guard let s = (h["x-signature"]).flatMap({ Data(base64Encoded: $0) }), let sig = try? P256.Signing.ECDSASignature(derRepresentation: s) else { return false }
+    return key.isValidSignature(sig, for: Data(canonical.utf8))
   }
 
   override func tearDown() {
     server.stop()
     if client != nil { try? FileManager.default.removeItem(at: dir) }
-    DeviceKeys.reset()
+    try? FileManager.default.removeItem(at: Folders.support("keys"))
+    DeviceKeys.reset("")
+    DeviceKeys.reset("2")
+    DeviceKeys.slot = ""
   }
 
   private func id() throws -> String? { try client.license("b")["licenseId"] as? String }
@@ -65,7 +103,7 @@ final class LicenseTests: XCTestCase {
       XCTAssertEqual(try? id(), "l1", "\(bad)")
       XCTAssertTrue(stored, "\(bad)")
     }
-    XCTAssertEqual(asked.get, 1)
+    XCTAssertEqual(licenses.get, 1)
     onCheck.set((200, #"{"status":"active"}"#))
     XCTAssertEqual(try? id(), "l1")
   }
@@ -161,6 +199,63 @@ final class LicenseTests: XCTestCase {
     XCTAssertEqual(try c.books().first?["id"] as? String, "b2")
   }
 
+  /// The server forgot this device, and taking new keys fails: the device keeps its keys, its id and its licenses.
+  func testAFailedRegistrationLeavesTheDeviceAsItWas() throws {
+    for refusal in [(503, "{}"), (409, #"{"error":"too_many_devices"}"#), (403, #"{"error":"device_not_trusted"}"#), (400, "{}")] {
+      revoked.set(revoked.get.union(["d1"]))
+      onDevices.set(refusal)
+      XCTAssertThrowsError(try id(), "\(refusal)")
+      XCTAssertTrue(stored, "\(refusal)")
+      XCTAssertEqual(client.deviceId, "d1", "\(refusal)")
+      // Known again: the stored license, checked with requests signed by the keys of before.
+      revoked.set(revoked.get.subtracting(["d1"]))
+      onDevices.set(nil)
+      XCTAssertEqual(try id(), "l1", "\(refusal)")
+    }
+    XCTAssertEqual(devices.get.count, 1)
+    XCTAssertEqual(try signIn().deviceId, "d1")
+    // The same at sign-in.
+    try registeredLongAgo()
+    onDevices.set((503, "{}"))
+    XCTAssertThrowsError(try signIn())
+    XCTAssertTrue(stored)
+    onDevices.set(nil)
+    XCTAssertEqual(client.deviceId, "d1")
+    XCTAssertEqual(try id(), "l1")
+  }
+
+  /// Registered before keys were attested (version 2): new keys at sign-in, in place of the device.
+  private func registeredLongAgo() throws {
+    let f = dir.appendingPathComponent("device.json")
+    var d = try JSONSerialization.jsonObject(with: Data(contentsOf: f)) as? [String: Any] ?? [:]
+    d["v"] = 2
+    try JSONSerialization.data(withJSONObject: d).write(to: f)
+  }
+
+  func testARegistrationReplacesTheDevice() throws {
+    try registeredLongAgo()
+    let c = try signIn()
+    XCTAssertEqual(c.deviceId, "d2")
+    XCTAssertEqual(replaces.get, ["d1"])
+    XCTAssertFalse(asked.get.contains { $0.hasPrefix("DELETE") })
+    // Its content key was wrapped to the previous keys.
+    XCTAssertFalse(stored)
+    XCTAssertEqual(try c.license("b")["licenseId"] as? String, "l2")
+    // The new keys sign, also once the app starts again; the previous ones are gone.
+    XCTAssertEqual(try signIn().license("b")["licenseId"] as? String, "l2")
+    XCTAssertThrowsError(try DeviceKeys.signPublicKey(DeviceKeys.other()))
+  }
+
+  /// A server of before, without `replaces`: the previous registration is revoked once the new one is in.
+  func testAServerWithoutReplaces() throws {
+    knowsReplaces.set(false)
+    revoked.set(["d1"])
+    XCTAssertEqual(try id(), "l2")
+    let a = asked.get
+    guard let i = a.firstIndex(of: "POST /v1/devices"), let j = a.firstIndex(of: "DELETE /v1/devices/d1") else { return XCTFail("\(a)") }
+    XCTAssertLessThan(i, j)
+  }
+
   func testTamperingIsRefused() throws {
     onCheck.set((403, #"{"error":"tampering_detected","flags":["debugger"]}"#))
     XCTAssertEqual(refused(), 403)
@@ -172,7 +267,7 @@ private final class LocalServer {
   private var fd: Int32 = -1
   private(set) var port: UInt16 = 0
 
-  func start(_ answer: @escaping (String) -> (Int, String)) throws {
+  func start(_ answer: @escaping (String, String, [String: String], Data) -> (Int, String)) throws {
     fd = socket(AF_INET, SOCK_STREAM, 0)
     var a = sockaddr_in()
     a.sin_family = sa_family_t(AF_INET)
@@ -200,8 +295,15 @@ private final class LocalServer {
           let head = String(decoding: got[..<end.lowerBound], as: UTF8.self)
           let length = head.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }.flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
           while got.count < end.upperBound + length, more() {}
-          let words = head.split(separator: " ")
-          let (status, body) = answer(words.count > 1 ? String(words[1]) : "")
+          let lines = head.components(separatedBy: "\r\n")
+          let words = (lines.first ?? "").split(separator: " ")
+          var headers: [String: String] = [:]
+          for l in lines.dropFirst() {
+            guard let colon = l.firstIndex(of: ":") else { continue }
+            headers[l[..<colon].trimmingCharacters(in: .whitespaces).lowercased()] = l[l.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+          }
+          let sent = got.count >= end.upperBound + length ? got.subdata(in: end.upperBound..<(end.upperBound + length)) : Data()
+          let (status, body) = answer(words.isEmpty ? "" : String(words[0]), words.count > 1 ? String(words[1]) : "", headers, sent)
           let out = Array("HTTP/1.1 \(status) X\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)".utf8)
           _ = write(c, out, out.count)
         }

@@ -234,8 +234,44 @@ describe('attacks', () => {
         results.push(res.status);
       }
       assert.deepEqual(results, [201, 201, 201, 409]);
+
+      // New keys in place of a device of this user: accepted at the limit, and the old one revoked then.
+      const ids = Object.values(store.db.devices).filter((d) => d.userId === 'u3' && !d.revokedAt).map((d) => d.id);
+      const d = new BookClient(url);
+      d.token = c.token;
+      const body = { name: 'again', signKey: d.keys.signPublic, wrapKey: d.keys.wrapPublic };
+      const failed = await d.request('POST', '/v1/devices', { json: { ...body, replaces: ids[0], wrapKey: 'no' }, signed: true });
+      assert.equal(failed.status, 400);
+      assert.equal(store.db.devices[ids[0]].revokedAt, undefined, 'kept while the new keys are refused');
+      const res = await d.request('POST', '/v1/devices', { json: { ...body, replaces: ids[0] }, signed: true });
+      assert.equal(res.status, 201);
+      assert.equal((await res.json()).replaced, true);
+      assert.ok(store.db.devices[ids[0]].revokedAt);
+      assert.equal(store.devicesOf('u3').length, 3);
+
+      // Not a device of another user, nor one revoked: as without it.
+      const theirs = Object.values(store.db.devices).find((x) => x.userId === 'u1' && !x.revokedAt);
+      for (const replaces of [theirs.id, ids[0], 'nothing']) {
+        const e = new BookClient(url);
+        e.token = c.token;
+        const r = await e.request('POST', '/v1/devices', { json: { name: 'x', signKey: e.keys.signPublic, wrapKey: e.keys.wrapPublic, replaces }, signed: true });
+        assert.equal(r.status, 409, replaces);
+      }
+      assert.equal(theirs.revokedAt, undefined);
     } finally {
       second.close();
     }
+  });
+
+  test('a device replaced loses its licenses with it', async () => {
+    const c = await readyClient();
+    const l = await c.license(book.id);
+    const d = new BookClient(base);
+    d.token = c.token;
+    const res = await d.request('POST', '/v1/devices', { json: { name: 'new keys', signKey: d.keys.signPublic, wrapKey: d.keys.wrapPublic, replaces: c.deviceId }, signed: true });
+    assert.equal(res.status, 201);
+    assert.ok(store.db.licenses[l.licenseId].revokedAt);
+    const chunks = await c.request('GET', `/v1/books/${book.id}/chunks?from=0&count=1`, { signed: true, licenseId: l.licenseId });
+    assert.equal(chunks.status, 401);
   });
 });

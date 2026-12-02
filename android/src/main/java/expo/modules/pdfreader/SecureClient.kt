@@ -35,6 +35,12 @@ class SecureClient(private val server: String, private val filesDir: File) {
   @Volatile private var clockSkewMs = 0L
   var deviceId: String? = deviceFile.takeIf { it.exists() }?.let { JSONObject(it.readText()).optString("deviceId") }
     private set
+  /** Which of [DeviceKeys]' two sets is in use: one for every server, as the keys are. */
+  private val keysFile = File(filesDir, "expo-pdf-reader/keys.txt")
+
+  init {
+    DeviceKeys.slot = keysFile.takeIf { it.exists() }?.readText()?.trim() ?: ""
+  }
 
   class Response(val status: Int, val body: ByteArray, val retryAfterSeconds: Int? = null) {
     fun json() = JSONObject(String(body))
@@ -51,10 +57,11 @@ class SecureClient(private val server: String, private val filesDir: File) {
     json: JSONObject? = null,
     signed: Boolean = false,
     licenseId: String? = null,
+    keys: String? = null,
   ): Response {
-    val r = send(method, path, json, signed, licenseId)
+    val r = send(method, path, json, signed, licenseId, keys)
     if (r.status == 401 && deviceId != null && !path.startsWith("/v1/auth/") && renewSession()) {
-      return send(method, path, json, signed, licenseId)
+      return send(method, path, json, signed, licenseId, keys)
     }
     return r
   }
@@ -74,6 +81,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
     json: JSONObject? = null,
     signed: Boolean = false,
     licenseId: String? = null,
+    keys: String? = null,
   ): Response {
     val body = json?.toString()?.toByteArray()
     val c = (URL(server + path).openConnection() as HttpURLConnection).apply {
@@ -86,7 +94,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
       }
-      if (signed) signHeaders(method, path, body, licenseId).forEach { (k, v) -> setRequestProperty(k, v) }
+      if (signed) signHeaders(method, path, body, licenseId, keys).forEach { (k, v) -> setRequestProperty(k, v) }
     }
     body?.let { b -> c.outputStream.use { it.write(b) } }
     val status = c.responseCode
@@ -97,15 +105,16 @@ class SecureClient(private val server: String, private val filesDir: File) {
     return Response(status, bytes, retryAfter)
   }
 
-  private fun signHeaders(method: String, path: String, body: ByteArray?, licenseId: String?): Map<String, String> {
+  /** `keys`: the set of keys being registered, not the device's. */
+  private fun signHeaders(method: String, path: String, body: ByteArray?, licenseId: String?, keys: String?): Map<String, String> {
     val timestamp = System.currentTimeMillis() + clockSkewMs
     val nonce = ByteArray(16).also { random.nextBytes(it) }
       .let { Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
     val canonical = listOf(method, path, timestamp.toString(), nonce, licenseId ?: "", sha256Hex(body ?: ByteArray(0)))
       .joinToString("\n")
-    val signature = Base64.encodeToString(DeviceKeys.sign(canonical.toByteArray()), Base64.NO_WRAP)
+    val signature = Base64.encodeToString(DeviceKeys.sign(canonical.toByteArray(), keys ?: DeviceKeys.slot), Base64.NO_WRAP)
     return buildMap {
-      deviceId?.let { put("X-Device-Id", it) }
+      if (keys == null) deviceId?.let { put("X-Device-Id", it) }
       licenseId?.let { put("X-License-Id", it) }
       put("X-Timestamp", timestamp.toString())
       put("X-Nonce", nonce)
@@ -231,26 +240,47 @@ class SecureClient(private val server: String, private val filesDir: File) {
     val mode = c.optString("mode", "log")
     val challenge = c.getString("challenge")
     val platformMode = c.optString("platform", "off")
-    DeviceKeys.generate(if (mode == "off") null else Base64.decode(challenge, Base64.DEFAULT))
-    // The previous registration's keys are gone: revoke it on the server, and
-    // drop the licenses whose content keys were wrapped to them.
-    deviceId?.let { request("DELETE", "/v1/devices/$it") }
-    deviceId = null
-    dir.listFiles()?.filter { it.name.startsWith("license-") && it.name.endsWith(".json") }?.forEach { it.delete() }
+    // New keys beside those in use, which stay until the server accepts the
+    // new ones: a registration that fails (no network, refused, too many
+    // devices) leaves the device as it was, its licenses too.
+    val previous = DeviceKeys.slot
+    val next = DeviceKeys.other()
+    DeviceKeys.generate(if (mode == "off") null else Base64.decode(challenge, Base64.DEFAULT), next)
+    try {
+      val id = registerKeys(next, mode, challenge, platformMode)
+      // Accepted: these keys are the device's now.
+      keysFile.writeText(next)
+      DeviceKeys.slot = next
+      val replaced = deviceId
+      deviceId = id.first
+      deviceFile.writeText(JSONObject().put("deviceId", deviceId).put("attested", mode != "off").put("v", 3).put("importTried", true).toString())
+      // A server that does not know `replaces` keeps the previous registration.
+      if (replaced != null && !id.second) runCatching { request("DELETE", "/v1/devices/$replaced") }
+      // The licenses' content keys were wrapped to the previous keys.
+      dir.listFiles()?.filter { it.name.startsWith("license-") && it.name.endsWith(".json") }?.forEach { it.delete() }
+      runCatching { DeviceKeys.reset(previous) }
+    } catch (e: Throwable) {
+      if (DeviceKeys.slot != next) DeviceKeys.reset(next)
+      throw e
+    }
+  }
 
+  /** Registers the keys of [slot]: the device id, and whether the device registered before was replaced. */
+  private fun registerKeys(slot: String, mode: String, challenge: String, platformMode: String): Pair<String, Boolean> {
     val body = JSONObject()
       .put("name", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
-      .put("signKey", DeviceKeys.signPublicKey())
-      .put("wrapKey", DeviceKeys.wrapPublicKey())
-    DeviceKeys.importPublicKey()?.let { body.put("importKey", it) }
+      .put("signKey", DeviceKeys.signPublicKey(slot))
+      .put("wrapKey", DeviceKeys.wrapPublicKey(slot))
+    deviceId?.let { body.put("replaces", it) }
+    DeviceKeys.importPublicKey(slot)?.let { body.put("importKey", it) }
     if (mode != "off") {
       body.put(
         "attestation",
         JSONObject()
           .put("challenge", challenge)
-          .put("signChain", JSONArray(DeviceKeys.chain(sign = true)))
-          .put("wrapChain", JSONArray(DeviceKeys.chain(sign = false)))
-          .put("importChain", JSONArray(DeviceKeys.importChain())),
+          .put("signChain", JSONArray(DeviceKeys.chain(sign = true, s = slot)))
+          .put("wrapChain", JSONArray(DeviceKeys.chain(sign = false, s = slot)))
+          .put("importChain", JSONArray(DeviceKeys.importChain(slot))),
       )
     }
     if (platformMode != "off") {
@@ -266,15 +296,13 @@ class SecureClient(private val server: String, private val filesDir: File) {
       }
       body.put("platform", platform)
     }
-    val r = request("POST", "/v1/devices", body, signed = true)
+    val r = request("POST", "/v1/devices", body, signed = true, keys = slot)
     if (r.status == 403) {
       val problems = r.json().optJSONArray("problems")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
       throw HttpError(403, "This device cannot open protected books: ${problems.joinToString("; ")}")
     }
-    deviceId = check(r, "device registration").json().getString("deviceId")
-    // Version 2: registered with an import key when the Keystore has one.
-    // Version 3: with a Play Integrity verdict when the server asks for one.
-    deviceFile.writeText(JSONObject().put("deviceId", deviceId).put("attested", mode != "off").put("v", 3).put("importTried", true).toString())
+    val answer = check(r, "device registration").json()
+    return answer.getString("deviceId") to answer.optBoolean("replaced")
   }
 
   /** Drops the stored license of a book (access ended). */
@@ -345,8 +373,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
     var r = request("POST", "/v1/books/$bookId/license", body, signed = true)
     if (r.status == 401 && deviceId != null) {
       // The server no longer knows this device (revoked, or its data reset):
-      // register again with the same Keystore keys and retry once.
-      deviceId = null
+      // register again, with new keys, and retry once.
       register()
       r = request("POST", "/v1/books/$bookId/license", body, signed = true)
     }

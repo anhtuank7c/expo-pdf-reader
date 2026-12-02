@@ -2760,6 +2760,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun visiblePages(): List<Int> {
+    // Not open (yet): taps come all the same.
+    if (pages.isEmpty()) return emptyList()
     val left = scrollXf / zoom
     val top = scrollYf / zoom
     val right = (scrollXf + width) / zoom

@@ -47,8 +47,7 @@ import {
 } from 'expo-pdf-reader';
 import { StatusBar } from 'expo-status-bar';
 
-import { BottomSheet, SheetBehind, SheetScroll } from './BottomSheet';
-import { useSharedValue } from 'react-native-reanimated';
+import { BottomSheet, SheetScroll } from './BottomSheet';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -238,8 +237,6 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const c: Palette = useMemo(() => ({ ...PALETTES[look], ...mine }), [look, mineKey]);
   const viewColors = useMemo(() => ({ accent: c.accent, background: c.page, track: c.track, bubble: c.bubble, bubbleText: c.bubbleText }), [c]);
   const styles = useMemo(() => makeStyles(c), [c]);
-  // How far a sheet covers the reader: it steps back like a card.
-  const sheetDepth = useSharedValue(0);
   const insets = useMemo(() => {
     const i = systemInsets();
     return { top: i.top || RNStatusBar.currentHeight || 24, bottom: i.bottom };
@@ -1165,7 +1162,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   );
 
   return (
-    <SheetBehind depth={sheetDepth} top={insets.top} color={c.bar} style={[styles.screen, { backgroundColor: c.page }]}>
+    <View style={[styles.screen, { backgroundColor: c.page }]}>
       <StatusBar style={look === 'night' ? 'light' : 'dark'} hidden={!chrome} />
       <PdfReaderView
         ref={ref}
@@ -1568,7 +1565,6 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         color={c.sheet}
         handleColor={c.line}
         insets={insets}
-        depth={sheetDepth}
         tall={sheet?.kind === 'results' || sheet?.kind === 'contents'}
         scroll={sheet?.kind === 'view' || sheet?.kind === 'more' || sheet?.kind === 'annotation' || sheet?.kind === 'link'}
         overlay={sheet != null && toastView}
@@ -2153,7 +2149,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           onDelete={noteEdit.annotation && (noteEdit.annotation.kind === 'note' || noteEdit.annotation.note) ? deleteNote : undefined}
         />
       )}
-    </SheetBehind>
+    </View>
   );
 }
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Modal, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, ScrollView, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -8,7 +8,6 @@ import Animated, {
   runOnJS,
   scrollTo,
   useAnimatedKeyboard,
-  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
   useScrollOffset,
@@ -67,11 +66,6 @@ export type BottomSheetProps = {
   scroll?: boolean;
   /** Over the sheet, in its window (a toast). */
   overlay?: ReactNode;
-  /**
-   * How far a tall sheet covers the screen (0 to 1), for the screen below it to
-   * step back as with a card on iOS: see SheetBehind.
-   */
-  depth?: SharedValue<number>;
   children: ReactNode;
 };
 
@@ -80,7 +74,7 @@ export type BottomSheetProps = {
  * (or flick) to close; a list inside scrolls first and hands the drag over to
  * the sheet once it is back at its top. Clear of the safe area and the keyboard.
  */
-export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, overlay, depth, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, overlay, children }: BottomSheetProps) {
   const [mounted, setMounted] = useState(visible);
   // What was in the sheet, kept while it slides away.
   const kept = useRef(children);
@@ -105,10 +99,6 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   // The finger's own speed: a quick short flick can come with no velocity.
   const speed = useSharedValue(0);
   const stamp = useSharedValue(0);
-  const hostV = useSharedValue(0);
-  useLayoutEffect(() => {
-    hostV.value = hostH;
-  }, [hostH, hostV]);
   const lock = useSharedValue(0);
   const lists = useSharedValue(0);
   const ref = useAnimatedRef<RNScrollView>();
@@ -302,23 +292,6 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     opacity: interpolate(y.value, [0, Math.max(1, sheetH.value)], [1, 0], Extrapolation.CLAMP),
   }));
 
-  // How far a tall sheet covers the screen, for what is below it to step back.
-  useAnimatedReaction(
-    () => {
-      const top = hostV.value - sheetH.value + y.value;
-      const from = hostV.value * 0.6;
-      const to = roomV.value > 0 ? hostV.value - roomV.value : 0;
-      if (sheetH.value <= 0 || from <= to) return 0;
-      return interpolate(top, [to, from], [1, 0], Extrapolation.CLAMP);
-    },
-    (v) => {
-      if (depth) depth.value = v;
-    },
-  );
-  useEffect(() => {
-    if (!mounted && depth) depth.value = 0;
-  }, [mounted, depth]);
-
   const toggle = () => {
     // A tap on the grabber: taller, or back to half.
     const h = half();
@@ -403,35 +376,6 @@ export function SheetScroll({ children, ...props }: ScrollViewProps & { children
   );
 }
 
-/**
- * The screen below a sheet: it steps back, smaller and with round corners, as
- * a tall sheet covers it (the cards of Apple Music and Mail).
- */
-export function SheetBehind({
-  depth,
-  top,
-  color,
-  style,
-  children,
-}: {
-  depth: SharedValue<number>;
-  top: number;
-  /** Around the card once it steps back: the app's bar color keeps the status bar readable. */
-  color: string;
-  style?: StyleProp<ViewStyle>;
-  children: ReactNode;
-}) {
-  const card = useAnimatedStyle(() => ({
-    borderRadius: 12 * depth.value,
-    transform: [{ translateY: top * 0.45 * depth.value }, { scale: 1 - 0.07 * depth.value }],
-  }));
-  return (
-    <View style={[styles.behind, { backgroundColor: color }]}>
-      <Animated.View style={[styles.card, style, card]}>{children}</Animated.View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   host: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.35)' },
@@ -448,6 +392,4 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: 20, gap: 10 },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
-  behind: { flex: 1 },
-  card: { flex: 1, overflow: 'hidden' },
 });

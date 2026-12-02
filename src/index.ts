@@ -59,7 +59,7 @@ type NativeModule = {
     source: string,
     options: { width?: number; viaSource?: boolean; headers?: Record<string, string> },
   ): Promise<BenchmarkResult>;
-  secureLogin(server: string, email: string, password: string, options?: SecureLoginOptions): Promise<{ deviceId: string }>;
+  secureLogin(server: string, email: string, password: string, options?: SecureLoginOptions): Promise<SecureLogin>;
   secureBooks(): Promise<SecureBook[]>;
   secureBenchmark(bookId: string, options: { width?: number }): Promise<SecureBenchmarkResult>;
   secureClearCache(): void;
@@ -128,14 +128,27 @@ export type SecureLoginOptions = {
   cloudProjectNumber?: number;
 };
 
+export type SecureLogin = {
+  deviceId: string;
+  /**
+   * The server could not be reached (no network, or it answered 5xx, 408 or
+   * 429), and this user signed in on this device last, with this password:
+   * the books read before open until their licenses expire, `secureBooks`
+   * gives the list of the last time, and the rest needs the server.
+   */
+  offline: boolean;
+};
+
 /**
  * Signs in to the sample book server (server/README.md). The first time, the
  * device's keys are generated in the Android Keystore and registered.
+ * Without the server, see `SecureLogin.offline`; a refusal (wrong password)
+ * is an error.
  */
 export const secureLogin = (server: string, email: string, password: string, options: SecureLoginOptions = {}) =>
   native.secureLogin(server, email, password, options);
 
-/** Books the signed-in user owns. The covers kept of other sealed books are deleted. */
+/** Books the signed-in user owns; offline, those of the last time. The covers kept of other sealed books are deleted. */
 export const secureBooks = () => native.secureBooks();
 
 /**

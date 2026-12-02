@@ -28,6 +28,12 @@ const SPRING = { stiffness: 320, damping: 33, mass: 1 };
 const OPEN = { stiffness: 300, damping: 35, mass: 1 };
 /** Going out: on with the finger's speed, and gone at the bottom (no coming back up). */
 const CLOSE = { stiffness: 280, damping: 32, mass: 1, overshootClamping: true };
+/**
+ * The window goes this long after the sheet starts to close: by then it is
+ * out of sight. A timer, not the end of the animation, so that an animation
+ * cut short (a touch, a new open) never leaves an empty window over the app.
+ */
+const CLOSE_MS = 420;
 
 /** Where a flick would stop by itself, as a UIScrollView slows down (rate 0.998 a millisecond). */
 function project(velocity: number) {
@@ -121,17 +127,18 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
         y.value = 10000;
         setMounted(true);
       }
-    } else if (mounted) {
-      opening.value = false;
-      // A flick that closed the sheet is already on its way down: let it go on.
-      if (!closing.value) {
-        closing.value = true;
-        cancelAnimation(y);
-        y.value = withSpring(sheetH.value + 40, CLOSE, (done) => {
-          if (done) runOnJS(setMounted)(false);
-        });
-      }
+      return;
     }
+    if (!mounted) return;
+    opening.value = false;
+    // A flick that closed the sheet is already on its way down: let it go on.
+    if (!closing.value) {
+      closing.value = true;
+      cancelAnimation(y);
+      y.value = withSpring(sheetH.value + 40, CLOSE);
+    }
+    const gone = setTimeout(() => setMounted(false), CLOSE_MS);
+    return () => clearTimeout(gone);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
@@ -157,9 +164,7 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     if (velocity < -FLICK && target > at) target = [...stops].reverse().find((s) => s <= at) ?? 0;
     if (target >= closed) {
       closing.value = true;
-      y.value = withSpring(closed, { ...CLOSE, velocity: Math.max(velocity, 0) }, (done) => {
-        if (done) runOnJS(setMounted)(false);
-      });
+      y.value = withSpring(closed, { ...CLOSE, velocity: Math.max(velocity, 0) });
       runOnJS(onClose)();
     } else {
       y.value = withSpring(target, { ...SPRING, velocity });
@@ -182,11 +187,13 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   };
   const follow = (d: number) => {
     'worklet';
+    if (closing.value) return;
     raw.value += d;
     y.value = raw.value < 0 ? -rubber(-raw.value, roomV.value) : raw.value;
   };
   const start = (translation: number) => {
     'worklet';
+    if (closing.value) return;
     active.value = true;
     last.value = translation;
     speed.value = 0;
@@ -222,7 +229,7 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     },
     onDeactivate: (e) => {
       'worklet';
-      settle(velocityOf(e.velocityY));
+      if (active.value && !closing.value) settle(velocityOf(e.velocityY));
     },
     onFinalize: () => {
       'worklet';
@@ -246,6 +253,7 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     },
     onUpdate: (e) => {
       'worklet';
+      if (closing.value) return;
       const d = e.translationY - last.value;
       last.value = e.translationY;
       track(d);
@@ -267,6 +275,7 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     },
     onDeactivate: (e) => {
       'worklet';
+      if (!active.value || closing.value) return;
       // The list had the finger: it coasts on by itself.
       if (lists.value > 0 && y.value <= 0) {
         y.value = 0;

@@ -2504,13 +2504,15 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       val label = "${page + 1} · ${((page + 1) * 100f / pages.size).toInt()}%"
       val w = railLabel.measureText(label) + 16 * density
       val h = 24 * density
+      // Next to the thumb, a small gap away from it.
+      val gap = 8 * density
       val box = if (vertical) {
         val cy = clamp(thumb.centerY(), h / 2, height - h / 2)
-        if (rtl) RectF(t.right + 22 * density, cy - h / 2, t.right + 22 * density + w, cy + h / 2)
-        else RectF(t.left - w - 22 * density, cy - h / 2, t.left - 22 * density, cy + h / 2)
+        if (rtl) RectF(t.right + gap, cy - h / 2, t.right + gap + w, cy + h / 2)
+        else RectF(t.left - w - gap, cy - h / 2, t.left - gap, cy + h / 2)
       } else {
         val cx = clamp(thumb.centerX(), w / 2, width - w / 2)
-        RectF(cx - w / 2, t.top - h - 22 * density, cx + w / 2, t.top - 22 * density)
+        RectF(cx - w / 2, t.top - h - gap, cx + w / 2, t.top - gap)
       }
       canvas.drawRoundRect(box, h / 2, h / 2, bubblePaint)
       canvas.drawText(label, box.centerX(), box.centerY() + 4.3f * density, railLabel)

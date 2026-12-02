@@ -51,7 +51,7 @@ import { BottomSheet, SheetScroll } from './BottomSheet';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, BackHandler, I18nManager, Pressable, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Animated, BackHandler, I18nManager, Pressable, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useReaderStatusBar } from './statusBar';
 import { SERIF } from './theme';
@@ -194,6 +194,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     const i = systemInsets();
     return { top: i.top || RNStatusBar.currentHeight || 24, bottom: i.bottom };
   }, []);
+  // A small phone: the bar shows its icons without names.
+  const narrow = useWindowDimensions().width < 360;
   const topH = insets.top + TITLE_ROW + TABS_ROW;
   const bottomH = BOTTOM_ROW + insets.bottom;
 
@@ -999,7 +1001,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const bottomY = shown.interpolate({ inputRange: [0, 1], outputRange: [bottomH + 80, 0] });
   const above = chrome ? bottomH : insets.bottom;
 
-  const bottomItems: { icon: ReaderIconName; label: string; on?: boolean; off?: boolean; onPress: () => void }[] =
+  type BarItem = { icon: ReaderIconName; label: string; on?: boolean; off?: boolean; onPress: () => void };
+  const bottomItems: (BarItem & { pair?: BarItem })[] =
     section === 'read'
       ? [
           {
@@ -1032,7 +1035,6 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               say(prefs.minimap ? 'Overview hidden' : 'Overview: drag the rail to go anywhere; slide away from it for finer steps');
             },
           },
-          { icon: 'fullscreen', label: 'Full screen', onPress: () => setChrome(false) },
         ]
       : section === 'annotate'
         ? [
@@ -1055,8 +1057,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             },
             { icon: 'note', label: 'Note', on: tool === 'note', onPress: () => setTool(tool === 'note' ? 'none' : 'note') },
             { icon: 'bookmarks', label: 'Bookmarks', onPress: openBookmarks },
-            { icon: 'undo', label: 'Undo', off: !history?.canUndo, onPress: undo },
-            { icon: 'redo', label: 'Redo', off: !history?.canRedo, onPress: redo },
+            { icon: 'undo', label: 'Undo', off: !history?.canUndo, onPress: undo, pair: { icon: 'redo', label: 'Redo', off: !history?.canRedo, onPress: redo } },
           ]
         : [
             ...(canSign
@@ -1294,7 +1295,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         </View>
       )}
 
-      {sheet == null && toastView}
+      {/* Not over the note being written: it would cover Cancel and Done. */}
+      {sheet == null && noteEdit == null && toastView}
 
       {/* The top: back, title, and the three groups of tools. */}
       <Animated.View style={[styles.top, { paddingTop: insets.top, transform: [{ translateY: topY }] }]} pointerEvents={chrome ? 'auto' : 'none'}>
@@ -1442,16 +1444,36 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           </View>
         )}
         <View style={styles.bottomRow}>
-          {bottomItems.map((b) => (
-            <Pressable key={b.label} onPress={b.onPress} disabled={b.off && b.label !== 'Ask AI'} style={styles.barButton} hitSlop={4}>
+          {bottomItems.map((b) =>
+            b.pair ? (
+              // Two small buttons in one place: Undo and Redo.
+              <View key={b.label} style={[styles.barButton, styles.pairItem]}>
+                <View style={styles.pairBox}>
+                  {[b, b.pair].map((x) => (
+                    <Pressable key={x.label} onPress={x.onPress} disabled={x.off} style={styles.pairButton} hitSlop={{ top: 8, bottom: 22 }} accessibilityRole="button" accessibilityLabel={x.label}>
+                      <View style={x.off && styles.off}>{icon(x.icon, 20, c.fg)}</View>
+                    </Pressable>
+                  ))}
+                </View>
+                {!narrow && (
+                  <Text style={styles.barLabel} numberOfLines={1}>
+                    {b.label} · {b.pair.label}
+                  </Text>
+                )}
+              </View>
+            ) : (
+            <Pressable key={b.label} onPress={b.onPress} disabled={b.off && b.label !== 'Ask AI'} style={styles.barButton} hitSlop={4} accessibilityRole="button" accessibilityLabel={b.label}>
               <View style={[styles.barGlyphBox, b.on && styles.barGlyphOn]}>
                 <View style={b.off && styles.off}>{icon(b.icon, 22, b.on ? c.onAccent : c.fg, b.on)}</View>
               </View>
-              <Text style={[styles.barLabel, b.on && styles.barLabelOn, b.off && styles.off]} numberOfLines={1}>
-                {b.label}
-              </Text>
+              {!narrow && (
+                <Text style={[styles.barLabel, b.on && styles.barLabelOn, b.off && styles.off]} numberOfLines={1}>
+                  {b.label}
+                </Text>
+              )}
             </Pressable>
-          ))}
+            ),
+          )}
         </View>
       </Animated.View>
 
@@ -1635,7 +1657,17 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 ))}
               </View>
               <SettingRow styles={styles} c={c} label="Links, numbers and codes" detail="Underline them and read QR codes on the pages" value={prefs.detect} onChange={(v) => setPref({ detect: v })} />
-              <Text style={styles.dim}>Tap the page to hide the bars. Double tap to zoom.</Text>
+              <MenuItem
+                styles={styles}
+                icon="fullscreen"
+                label="Full screen"
+                detail="Or tap the page: a tap brings the bars back"
+                onPress={() => {
+                  setSheet(null);
+                  setChrome(false);
+                }}
+              />
+              <Text style={styles.dim}>Double tap to zoom.</Text>
             </>
           )}
           {sheet?.kind === 'contents' && (
@@ -1836,17 +1868,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 }}
               />
               {(hasSignatures || canSign) && <MenuItem styles={styles} icon="verify" label="Digital signatures" detail={hasSignatures ? `${doc!.signatures} in this document` : 'None yet'} onPress={openSignatures} />}
-              <MenuItem
-                styles={styles}
-                icon="fullscreen"
-                label="Full screen"
-                detail="Tap the page to bring the bars back"
-                onPress={() => {
-                  setSheet(null);
-                  setChrome(false);
-                }}
-              />
-              <MenuItem styles={styles} icon="back" label="Close the document" onPress={onClose} />
+              <MenuItem styles={styles} icon="close" label="Close the document" color={c.danger} onPress={onClose} />
             </>
           )}
           {sheet?.kind === 'annotation' && (
@@ -2138,23 +2160,25 @@ function NoteEditor({
           scrollEnabled
         />
         <View style={styles.noteFooter}>
-          {colors.map((col) => (
-            <Pressable
-              key={col}
-              hitSlop={6}
-              onPress={() => onChange({ ...draft, color: col })}
-              style={[styles.swatch, { backgroundColor: col }, draft.color.toUpperCase() === col.toUpperCase() && styles.swatchOn]}
-              accessibilityLabel={`Color ${col}`}
-            />
-          ))}
-          <View style={{ flex: 1 }} />
-          {edited && <Text style={styles.noteMeta}>{edited.toLocaleDateString()}</Text>}
+          {/* The colors give way on a small phone; the delete button always shows. */}
+          <View style={styles.noteColors}>
+            {colors.map((col) => (
+              <Pressable
+                key={col}
+                hitSlop={4}
+                onPress={() => onChange({ ...draft, color: col })}
+                style={[styles.swatch, { backgroundColor: col }, draft.color.toUpperCase() === col.toUpperCase() && styles.swatchOn]}
+                accessibilityLabel={`Color ${col}`}
+              />
+            ))}
+          </View>
           {onDelete && (
-            <Pressable onPress={onDelete} hitSlop={10} accessibilityLabel={onHighlight ? 'Remove the note' : 'Delete the note'}>
+            <Pressable onPress={onDelete} hitSlop={6} style={styles.noteDelete} accessibilityRole="button" accessibilityLabel={onHighlight ? 'Remove the note' : 'Delete the note'}>
               {icon('delete', 22, c.danger)}
             </Pressable>
           )}
         </View>
+        {edited && <Text style={styles.noteMeta}>Edited {edited.toLocaleDateString()}</Text>}
       </View>
     </View>
   );
@@ -2192,13 +2216,13 @@ function SettingRow({ styles, c, label, detail, value, onChange }: { styles: Sty
   );
 }
 
-function MenuItem({ styles, icon: name, label, detail, onPress }: { styles: Styles; icon: ReaderIconName; label: string; detail?: string; onPress: () => void }) {
+function MenuItem({ styles, icon: name, label, detail, color, onPress }: { styles: Styles; icon: ReaderIconName; label: string; detail?: string; color?: string; onPress: () => void }) {
   const { icon } = useReaderIcons();
   return (
-    <Pressable style={styles.item} onPress={onPress}>
-      <View style={styles.menuGlyph}>{icon(name, 24, (StyleSheet.flatten(styles.link)?.color as string) ?? '#1a73e8')}</View>
+    <Pressable style={styles.item} onPress={onPress} accessibilityRole="button">
+      <View style={styles.menuGlyph}>{icon(name, 24, color ?? (StyleSheet.flatten(styles.link)?.color as string) ?? '#1a73e8')}</View>
       <View style={styles.itemText}>
-        <Text style={styles.itemTitle}>{label}</Text>
+        <Text style={[styles.itemTitle, color != null && { color }]}>{label}</Text>
         {!!detail && <Text style={styles.dim}>{detail}</Text>}
       </View>
     </Pressable>
@@ -2420,6 +2444,9 @@ function makeStyles(c: Palette) {
     barGlyph: { fontSize: 19, color: c.fg },
     barGlyphTextOn: { color: c.onAccent },
     barLabel: { fontSize: 11, color: c.dim },
+    pairBox: { flexDirection: 'row', height: 30, borderRadius: 15, backgroundColor: c.chip, overflow: 'hidden' },
+    pairItem: { flex: 1.35 },
+    pairButton: { width: 36, alignItems: 'center', justifyContent: 'center' },
     barLabelOn: { color: c.accent, fontWeight: '700' },
     penRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
     divider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: c.line },
@@ -2445,7 +2472,9 @@ function makeStyles(c: Palette) {
     noteCancel: { color: c.dim, fontSize: 16, fontWeight: '600' },
     noteDone: { backgroundColor: c.accent, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 7 },
     noteInput: { minHeight: 120, maxHeight: 260, borderRadius: 12, borderWidth: 1.5, padding: 12, textAlignVertical: 'top', fontSize: 16, lineHeight: 23, color: c.fg },
-    noteFooter: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    noteFooter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    noteColors: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
+    noteDelete: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
     noteMeta: { color: c.dim, fontSize: 12 },
     quoteBox: { borderLeftWidth: 4, paddingLeft: 10, paddingVertical: 2 },
     swatchBig: { width: 32, height: 32, borderRadius: 16 },

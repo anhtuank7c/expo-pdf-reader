@@ -416,11 +416,13 @@ extension PdfReaderView {
     c.setLineWidth(1.5)
     c.strokePath()
     let page = currentPage()
+    let labelGap: CGFloat = 8
     if !minimapDragging, idle < 1.2, railActiveAt > 0 {
       let s = text("\(page + 1) · \((page + 1) * 100 / pages.count)%", 12, .white)
       let bw = s.size().width + 16
-      let box = horizontal ? CGRect(x: clamp(thumb.midX, bw / 2, w - bw / 2) - bw / 2, y: t.minY - 46, width: bw, height: 24)
-        : CGRect(x: rtl ? t.maxX + 22 : t.minX - bw - 22, y: clamp(thumb.midY, 12, h - 12) - 12, width: bw, height: 24)
+      // Next to the thumb, a small gap away from it.
+      let box = horizontal ? CGRect(x: clamp(thumb.midX, bw / 2, w - bw / 2) - bw / 2, y: t.minY - 24 - labelGap, width: bw, height: 24)
+        : CGRect(x: rtl ? t.maxX + labelGap : t.minX - bw - labelGap, y: clamp(thumb.midY, 12, h - 12) - 12, width: bw, height: 24)
       round(c, box, 12, PageTheme.rgb(32, 33, 36, 245))
       center(s, CGPoint(x: box.midX, y: box.midY))
     }

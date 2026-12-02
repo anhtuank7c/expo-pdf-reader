@@ -125,8 +125,18 @@ class SecureClient(private val server: String, private val filesDir: File) {
     private set
 
   fun login(email: String, password: String) {
-    userKey = sha256Hex(email.trim().lowercase().toByteArray()).take(16)
-    val r = check(request("POST", "/v1/auth/login", JSONObject().put("email", email).put("password", password)), "login")
+    val user = sha256Hex(email.trim().lowercase().toByteArray()).take(16)
+    val answer = try {
+      request("POST", "/v1/auth/login", JSONObject().put("email", email).put("password", password))
+    } catch (e: java.io.IOException) {
+      if (signedInBefore(user, password)) return goOffline(user)
+      throw e
+    }
+    // No answer from the book server itself: as without a network.
+    if ((answer.status >= 500 || answer.status == 408 || answer.status == 429) && signedInBefore(user, password)) return goOffline(user)
+    userKey = user
+    offline = false
+    val r = check(answer, "login")
     token = r.json().getString("token")
     // A device registered before the server checked attestation registers
     // again, once, with attested keys.
@@ -141,6 +151,54 @@ class SecureClient(private val server: String, private val filesDir: File) {
       }
     }
     loadLicenseKey()
+    remember(user, password)
+  }
+
+  /**
+   * Signed in without the server: what this device keeps is read as before,
+   * until each license expires. The session comes once the server answers,
+   * from the device key ([request]).
+   */
+  var offline = false
+    private set
+
+  private fun goOffline(user: String) {
+    userKey = user
+    offline = true
+  }
+
+  /* --- offline sign-in -------------------------------------------------------------
+     The last user who signed in on this device, and a slow hash of the
+     password (PBKDF2): checked when the server cannot be reached. Not the
+     password. */
+  private val loginFile = File(dir, "login.json")
+
+  // "p:" first: PBKDF2 of Android refuses an empty password.
+  private fun passwordHash(password: String, salt: ByteArray, rounds: Int): String =
+    Base64.encodeToString(
+      javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
+        .generateSecret(javax.crypto.spec.PBEKeySpec("p:$password".toCharArray(), salt, rounds, 256)).encoded,
+      Base64.NO_WRAP,
+    )
+
+  private fun remember(user: String, password: String) {
+    val salt = ByteArray(16).also { random.nextBytes(it) }
+    loginFile.writeText(
+      JSONObject().put("user", user).put("salt", Base64.encodeToString(salt, Base64.NO_WRAP)).put("rounds", ROUNDS)
+        .put("hash", passwordHash(password, salt, ROUNDS)).toString(),
+    )
+  }
+
+  /** This user signed in here last, with this password, and the device is registered and knows the license key. */
+  private fun signedInBefore(user: String, password: String): Boolean {
+    if (deviceId == null || verifier == null) return false
+    val known = deviceFile.takeIf { it.exists() }?.let { JSONObject(it.readText()).optInt("v") >= 3 } == true
+    val l = loginFile.takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: return false
+    if (!known || l.optString("user") != user) return false
+    return runCatching {
+      val hash = passwordHash(password, Base64.decode(l.getString("salt"), Base64.NO_WRAP), l.getInt("rounds"))
+      MessageDigest.isEqual(hash.toByteArray(), l.getString("hash").toByteArray())
+    }.getOrDefault(false)
   }
 
   /* --- license signatures ------------------------------------------------------
@@ -225,7 +283,23 @@ class SecureClient(private val server: String, private val filesDir: File) {
     DeviceKeys.deleteBookKey(bookId)
   }
 
-  fun books(): JSONArray = check(request("GET", "/v1/books"), "books").array()
+  /** The user's books; without the server, those of the last time (of this user). */
+  fun books(): JSONArray {
+    val kept = File(dir, "books.json")
+    val r = try {
+      request("GET", "/v1/books")
+    } catch (e: java.io.IOException) {
+      return keptBooks(kept) ?: throw e
+    }
+    if (r.status >= 500 || r.status == 408 || r.status == 429) keptBooks(kept)?.let { return it }
+    val list = check(r, "books").array()
+    kept.writeText(JSONObject().put("user", userKey).put("books", list).toString())
+    return list
+  }
+
+  private fun keptBooks(f: File): JSONArray? =
+    f.takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
+      ?.takeIf { it.optString("user") == userKey && userKey.isNotEmpty() }?.optJSONArray("books")
 
   /**
    * The stored license if its signature holds and it is valid for a while,
@@ -320,6 +394,8 @@ class SecureClient(private val server: String, private val filesDir: File) {
     /** Of all clients: they share the device and the stored licenses. */
     private val licensing = Any()
     private val random = SecureRandom()
+    /** PBKDF2 rounds of the password kept for offline sign-in. */
+    private const val ROUNDS = 120_000
     fun sha256Hex(data: ByteArray): String =
       MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
   }

@@ -8,6 +8,8 @@ final class LicenseTests: XCTestCase {
   private let server = LocalServer()
   private let onCheck = Locked<(Int, String)>((200, #"{"status":"active"}"#))
   private let onLicense = Locked<(Int, String)?>(nil)
+  private let onLogin = Locked<(Int, String)>((200, #"{"token":"t"}"#))
+  private let onBooks = Locked<(Int, String)>((200, #"[{"id":"b","title":"B","fileSize":1,"chunkCount":1}]"#))
   private let made = Locked(0)
   private let asked = Locked(0)
   private var client: SecureClient!
@@ -30,7 +32,8 @@ final class LicenseTests: XCTestCase {
         return self.onLicense.get ?? (200, (try? self.license()) ?? "")
       }
       switch path {
-      case "/v1/auth/login": return (200, #"{"token":"t"}"#)
+      case "/v1/auth/login": return self.onLogin.get
+      case "/v1/books": return self.onBooks.get
       case "/v1/auth/device": return (401, "{}")
       case "/v1/attestation/challenge": return (200, #"{"challenge":"AAAA","mode":"off","platform":"off"}"#)
       case "/v1/devices": return (201, #"{"deviceId":"d"}"#)
@@ -96,6 +99,66 @@ final class LicenseTests: XCTestCase {
     onCheck.set((404, "Not Found"))
     onLicense.set((404, "{}"))
     XCTAssertEqual(refused(), 404)
+  }
+
+  private func signIn(_ email: String = "a@example.test", password: String = "p") throws -> SecureClient {
+    let c = SecureClient(server: client.server)
+    try c.login(email, password)
+    return c
+  }
+
+  /// Closed and opened again without the server: the books read before open, with the password of the last time.
+  func testOfflineTheLastUserSignsInAndReads() throws {
+    XCTAssertEqual(try client.books().count, 1)
+    XCTAssertFalse(client.offline)
+    server.stop()
+    let c = try signIn()
+    XCTAssertTrue(c.offline)
+    XCTAssertEqual(try c.license("b")["licenseId"] as? String, "l1")
+    XCTAssertEqual(try c.books().first?["id"] as? String, "b")
+  }
+
+  func testAServerInTroubleIsAsOffline() throws {
+    _ = try client.books()
+    onLogin.set((503, "<html>"))
+    onBooks.set((502, ""))
+    let c = try signIn()
+    XCTAssertTrue(c.offline)
+    XCTAssertEqual(try c.books().first?["id"] as? String, "b")
+  }
+
+  func testOfflineNoOneElseSignsIn() throws {
+    _ = try client.books()
+    server.stop()
+    for (email, password) in [("a@example.test", "wrong"), ("b@example.test", "p"), ("a@example.test", "")] {
+      XCTAssertThrowsError(try signIn(email, password: password), "\(email) \(password)") { XCTAssertTrue($0 is URLError) }
+    }
+    // The same address, written otherwise, is the same user.
+    XCTAssertTrue(try signIn(" A@Example.test ").offline)
+  }
+
+  /// Allowed by the server, so also here.
+  func testAnEmptyPassword() throws {
+    XCTAssertFalse(try signIn(password: "").offline)
+    server.stop()
+    XCTAssertTrue(try signIn(password: "").offline)
+    XCTAssertThrowsError(try signIn()) { XCTAssertTrue($0 is URLError) }
+  }
+
+  func testARefusalIsNotOffline() throws {
+    onLogin.set((401, #"{"error":"unauthorized"}"#))
+    XCTAssertThrowsError(try signIn()) { XCTAssertEqual(($0 as? SecureClient.HttpError)?.status, 401) }
+  }
+
+  /// Back online: the new list, kept for the next time.
+  func testOnlineAgainAfterOffline() throws {
+    onLogin.set((503, ""))
+    let c = try signIn()
+    XCTAssertTrue(c.offline)
+    onBooks.set((200, #"[{"id":"b2","title":"B2","fileSize":1,"chunkCount":1}]"#))
+    XCTAssertEqual(try c.books().first?["id"] as? String, "b2")
+    onBooks.set((503, ""))
+    XCTAssertEqual(try c.books().first?["id"] as? String, "b2")
   }
 
   func testTamperingIsRefused() throws {

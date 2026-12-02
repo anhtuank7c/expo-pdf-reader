@@ -50,7 +50,7 @@ class PdfReaderModule : Module() {
       c.login(email, password)
       client = c
       ReaderDocument.client = c
-      mapOf("deviceId" to c.deviceId)
+      mapOf("deviceId" to c.deviceId, "offline" to c.offline)
     }
 
     AsyncFunction("secureBooks") {

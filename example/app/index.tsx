@@ -144,7 +144,7 @@ export default function Library() {
           {server === 'off' && (
             <View style={[styles.offline, { backgroundColor: c.chip }]}>
               <MaterialCommunityIcons name="cloud-off-outline" size={20} color={c.dim} />
-              <Text style={{ color: c.dim, flex: 1 }}>The book server cannot be reached: protected books are not shown. Pull down to try again.</Text>
+              <Text style={{ color: c.dim, flex: 1 }}>The book server cannot be reached: only protected books read on this phone open. Pull down to try again.</Text>
             </View>
           )}
         </View>

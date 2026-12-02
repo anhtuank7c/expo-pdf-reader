@@ -1,3 +1,4 @@
+import CommonCrypto
 import CryptoKit
 import DeviceCheck
 import Foundation
@@ -34,6 +35,10 @@ final class SecureClient {
   private var deviceFile: URL { dir.appendingPathComponent("device.json") }
   private var keyFile: URL { dir.appendingPathComponent("license-key.txt") }
   var deviceId: String? { device.get }
+  /// Signed in without the server: what this device keeps is read as before,
+  /// until each license expires. The session comes once the server answers,
+  /// from the device key (`request`).
+  private(set) var offline = false
   var userHash: String { user.get }
 
   init(server: String) {
@@ -109,8 +114,17 @@ final class SecureClient {
   /* --- session and registration */
 
   func login(_ email: String, _ password: String) throws {
-    user.set(String(sha256Hex(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).prefix(16)))
-    let r = try check(try request("POST", "/v1/auth/login", json: ["email": email, "password": password]), "login")
+    let u = String(sha256Hex(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).prefix(16))
+    let answer: Response
+    do { answer = try request("POST", "/v1/auth/login", json: ["email": email, "password": password]) } catch let e as URLError {
+      if signedInBefore(u, password) { return goOffline(u) }
+      throw e
+    }
+    // No answer from the book server itself: as without a network.
+    if answer.status >= 500 || answer.status == 408 || answer.status == 429, signedInBefore(u, password) { return goOffline(u) }
+    user.set(u)
+    offline = false
+    let r = try check(answer, "login")
     token.set(r.json["token"] as? String)
     let known = (Self.readJson(deviceFile)?["v"] as? NSNumber)?.intValue ?? 0
     if deviceId == nil || known < 3 { try register() } else { try DeviceKeys.ensure() }
@@ -120,6 +134,46 @@ final class SecureClient {
     let v = try LicenseVerifier(published)
     if pinned == nil { try Self.write(Data(published.utf8), keyFile) }
     verifier.set(v)
+    try remember(u, password)
+  }
+
+  private func goOffline(_ u: String) {
+    user.set(u)
+    offline = true
+  }
+
+  /* --- offline sign-in: the last user who signed in on this device, and a
+     slow hash of the password (PBKDF2), checked when the server cannot be
+     reached. Not the password. */
+
+  private static let rounds = 120_000
+  private var loginFile: URL { dir.appendingPathComponent("login.json") }
+
+  /// "p:" first, as on Android, whose PBKDF2 refuses an empty password.
+  private static func passwordHash(_ password: String, _ salt: Data, _ rounds: Int) -> String {
+    var out = [UInt8](repeating: 0, count: 32)
+    let text = "p:" + password
+    let p = Array(text.utf8)
+    let ok = salt.withUnsafeBytes { s in
+      CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), text, p.count, s.bindMemory(to: UInt8.self).baseAddress, salt.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA1), UInt32(rounds), &out, out.count)
+    }
+    return ok == kCCSuccess ? Data(out).base64EncodedString() : ""
+  }
+
+  private func remember(_ u: String, _ password: String) throws {
+    var salt = [UInt8](repeating: 0, count: 16)
+    guard SecRandomCopyBytes(kSecRandomDefault, salt.count, &salt) == errSecSuccess else { throw PdfError("No randomness") }
+    let l: [String: Any] = ["user": u, "salt": Data(salt).base64EncodedString(), "rounds": Self.rounds, "hash": Self.passwordHash(password, Data(salt), Self.rounds)]
+    try Self.write(try JSONSerialization.data(withJSONObject: l), loginFile)
+  }
+
+  /// This user signed in here last, with this password, and the device is registered and knows the license key.
+  private func signedInBefore(_ u: String, _ password: String) -> Bool {
+    guard deviceId != nil, verifier.get != nil, ((Self.readJson(deviceFile)?["v"] as? NSNumber)?.intValue ?? 0) >= 3,
+          let l = Self.readJson(loginFile), l["user"] as? String == u, let salt = (l["salt"] as? String).flatMap({ Data(base64Encoded: $0) }),
+          let rounds = (l["rounds"] as? NSNumber)?.intValue, let hash = l["hash"] as? String else { return false }
+    let h = Self.passwordHash(password, salt, rounds)
+    return !h.isEmpty && Data(h.utf8).count == Data(hash.utf8).count && zip(h.utf8, hash.utf8).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
   }
 
   private func register() throws {
@@ -171,9 +225,19 @@ final class SecureClient {
   private func licenseFile(_ book: String) -> URL { dir.appendingPathComponent("license-\(SealedRangeSource.safe(book)).json") }
   func forgetLicense(_ book: String) { try? FileManager.default.removeItem(at: licenseFile(book)) }
 
+  /// The user's books; without the server, those of the last time (of this user).
   func books() throws -> [[String: Any]] {
-    let r = try check(try request("GET", "/v1/books"), "books")
-    return try JSONSerialization.jsonObject(with: r.body) as? [[String: Any]] ?? []
+    let kept = dir.appendingPathComponent("books.json")
+    func keptBooks() -> [[String: Any]]? {
+      guard let k = Self.readJson(kept), !userHash.isEmpty, k["user"] as? String == userHash else { return nil }
+      return k["books"] as? [[String: Any]]
+    }
+    let r: Response
+    do { r = try request("GET", "/v1/books") } catch let e as URLError { if let k = keptBooks() { return k }; throw e }
+    if r.status >= 500 || r.status == 408 || r.status == 429, let k = keptBooks() { return k }
+    let list = try JSONSerialization.jsonObject(with: try check(r, "books").body) as? [[String: Any]] ?? []
+    try Self.write(try JSONSerialization.data(withJSONObject: ["user": userHash, "books": list] as [String: Any]), kept)
+    return list
   }
 
   private func tampering(_ r: Response) -> HttpError? {

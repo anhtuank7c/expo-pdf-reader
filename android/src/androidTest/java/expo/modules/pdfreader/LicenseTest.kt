@@ -24,6 +24,8 @@ class LicenseTest {
   private val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
   @Volatile private var onCheck = 200 to """{"status":"active"}"""
   @Volatile private var onLicense: Pair<Int, String>? = null
+  @Volatile private var onLogin = 200 to """{"token":"t"}"""
+  @Volatile private var onBooks = 200 to """[{"id":"b","title":"B","fileSize":1,"chunkCount":1}]"""
   private lateinit var client: SecureClient
 
   private fun license(): String {
@@ -39,7 +41,8 @@ class LicenseTest {
   private fun answer(path: String): Pair<Int, String> = when {
     path.endsWith("/check") -> onCheck
     path.endsWith("/license") -> onLicense ?: (200 to license())
-    path == "/v1/auth/login" -> 200 to """{"token":"t"}"""
+    path == "/v1/auth/login" -> onLogin
+    path == "/v1/books" -> onBooks
     path == "/v1/auth/device" -> 401 to "{}"
     path == "/v1/attestation/challenge" -> 200 to """{"challenge":"AAAA","mode":"off","platform":"off"}"""
     path == "/v1/devices" -> 201 to """{"deviceId":"d"}"""
@@ -135,6 +138,64 @@ class LicenseTest {
     onCheck = 404 to "Not Found"
     onLicense = 404 to "{}"
     assertEquals(404, (runCatching { client.license("b") }.exceptionOrNull() as SecureClient.HttpError).status)
+  }
+
+  private fun signIn(email: String = "a@example.test", password: String = "p") =
+    SecureClient("http://127.0.0.1:${socket.localPort}", files).apply { login(email, password) }
+
+  /** Closed and opened again without the server: the books read before open, with the password of the last time. */
+  @Test fun offlineTheLastUserSignsInAndReads() {
+    assertEquals(1, client.books().length())
+    assertFalse(client.offline)
+    socket.close()
+    val c = signIn()
+    assertTrue(c.offline)
+    assertEquals("l1", c.license("b").getString("licenseId"))
+    assertEquals("b", c.books().getJSONObject(0).getString("id"))
+  }
+
+  @Test fun aServerInTroubleIsAsOffline() {
+    client.books()
+    onLogin = 503 to "<html>"
+    onBooks = 502 to ""
+    val c = signIn()
+    assertTrue(c.offline)
+    assertEquals("b", c.books().getJSONObject(0).getString("id"))
+  }
+
+  @Test fun offlineNoOneElseSignsIn() {
+    client.books()
+    socket.close()
+    for ((email, password) in listOf("a@example.test" to "wrong", "b@example.test" to "p", "a@example.test" to "")) {
+      assertTrue("$email $password", runCatching { signIn(email, password) }.exceptionOrNull() is java.io.IOException)
+    }
+    // The same address, written otherwise, is the same user.
+    assertTrue(signIn(" A@Example.test ").offline)
+  }
+
+  /** Allowed by the server, so also here. */
+  @Test fun anEmptyPassword() {
+    val c = signIn(password = "")
+    assertFalse(c.offline)
+    socket.close()
+    assertTrue(signIn(password = "").offline)
+    assertTrue(runCatching { signIn() }.exceptionOrNull() is java.io.IOException)
+  }
+
+  @Test fun aRefusalIsNotOffline() {
+    onLogin = 401 to """{"error":"unauthorized"}"""
+    assertEquals(401, (runCatching { signIn() }.exceptionOrNull() as SecureClient.HttpError).status)
+  }
+
+  /** Back online: the new list, kept for the next time. */
+  @Test fun onlineAgainAfterOffline() {
+    onLogin = 503 to ""
+    val c = signIn()
+    assertTrue(c.offline)
+    onBooks = 200 to """[{"id":"b2","title":"B2","fileSize":1,"chunkCount":1}]"""
+    assertEquals("b2", c.books().getJSONObject(0).getString("id"))
+    onBooks = 503 to ""
+    assertEquals("b2", c.books().getJSONObject(0).getString("id"))
   }
 
   @Test fun tamperingIsRefused() {

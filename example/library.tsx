@@ -185,10 +185,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     () =>
       (loggedIn.current ??= (async () => {
         if (!DEMO_EMAIL || !DEMO_PASSWORD) throw new Error('No demo user: run `npm run setup-demo --workspace server` first');
-        const { deviceId } = await secureLogin(SERVER, DEMO_EMAIL, DEMO_PASSWORD);
+        const { deviceId, offline } = await secureLogin(SERVER, DEMO_EMAIL, DEMO_PASSWORD);
         setDevice(deviceId);
         const list = await secureBooks();
         setSealed(list);
+        if (offline) {
+          // The books read before open; the next refresh tries the server again.
+          loggedIn.current = null;
+          setServer('off');
+          setServerError('');
+          return list;
+        }
         setServer('on');
         setServerError('');
         return list;

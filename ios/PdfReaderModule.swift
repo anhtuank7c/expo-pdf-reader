@@ -62,7 +62,7 @@ public class PdfReaderModule: Module {
         let c = SecureClient(server: server)
         try c.login(email, password)
         SecureClient.shared.set(c)
-        return ["deviceId": c.deviceId ?? ""]
+        return ["deviceId": c.deviceId ?? "", "offline": c.offline]
       }
     }
     AsyncFunction("secureBooks") { (p: Promise) in

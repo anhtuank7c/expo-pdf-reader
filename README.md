@@ -100,6 +100,26 @@ Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `searc
 
 `useReaderIcons().icon(name, size, color, active)` and `<ReaderIconView name=… />` draw them in your own bars; the example's `Reader` takes `icons` directly.
 
+## Colors and themes
+
+`colors` gives the reader the app's colors: the minimap (`accent` for its thumb and what is read, `track` for the rail), its bubble and card (`bubble`, `bubbleText`), and the room around the pages (`background`). It takes any color React Native takes (`#RRGGBB`, `#RRGGBBAA`, `rgb()`, `hsl()`, a name). Each color left out follows `pageTheme`.
+
+```tsx
+<PdfReaderView source={…} pageTheme="night" colors={{ accent: '#f0a06a', track: '#ffffff40', bubble: '#2c251d', bubbleText: '#f3ebdd', background: '#16130f' }} />
+```
+
+With NativeWind, keep the colors in one place (`tailwind.config.js`) and pass the same values to the reader, so the pages, the bars and the app's own navigation and tab bars match:
+
+```tsx
+import resolveConfig from 'tailwindcss/resolveConfig';
+import config from './tailwind.config';
+const { colors } = resolveConfig(config).theme;
+
+<PdfReaderView colors={{ accent: colors.brand[500], background: colors.stone[200], bubble: colors.stone[800], bubbleText: colors.white }} … />
+```
+
+The example's `Reader` takes `palettes`: for each look (`day`, `sepia`, `night`), any of its colors (bars, sheets, text, accent, the minimap). The example builds them from `theme.ts`, the colors of the library, so the reader, the menus and the library share one theme (`READER_PALETTES`).
+
 ## Large files
 
 Signing and writing by hand work on files of hundreds of MB: the PDF is read a block at a time, only the new objects and a cross reference are appended (the original bytes are kept as they are), and the copy is written to a side file, checked, then renamed. `onFileProgress` follows it. Files up to 2 GB; free space for the copy is checked first. Encrypted files that open without a password (RC4, AES-128) are signed with their own key, if their owner allows changes; AES-256, and files that need a password, are refused.

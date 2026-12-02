@@ -4,6 +4,7 @@ import Animated, { Easing, FadeIn, interpolate, runOnJS, useAnimatedStyle, useRe
 
 import { useLibrary, report, type Reading } from '../library';
 import { Reader } from '../Reader';
+import { READER_PALETTES } from '../theme';
 import { CoverArt } from './BookCover';
 
 const OPEN_MS = 560;
@@ -85,6 +86,7 @@ function Opened({ reading }: { reading: Reading }) {
         <Animated.View style={StyleSheet.absoluteFill} entering={animated ? undefined : FadeIn.duration(160)}>
           <Reader
             {...props}
+            palettes={READER_PALETTES}
             report={(body) => void report({ book: reading.title, ...body })}
             signIn={() => login()}
             onReady={reveal}

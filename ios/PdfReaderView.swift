@@ -22,6 +22,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   typealias Annotation = AnnotationStore.Annotation
   static let signature = "signature"
   static let blue = PageTheme.rgb(26, 115, 232)
+  /// The minimap's bubble and card, unless the app gives its own color.
+  static let bubble = PageTheme.rgb(32, 33, 36, 245)
   let gap: CGFloat = 8
   let maxZoom: CGFloat = 6
 
@@ -152,7 +154,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     Self.byNumber = Self.byNumber.filter { $0.value.v != nil }
     Self.byNumber[number] = WeakRef(self)
     clipsToBounds = true
-    pagesView.backgroundColor = theme.around
+    pagesView.backgroundColor = colors.background ?? theme.around
     addSubview(box)
     for v in [pagesView, over, inkLayer, editLayer, markView] { box.content.addSubview(v) }
     pagesView.isUserInteractionEnabled = false
@@ -258,9 +260,23 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     theme = t
     themedThumbs = [:]
     // Not the view's own: React Native sets that from its style.
-    pagesView.backgroundColor = t.around
+    pagesView.backgroundColor = colors.background ?? t.around
     redraw()
   }
+  /// The app's own colors (0xAARRGGBB from JS), over those of the page theme.
+  struct Colors { var accent, track, bubble, bubbleText, background: UIColor? }
+  var colors = Colors()
+  func setColors(_ v: [String: Any]?) {
+    func get(_ k: String) -> UIColor? {
+      guard let n = (v?[k] as? NSNumber)?.int64Value else { return nil }
+      let x = UInt32(truncatingIfNeeded: n)
+      return UIColor(red: CGFloat(x >> 16 & 255) / 255, green: CGFloat(x >> 8 & 255) / 255, blue: CGFloat(x & 255) / 255, alpha: CGFloat(x >> 24 & 255) / 255)
+    }
+    colors = Colors(accent: get("accent"), track: get("track"), bubble: get("bubble"), bubbleText: get("bubbleText"), background: get("background"))
+    pagesView.backgroundColor = colors.background ?? theme.around
+    redraw()
+  }
+  var accent: UIColor { colors.accent ?? theme.accent }
   func setKeepAwake(_ v: Bool?) {
     guard (v == true) != keepAwake else { return }
     keepAwake = v == true

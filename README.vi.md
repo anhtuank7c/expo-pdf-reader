@@ -93,6 +93,31 @@ Mỗi icon của reader có một tên (`ReaderIconName`: `bookmark`, `pen`, `se
 
 `useReaderIcons().icon(name, size, color, active)` và `<ReaderIconView name=… />` vẽ chúng trong thanh công cụ của bạn; `Reader` của app mẫu nhận thẳng prop `icons`.
 
+## Màu và theme
+
+`colors` đưa màu của app vào reader:
+- minimap: `accent` cho nút kéo và phần đã đọc, `track` cho thanh;
+- bong bóng và thẻ của minimap: `bubble`, `bubbleText`;
+- khoảng nền quanh các trang: `background`.
+
+Prop này nhận mọi dạng màu React Native hiểu: `#RRGGBB`, `#RRGGBBAA`, `rgb()`, `hsl()`, tên màu. Màu nào không truyền thì theo `pageTheme`.
+
+```tsx
+<PdfReaderView source={…} pageTheme="night" colors={{ accent: '#f0a06a', track: '#ffffff40', bubble: '#2c251d', bubbleText: '#f3ebdd', background: '#16130f' }} />
+```
+
+Với NativeWind, hãy giữ màu ở một chỗ (`tailwind.config.js`) và truyền cùng các giá trị đó cho reader. Khi đó trang đọc, các thanh của reader, thanh điều hướng và tab bar của app sẽ đồng nhất:
+
+```tsx
+import resolveConfig from 'tailwindcss/resolveConfig';
+import config from './tailwind.config';
+const { colors } = resolveConfig(config).theme;
+
+<PdfReaderView colors={{ accent: colors.brand[500], background: colors.stone[200], bubble: colors.stone[800], bubbleText: colors.white }} … />
+```
+
+`Reader` của app mẫu nhận `palettes`. Với mỗi chế độ màu (`day`, `sepia`, `night`), bạn truyền màu nào cũng được: thanh, sheet, chữ, màu nhấn, minimap. App mẫu dựng các bộ màu này từ `theme.ts`, tức màu của tủ sách (`READER_PALETTES`). Nhờ vậy reader, menu và tủ sách dùng chung một theme.
+
 ## File lớn
 
 Ký số và ký tay chạy được trên file hàng trăm MB: PDF được đọc từng khối, chỉ phần thay đổi và bảng xref được ghi thêm vào cuối (phần gốc giữ nguyên từng byte), bản sao được ghi ra file tạm, kiểm tra rồi mới đổi tên. `onFileProgress` báo tiến độ. Tối đa 2 GB; dung lượng trống được kiểm tra trước. File mã hoá không cần mật khẩu để mở (RC4, AES-128) được ký bằng chính khoá của file, nếu chủ file cho phép sửa; AES-256 và file cần mật khẩu thì từ chối.

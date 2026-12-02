@@ -10,6 +10,16 @@ export const LIGHT = { dark: false, bg: '#f6f1e8', card: '#fffdf9', fg: '#231c14
 export const DARK: Theme = { dark: true, bg: '#16130f', card: '#221d17', fg: '#f3ebdd', dim: '#a89b88', line: '#362e25', chip: '#2c251d', accent: '#f0a06a', onAccent: '#2a1505', shadow: '#000000', good: '#81c995' };
 export type Theme = typeof LIGHT;
 
+/**
+ * The reader in the app's colors: Day from the paper theme, Night from the
+ * reading room (Sepia keeps its own). One place for the colors of the whole
+ * app: the library, the menus and the reader.
+ */
+export const READER_PALETTES = {
+  day: { bar: LIGHT.card, sheet: LIGHT.card, fg: LIGHT.fg, dim: LIGHT.dim, accent: LIGHT.accent, onAccent: LIGHT.onAccent, line: LIGHT.line, chip: LIGHT.chip, page: LIGHT.line, bubble: LIGHT.fg, bubbleText: LIGHT.card },
+  night: { bar: DARK.card, sheet: DARK.card, fg: DARK.fg, dim: DARK.dim, accent: DARK.accent, onAccent: DARK.onAccent, line: DARK.line, chip: DARK.chip, page: DARK.bg, bubble: DARK.chip, bubbleText: DARK.fg },
+};
+
 const now = () => (systemNightMode() === 'dark' ? DARK : LIGHT);
 
 /** Follows the phone's dark theme, also when it changes while the app is away. */

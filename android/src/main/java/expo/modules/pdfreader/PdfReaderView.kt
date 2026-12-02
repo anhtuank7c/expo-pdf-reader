@@ -337,11 +337,35 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       "sepia" -> Color.rgb(244, 236, 216)
       else -> Color.WHITE
     }
-    setBackgroundColor(when (t) {
-      "night" -> Color.rgb(14, 14, 16)
-      "sepia" -> Color.rgb(222, 211, 188)
-      else -> Color.rgb(232, 234, 237)
-    })
+    applyBackground()
+    invalidate()
+  }
+
+  private fun applyBackground() = setBackgroundColor(colorBackground ?: when (pageTheme) {
+    "night" -> Color.rgb(14, 14, 16)
+    "sepia" -> Color.rgb(222, 211, 188)
+    else -> Color.rgb(232, 234, 237)
+  })
+
+  // The app's own colors (0xAARRGGBB from JS), over those of the page theme.
+  private var colorAccent: Int? = null
+  private var colorTrack: Int? = null
+  private var colorBubble: Int? = null
+  private var colorBubbleText: Int? = null
+  private var colorBackground: Int? = null
+  fun setColors(value: Map<String, Any?>?) {
+    fun get(k: String) = (value?.get(k) as? Number)?.toLong()?.toInt()
+    colorAccent = get("accent")
+    colorTrack = get("track")
+    colorBubble = get("bubble")
+    colorBubbleText = get("bubbleText")
+    colorBackground = get("background")
+    bubblePaint.color = colorBubble ?: BUBBLE
+    val text = colorBubbleText ?: Color.WHITE
+    railLabel.color = text
+    cardTitle.color = text
+    cardText.color = Color.argb(220, Color.red(text), Color.green(text), Color.blue(text))
+    applyBackground()
     invalidate()
   }
 
@@ -2273,7 +2297,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     style = Paint.Style.STROKE
     strokeWidth = 2 * density
   }
-  private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(245, 32, 33, 36) }
+  private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BUBBLE }
   private val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.WHITE
     textSize = 14 * density
@@ -2349,7 +2373,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
   private val cardBar = Paint(Paint.ANTI_ALIAS_FLAG)
 
-  private fun accent() = when (pageTheme) {
+  private fun accent() = colorAccent ?: when (pageTheme) {
     "night" -> Color.rgb(138, 180, 248)
     "sepia" -> Color.rgb(160, 82, 45)
     else -> Color.rgb(26, 115, 232)
@@ -2421,7 +2445,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     val radius = t.width().coerceAtMost(t.height()) / 2
 
     // The rail: unread light, read filled.
-    railTrack.color = if (night) Color.argb(110, 255, 255, 255) else Color.argb(70, 60, 64, 67)
+    railTrack.color = colorTrack ?: if (night) Color.argb(110, 255, 255, 255) else Color.argb(70, 60, 64, 67)
     canvas.drawRoundRect(t, radius, radius, railTrack)
     railRead.color = Color.argb(if (night) 170 else 150, Color.red(accent), Color.green(accent), Color.blue(accent))
     canvas.save()
@@ -2563,7 +2587,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     y += 22 * density
     // The book as a bar: what is read, and where this page is.
     val bar = RectF(left, y, card.right - 10 * density, y + 5 * density)
-    cardBar.color = Color.argb(70, 255, 255, 255)
+    cardBar.color = Color.argb(70, Color.red(railLabel.color), Color.green(railLabel.color), Color.blue(railLabel.color))
     canvas.drawRoundRect(bar, 2.5f * density, 2.5f * density, cardBar)
     cardBar.color = accent()
     canvas.drawRoundRect(RectF(bar.left, bar.top, bar.left + bar.width() * done / pages.size, bar.bottom), 2.5f * density, 2.5f * density, cardBar)
@@ -2865,6 +2889,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   companion object {
+    /** The minimap's bubble and card, unless the app gives its own color. */
+    private val BUBBLE = Color.argb(245, 32, 33, 36)
     /** The `text` of handwriting that is a signature. */
     const val SIGNATURE = "signature"
 

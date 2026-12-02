@@ -426,6 +426,7 @@ class PdfReaderModule : Module() {
       Prop("noteDisplay") { view: PdfReaderView, display: String? -> view.setNoteDisplay(display) }
       Prop("minimapAutoHide") { view: PdfReaderView, on: Boolean? -> view.setMinimapAutoHide(on) }
       Prop("pageTheme") { view: PdfReaderView, theme: String? -> view.setPageTheme(theme) }
+      Prop("colors") { view: PdfReaderView, colors: Map<String, Any?>? -> view.setColors(colors) }
       Prop("keepAwake") { view: PdfReaderView, on: Boolean? -> view.setKeepAwake(on) }
       Prop("contentInset") { view: PdfReaderView, inset: Map<String, Any?>? -> view.setContentInset(inset) }
       Prop("autoScroll") { view: PdfReaderView, on: Boolean? -> view.setAutoScroll(on) }

@@ -362,11 +362,11 @@ extension PdfReaderView {
     if idle < 1.2 { redrawLater(1.2 - idle + 0.01) } else if minimapAutoHide, idle < 1.5 { redrawLater(0) }
     let alpha: CGFloat = minimapDragging || !minimapAutoHide || idle < 1.2 ? 1 : idle < 1.5 ? 1 - CGFloat(idle - 1.2) / 0.3 : 0
     guard alpha > 0 else { return }
-    let night = theme == .night, accent = theme.accent, t = minimapTrack()
+    let night = theme == .night, accent = self.accent, t = minimapTrack()
     c.saveGState()
     if alpha < 1 { c.setAlpha(alpha); c.beginTransparencyLayer(auxiliaryInfo: nil) }
     let radius = min(t.width, t.height) / 2
-    round(c, t, radius, night ? UIColor(white: 1, alpha: 110 / 255) : PageTheme.rgb(60, 64, 67, 70))
+    round(c, t, radius, colors.track ?? (night ? UIColor(white: 1, alpha: 110 / 255) : PageTheme.rgb(60, 64, 67, 70)))
     c.saveGState()
     c.addPath(CGPath(roundedRect: t, cornerWidth: radius, cornerHeight: radius, transform: nil))
     c.clip()
@@ -418,12 +418,12 @@ extension PdfReaderView {
     let page = currentPage()
     let labelGap: CGFloat = 8
     if !minimapDragging, idle < 1.2, railActiveAt > 0 {
-      let s = text("\(page + 1) · \((page + 1) * 100 / pages.count)%", 12, .white)
+      let s = text("\(page + 1) · \((page + 1) * 100 / pages.count)%", 12, colors.bubbleText ?? .white)
       let bw = s.size().width + 16
       // Next to the thumb, a small gap away from it.
       let box = horizontal ? CGRect(x: clamp(thumb.midX, bw / 2, w - bw / 2) - bw / 2, y: t.minY - 24 - labelGap, width: bw, height: 24)
         : CGRect(x: rtl ? t.maxX + labelGap : t.minX - bw - labelGap, y: clamp(thumb.midY, 12, h - 12) - 12, width: bw, height: 24)
-      round(c, box, 12, PageTheme.rgb(32, 33, 36, 245))
+      round(c, box, 12, colors.bubble ?? Self.bubble)
       center(s, CGPoint(x: box.midX, y: box.midY))
     }
     if alpha < 1 { c.endTransparencyLayer() }
@@ -442,27 +442,27 @@ extension PdfReaderView {
     let ch = 10 + ih + 10 + (named ? 22 : 0) + 58 + (railSpeed < 1 ? 22 : 0) + 12
     let card = horizontal ? CGRect(x: clamp(thumb.midX - cw / 2, 6, w - cw - 6), y: t.minY - ch - 30, width: cw, height: ch)
       : CGRect(x: rtl ? t.maxX + 30 : t.minX - cw - 30, y: clamp(thumb.midY - ch / 2, insetTop + 6, h - insetBottom - ch - 6), width: cw, height: ch)
-    round(c, card, 14, PageTheme.rgb(32, 33, 36, 245))
+    round(c, card, 14, colors.bubble ?? Self.bubble)
     var y = card.minY + 10
     let img = CGRect(x: card.midX - iw / 2, y: y, width: iw, height: ih)
     if let i = themedThumb(page) { UIImage(cgImage: i).draw(in: img) } else { fill(c, img, theme.paper) }
     y += ih + 10
     let left = card.minX + 10
-    let soft = UIColor(white: 1, alpha: 220 / 255)
+    let ink = colors.bubbleText ?? .white, soft = ink.withAlphaComponent(220 / 255)
     if named, let n = chapter {
       let style = NSMutableParagraphStyle()
       style.lineBreakMode = .byTruncatingTail
-      (n as NSString).draw(in: CGRect(x: left, y: y, width: inner, height: 20), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 14), .foregroundColor: UIColor.white, .paragraphStyle: style])
+      (n as NSString).draw(in: CGRect(x: left, y: y, width: inner, height: 20), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 14), .foregroundColor: ink, .paragraphStyle: style])
       y += 22
     }
-    text("Page \(page + 1) of \(pages.count)", named ? 12.5 : 14, named ? soft : .white, bold: !named).draw(at: CGPoint(x: left, y: y))
+    text("Page \(page + 1) of \(pages.count)", named ? 12.5 : 14, named ? soft : ink, bold: !named).draw(at: CGPoint(x: left, y: y))
     y += 20
     let done = read.cardinality
     text("Read \(done * 100 / pages.count)% · \(done) of \(pages.count) pages", 12.5, soft).draw(at: CGPoint(x: left, y: y))
     y += 22
-    round(c, CGRect(x: left, y: y, width: inner, height: 5), 2.5, UIColor(white: 1, alpha: 70 / 255))
-    round(c, CGRect(x: left, y: y, width: inner * CGFloat(done) / CGFloat(pages.count), height: 5), 2.5, theme.accent)
-    fill(c, CGRect(x: left + inner * (CGFloat(page) + 0.5) / CGFloat(pages.count) - 1, y: y - 3, width: 2, height: 11), .white)
+    round(c, CGRect(x: left, y: y, width: inner, height: 5), 2.5, ink.withAlphaComponent(70 / 255))
+    round(c, CGRect(x: left, y: y, width: inner * CGFloat(done) / CGFloat(pages.count), height: 5), 2.5, accent)
+    fill(c, CGRect(x: left + inner * (CGFloat(page) + 0.5) / CGFloat(pages.count) - 1, y: y - 3, width: 2, height: 11), ink)
     y += 16
     if railSpeed < 1 { text(railSpeed <= 0.25 ? "Quarter-speed scrubbing" : "Half-speed scrubbing", 12.5, soft).draw(at: CGPoint(x: left, y: y)) }
   }

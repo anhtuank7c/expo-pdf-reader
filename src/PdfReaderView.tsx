@@ -1,6 +1,6 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import { forwardRef, useImperativeHandle, useRef, type ComponentType, type Ref } from 'react';
-import type { NativeSyntheticEvent, StyleProp, ViewProps, ViewStyle } from 'react-native';
+import { forwardRef, useImperativeHandle, useMemo, useRef, type ComponentType, type Ref } from 'react';
+import { processColor, type ColorValue, type NativeSyntheticEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import type { Annotation, PageTarget, PdfSignature, SavedSignature } from './types';
 
@@ -21,6 +21,25 @@ export type PdfSelection = {
   anchor: Anchor;
   /** false when the book's license forbids copying text. */
   canCopy: boolean;
+};
+
+/**
+ * The reader's own colors, to match the app's theme. Any color React Native
+ * takes (`#RRGGBB`, `#RRGGBBAA`, `rgb()`, `hsl()`, a name), so a theme from
+ * NativeWind, Tamagui or plain objects passes straight in. Each one left out
+ * follows `pageTheme`.
+ */
+export type PdfReaderColors = {
+  /** The minimap thumb, the part already read, the progress bar on its card. */
+  accent?: ColorValue;
+  /** The minimap rail. */
+  track?: ColorValue;
+  /** The bubble with the page and percent, and the card shown while dragging the minimap. */
+  bubble?: ColorValue;
+  /** Text on the bubble and the card. */
+  bubbleText?: ColorValue;
+  /** Around and between the pages. */
+  background?: ColorValue;
 };
 
 export type PdfReaderViewProps = ViewProps & {
@@ -76,6 +95,8 @@ export type PdfReaderViewProps = ViewProps & {
    * contrast, `night` light text on a dark gray page (colors keep their hue).
    */
   pageTheme?: 'day' | 'sepia' | 'night';
+  /** The reader's own colors (minimap, its bubble, the background), over those of `pageTheme`. */
+  colors?: PdfReaderColors;
   /**
    * How notes written on a page show: `icon` (default) a small sticky note
    * where it was placed, the page stays readable, a tap opens it
@@ -290,7 +311,9 @@ type NativeRef = Omit<PdfReaderViewRef, 'highlightSelection' | 'getSignatures' |
   highlightSelection(color: string | null, note: string | null): Promise<Annotation | null>;
   getSignatures(roots: string[] | null): Promise<PdfSignature[]>;
 };
-type NativeProps = Omit<PdfReaderViewProps, Handlers> & {
+type NativeProps = Omit<PdfReaderViewProps, Handlers | 'colors'> & {
+  colors?: Record<string, number | null>;
+} & {
   [K in Handlers]?: Native<Parameters<NonNullable<PdfReaderViewProps[K]>>[0]>;
 } & { ref?: Ref<NativeRef> };
 
@@ -346,7 +369,19 @@ const NativeView = requireNativeViewManager('ExpoPdfReader') as ComponentType<Na
  * bookmarks, a minimap, and reading progress kept per document.
  */
 export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(function PdfReaderView(props, ref) {
-  const { onLoad, onPageChange, onError, onPageError, onSelectionChange, onAnnotationPress, onPagePress, onAutoScroll, onLinkPress, onBookmarkToggle, onSignatureEdit, ...rest } = props;
+  const { onLoad, onPageChange, onError, onPageError, onSelectionChange, onAnnotationPress, onPagePress, onAutoScroll, onLinkPress, onBookmarkToggle, onSignatureEdit, colors, ...rest } = props;
+  // Colors as numbers (0xAARRGGBB): the native side need not parse CSS.
+  const key = colors && JSON.stringify(colors);
+  const nativeColors = useMemo(() => {
+    if (!colors) return undefined;
+    const out: Record<string, number | null> = {};
+    for (const [k, v] of Object.entries(colors)) {
+      const n = v == null ? null : processColor(v);
+      out[k] = typeof n === 'number' ? n : null;
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   const native = useRef<NativeRef>(null);
   const call = <T,>(f: (n: NativeRef) => Promise<T>, fallback: T) => (native.current ? f(native.current) : Promise.resolve(fallback));
   useImperativeHandle(ref, () => ({
@@ -377,6 +412,7 @@ export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(fu
   return (
     <NativeView
       {...rest}
+      colors={nativeColors}
       ref={native}
       onLoad={pass(onLoad)}
       onPageChange={pass(onPageChange)}

@@ -84,6 +84,12 @@ export type ReaderProps = {
   signIn?: () => Promise<unknown>;
   /** Replaces some of the icons (an element, an SVG component, an image, or a function of size and color). */
   icons?: ReaderIcons;
+  /**
+   * The app's colors over the reader's own, for each look: the bars, the
+   * sheets, the minimap and the room around the pages then match the app
+   * (a theme from NativeWind, Tamagui or plain objects).
+   */
+  palettes?: Partial<Record<Look, ReaderPalette>>;
   /** The document is on screen (or failed to open). */
   onReady?: () => void;
   onClose: () => void;
@@ -97,8 +103,26 @@ const INK_WIDTHS = [0.0025, 0.004, 0.007];
 
 /* --- looks ------------------------------------------------------------------------------ */
 
-type Look = 'day' | 'sepia' | 'night';
-type Palette = { bar: string; fg: string; dim: string; accent: string; onAccent: string; line: string; chip: string; sheet: string; page: string; danger: string };
+export type Look = 'day' | 'sepia' | 'night';
+type Palette = {
+  bar: string;
+  fg: string;
+  dim: string;
+  accent: string;
+  onAccent: string;
+  line: string;
+  chip: string;
+  sheet: string;
+  /** Around and between the pages. */
+  page: string;
+  danger: string;
+  /** The minimap rail, its bubble and the bubble's text (by default the reader's own). */
+  track?: string;
+  bubble?: string;
+  bubbleText?: string;
+};
+/** The reader's colors for one look (Day, Sepia or Night): any of them. */
+export type ReaderPalette = Partial<Palette>;
 
 const PALETTES: Record<Look, Palette> = {
   day: { bar: '#ffffff', fg: '#202124', dim: '#5f6368', accent: '#1a73e8', onAccent: '#ffffff', line: '#e3e3e3', chip: '#f1f3f4', sheet: '#ffffff', page: '#e8eaed', danger: '#c62828' },
@@ -170,7 +194,7 @@ export function Reader(props: ReaderProps) {
 
 type Search = { query: string; hits: SearchHit[]; current: number; searched: number; done: boolean };
 
-function ReaderScreen({ title, source, initialPage, initialMode, tour = false, jump = 0, demo, p12, onOpenFile, report, signIn, onReady, onClose }: ReaderProps) {
+function ReaderScreen({ title, source, initialPage, initialMode, tour = false, jump = 0, demo, p12, onOpenFile, report, signIn, palettes, onReady, onClose }: ReaderProps) {
   const { icon } = useReaderIcons();
   const ref = useRef<PdfReaderViewRef>(null);
   const [prefs, setPrefs] = useState<Prefs>(() => getPreferences(DEFAULT_PREFS));
@@ -188,7 +212,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     setPref({ mode: m, snap });
   };
   const look = resolveLook(prefs.theme);
-  const c = PALETTES[look];
+  const mine = palettes?.[look];
+  const mineKey = mine && JSON.stringify(mine);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const c: Palette = useMemo(() => ({ ...PALETTES[look], ...mine }), [look, mineKey]);
+  const viewColors = useMemo(() => ({ accent: c.accent, background: c.page, track: c.track, bubble: c.bubble, bubbleText: c.bubbleText }), [c]);
   const styles = useMemo(() => makeStyles(c), [c]);
   const insets = useMemo(() => {
     const i = systemInsets();
@@ -1140,6 +1168,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         }}
         autoScroll={auto}
         pageTheme={look}
+        colors={viewColors}
         keepAwake={prefs.keepAwake}
         minimap={prefs.minimap && !reflow && tool !== 'ink'}
         noteDisplay={prefs.noteDisplay}

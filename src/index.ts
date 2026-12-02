@@ -403,6 +403,7 @@ export {
   type PdfSelection,
   type PdfLoadEvent,
   type PdfReaderViewProps,
+  type PdfReaderColors,
   type PdfReaderViewRef,
   type PdfRights,
   type PdfSource,

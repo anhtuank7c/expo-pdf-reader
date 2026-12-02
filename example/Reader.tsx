@@ -47,10 +47,11 @@ import {
 } from 'expo-pdf-reader';
 import { StatusBar } from 'expo-status-bar';
 
+import { BottomSheet, SheetScroll } from './BottomSheet';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, BackHandler, I18nManager, Modal, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Animated, BackHandler, I18nManager, Pressable, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { useReaderStatusBar } from './statusBar';
 import { SERIF } from './theme';
@@ -372,6 +373,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     setChrome(true);
     setSearch({ query: '', hits: [], current: -1, searched: 0, done: true });
   };
+  const goToPage = () => {
+    const n = parseInt(goTo, 10);
+    if (n >= 1 && n <= (count ?? 1)) {
+      setGoTo('');
+      setSheet(null);
+      jumpTo(n - 1);
+    } else say(`Pages go from 1 to ${count ?? 1}`);
+  };
+
   const closeSearch = () => {
     searchAbort.current?.abort();
     setSearch(null);
@@ -1457,17 +1467,23 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         />
       )}
 
-      <Modal visible={sheet != null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
-        <Pressable style={styles.backdrop} onPress={() => setSheet(null)} />
-        <View style={[styles.sheet, { paddingBottom: 24 + insets.bottom }]}>
-          <View style={styles.grabber} />
+      <BottomSheet
+        visible={sheet != null}
+        onClose={() => setSheet(null)}
+        color={c.sheet}
+        handleColor={c.line}
+        insets={insets}
+        tall={sheet?.kind === 'results' || sheet?.kind === 'contents'}
+        scroll={sheet?.kind === 'view' || sheet?.kind === 'more' || sheet?.kind === 'annotation' || sheet?.kind === 'link'}
+        overlay={sheet != null && toastView}
+      >
           {sheet?.kind === 'results' && search && (
             <>
               <Text style={styles.sheetTitle}>
                 “{search.query.trim()}” · {search.hits.length}
                 {search.done ? '' : '…'}
               </Text>
-              <ScrollView style={styles.listBox}>
+              <SheetScroll style={styles.fill}>
                 {search.hits.slice(0, 500).map((h, i) => (
                   <Pressable key={i} style={[styles.item, i === search.current && styles.outlineOn]} onPress={() => chooseHit(i)}>
                     <Text style={[styles.itemText, styles.fg]} numberOfLines={2}>
@@ -1478,7 +1494,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     <Text style={styles.dim}>p. {h.page + 1}</Text>
                   </Pressable>
                 ))}
-              </ScrollView>
+              </SheetScroll>
             </>
           )}
           {sheet?.kind === 'mySignatures' && (
@@ -1633,15 +1649,13 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   keyboardType="number-pad"
                   placeholder={`Go to page (1–${count ?? 1})`}
                   placeholderTextColor={c.dim}
-                  onSubmitEditing={() => {
-                    const n = parseInt(goTo, 10);
-                    if (n >= 1 && n <= (count ?? 1)) {
-                      setGoTo('');
-                      setSheet(null);
-                      jumpTo(n - 1);
-                    }
-                  }}
+                  returnKeyType="go"
+                  onSubmitEditing={goToPage}
                 />
+                {/* The number pad on iPhone has no return key. */}
+                <Pressable onPress={goToPage} disabled={!goTo.trim()} style={[styles.goButton, !goTo.trim() && styles.off]} accessibilityRole="button" accessibilityLabel="Go to the page">
+                  <Text style={styles.goButtonText}>Go</Text>
+                </Pressable>
               </View>
               <View style={styles.segmentWide}>
                 {(['outline', 'bookmarks', 'notes'] as const).map((t) => (
@@ -1652,7 +1666,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   </Pressable>
                 ))}
               </View>
-              <ScrollView style={styles.listBox}>
+              <SheetScroll style={styles.fill}>
                 {sheet.tab === 'outline' &&
                   (outline.length === 0 ? (
                     <Text style={[styles.dim, { paddingVertical: 16 }]}>This document has no table of contents. Bookmarks and notes are in the other tabs.</Text>
@@ -1784,7 +1798,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     </Pressable>
                   ));
                 })()}
-              </ScrollView>
+              </SheetScroll>
             </>
           )}
           {sheet?.kind === 'more' && (
@@ -1924,7 +1938,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           {sheet?.kind === 'signatures' && (
             <>
               <Text style={styles.sheetTitle}>Digital signatures</Text>
-              <ScrollView style={styles.listBox}>
+              <SheetScroll style={styles.listBox}>
                 {sheet.list == null && <Text style={styles.dim}>Checking…</Text>}
                 {sheet.list?.length === 0 && <Text style={styles.dim}>This document is not signed.</Text>}
                 {sheet.list?.map((s) => (
@@ -1947,15 +1961,12 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     {!!s.problem && <Text style={styles.danger}>{s.problem}</Text>}
                   </View>
                 ))}
-              </ScrollView>
+              </SheetScroll>
               {draft && <Text style={styles.dim}>{draft.sent ? 'This signed copy was sent: its signature can no longer be undone here.' : 'This signed copy is a draft until it is sent: Undo deletes it and goes back to the file before signing.'}</Text>}
             </>
           )}
           {sheet?.kind === 'link' && <LinkSheet styles={styles} sheet={sheet} onConfirm={() => setSheet({ ...sheet, confirm: true })} onDone={() => setSheet(null)} say={say} />}
-        </View>
-        {/* In the sheets own window, or it would be under them. */}
-        {sheet != null && toastView}
-      </Modal>
+      </BottomSheet>
 
       {assistant && (
         <Assistant
@@ -2461,9 +2472,6 @@ function makeStyles(c: Palette) {
     toastText: { color: '#fff', flexShrink: 1 },
     toastAction: { color: '#8ab4f8', fontWeight: '700' },
 
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
-    sheet: { backgroundColor: c.sheet, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingTop: 8, gap: 10, maxHeight: '82%' },
-    grabber: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: c.line, marginBottom: 4 },
     sheetTitle: { fontSize: 19, fontWeight: '700', color: c.fg },
     label: { fontSize: 12, fontWeight: '700', color: c.dim, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 6 },
     looks: { flexDirection: 'row', justifyContent: 'space-between' },
@@ -2476,7 +2484,9 @@ function makeStyles(c: Palette) {
     sizeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     sizeButton: { width: 54, height: 40, borderRadius: 10, backgroundColor: c.chip, alignItems: 'center', justifyContent: 'center' },
     sizeValue: { color: c.fg, minWidth: 56, textAlign: 'center', fontVariant: ['tabular-nums'] },
-    goRow: { flexDirection: 'row' },
+    goRow: { flexDirection: 'row', gap: 8 },
+    goButton: { backgroundColor: c.accent, borderRadius: 10, paddingHorizontal: 16, justifyContent: 'center' },
+    goButtonText: { color: c.onAccent, fontWeight: '600' },
     goInput: { flex: 1, backgroundColor: c.chip, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, color: c.fg },
     input: { minHeight: 100, backgroundColor: c.chip, borderRadius: 12, padding: 12, textAlignVertical: 'top', fontSize: 15, color: c.fg },
     askInput: { flex: 1, backgroundColor: c.chip, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, color: c.fg },
@@ -2490,6 +2500,7 @@ function makeStyles(c: Palette) {
     danger: { color: c.danger },
     quote: { fontStyle: 'italic', color: c.dim },
     listBox: { maxHeight: 420 },
+    fill: { flex: 1 },
     item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
     menuGlyph: { width: 28, alignItems: 'center' },
     itemText: { flex: 1 },

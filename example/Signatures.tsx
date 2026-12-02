@@ -1,6 +1,7 @@
 import { isSignature, SignaturePad, useReaderIcons, type Annotation, type FileOrigin, type SavedSignature, type SignaturePadRef } from 'expo-pdf-reader';
 import { useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { SheetScroll } from './BottomSheet';
+import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 type Colors = { fg: string; dim: string; accent: string; onAccent: string; line: string; chip: string; sheet: string; danger: string };
 
@@ -86,7 +87,7 @@ export function MySignatures({ c, list, onPick, onNew, onRemove, onWrite }: { c:
     <>
       <Text style={[styles.title, { color: c.fg }]}>Sign</Text>
       <Text style={{ color: c.dim }}>{list.length ? 'Tap a signature to put it on this page. You can then drag it and resize it.' : 'Draw your signature once, then put it on any page with a tap.'}</Text>
-      <ScrollView style={{ maxHeight: 330 }}>
+      <SheetScroll style={{ maxHeight: 330 }}>
         {list.map((s, i) => (
           <View key={s.id} style={styles.cardRow}>
             <Pressable accessibilityLabel={`Signature ${i + 1}`} onPress={() => onPick(s)} style={({ pressed }) => [styles.card, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
@@ -97,7 +98,7 @@ export function MySignatures({ c, list, onPick, onNew, onRemove, onWrite }: { c:
             </Pressable>
           </View>
         ))}
-      </ScrollView>
+      </SheetScroll>
       <Pressable onPress={onNew} style={[styles.primary, { backgroundColor: c.accent }]}>
         {icon('signByHand', 22, c.onAccent)}
         <Text style={{ color: c.onAccent, fontSize: 16, fontWeight: '700' }}>{list.length ? 'Draw a new signature' : 'Draw your signature'}</Text>
@@ -161,7 +162,7 @@ export function SignedList({
   return (
     <>
       <Text style={[styles.title, { color: c.fg }]}>Signatures in this document</Text>
-      <ScrollView style={{ maxHeight: 460 }}>
+      <SheetScroll style={{ maxHeight: 460 }}>
         {!inks.length && !origin.length && !signatures && <Text style={{ color: c.dim, paddingVertical: 12 }}>Nothing signed yet.</Text>}
         {signs.length > 0 && <Text style={[styles.label, { color: c.dim }]}>On the pages, not in the PDF yet ({signs.length})</Text>}
         {signs.map(row)}
@@ -209,7 +210,7 @@ export function SignedList({
             </View>
           );
         })}
-      </ScrollView>
+      </SheetScroll>
       <View style={styles.actions}>
         {signs.length > 0 && (
           <Pressable onPress={() => onWrite(signs)} style={[styles.primary, styles.grow, { backgroundColor: c.accent }]}>

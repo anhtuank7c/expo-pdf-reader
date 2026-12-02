@@ -47,11 +47,12 @@ import {
 } from 'expo-pdf-reader';
 import { StatusBar } from 'expo-status-bar';
 
-import { BottomSheet, SheetScroll } from './BottomSheet';
+import { BottomSheet, SheetBehind, SheetScroll } from './BottomSheet';
+import { useSharedValue } from 'react-native-reanimated';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, BackHandler, I18nManager, Pressable, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, BackHandler, I18nManager, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useReaderStatusBar } from './statusBar';
 import { SERIF } from './theme';
@@ -98,8 +99,27 @@ export type ReaderProps = {
 import { PATTERN_CASES } from './patternCases';
 
 const COLORS = ['#FFEB3B', '#A5D6A7', '#F8BBD0', '#90CAF9'];
-const INK = ['#0D47A1', '#C62828', '#212121', '#2E7D32'];
-const INK_WIDTHS = [0.0025, 0.004, 0.007];
+/** The pen's inks: blue first (a signature), then dark to light. */
+const INKS: { color: string; name: string }[] = [
+  { color: '#0D47A1', name: 'Blue' },
+  { color: '#212121', name: 'Black' },
+  { color: '#616161', name: 'Gray' },
+  { color: '#C62828', name: 'Red' },
+  { color: '#AD1457', name: 'Pink' },
+  { color: '#6A1B9A', name: 'Purple' },
+  { color: '#1E88E5', name: 'Sky' },
+  { color: '#00897B', name: 'Teal' },
+  { color: '#2E7D32', name: 'Green' },
+  { color: '#F9A825', name: 'Yellow' },
+  { color: '#EF6C00', name: 'Orange' },
+  { color: '#6D4C41', name: 'Brown' },
+];
+const INK = INKS.map((i) => i.color);
+/** Pen sizes, a part of the page width: fine to bold. */
+const INK_WIDTHS = [0.0015, 0.0025, 0.004, 0.006, 0.009];
+const INK_WIDTH_NAMES = ['Extra fine', 'Fine', 'Medium', 'Bold', 'Extra bold'];
+/** A signature by hand: fine blue. */
+const SIGN_WIDTH = INK_WIDTHS[1];
 
 /* --- looks ------------------------------------------------------------------------------ */
 
@@ -218,6 +238,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const c: Palette = useMemo(() => ({ ...PALETTES[look], ...mine }), [look, mineKey]);
   const viewColors = useMemo(() => ({ accent: c.accent, background: c.page, track: c.track, bubble: c.bubble, bubbleText: c.bubbleText }), [c]);
   const styles = useMemo(() => makeStyles(c), [c]);
+  // How far a sheet covers the reader: it steps back like a card.
+  const sheetDepth = useSharedValue(0);
   const insets = useMemo(() => {
     const i = systemInsets();
     return { top: i.top || RNStatusBar.currentHeight || 24, bottom: i.bottom };
@@ -247,7 +269,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const lastSelection = useRef('');
   const [tool, setTool] = useState<'none' | 'ink' | 'note'>('none');
   const [ink, setInk] = useState(INK[0]);
-  const [inkWidth, setInkWidth] = useState(INK_WIDTHS[1]);
+  const [inkWidth, setInkWidth] = useState(INK_WIDTHS[2]);
   const [placing, setPlacing] = useState<Cert | null>(null);
   const [signingByHand, setSigningByHand] = useState(false);
   /** The signature held on the page (moved, resized). */
@@ -1143,7 +1165,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   );
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.page }]}>
+    <SheetBehind depth={sheetDepth} top={insets.top} color={c.bar} style={[styles.screen, { backgroundColor: c.page }]}>
       <StatusBar style={look === 'night' ? 'light' : 'dark'} hidden={!chrome} />
       <PdfReaderView
         ref={ref}
@@ -1411,29 +1433,51 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       {/* The bottom: the tools of the chosen group. */}
       <Animated.View style={[styles.bottom, { paddingBottom: insets.bottom, transform: [{ translateY: bottomY }] }]} pointerEvents={chrome ? 'auto' : 'none'}>
         {tool === 'ink' && (
-          <View style={styles.penRow}>
-            {INK.map((col) => (
-              <Pressable key={col} onPress={() => setInk(col)} hitSlop={6} style={[styles.swatch, { backgroundColor: col }, ink === col && styles.swatchOn]} />
-            ))}
-            <View style={styles.divider} />
-            {INK_WIDTHS.map((w, i) => (
-              <Pressable key={w} onPress={() => setInkWidth(w)} hitSlop={6} style={[styles.widthChip, inkWidth === w && styles.widthChipOn]}>
-                <View style={{ width: 18, height: 2 + i * 2, borderRadius: 2, backgroundColor: inkWidth === w ? c.onAccent : c.fg }} />
+          <View>
+            {/* The inks: a row that scrolls on a narrow screen. */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.inkRow}>
+              {INKS.map(({ color: col, name }) => (
+                <Pressable
+                  key={col}
+                  onPress={() => setInk(col)}
+                  style={[styles.swatchHit, ink === col && { borderColor: col }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${name} ink`}
+                  accessibilityState={{ selected: ink === col }}
+                >
+                  <View style={[styles.swatch, styles.swatchInk, { backgroundColor: col }]} />
+                </Pressable>
+              ))}
+            </ScrollView>
+            {/* The sizes, drawn in the chosen ink; then undo and done. */}
+            <View style={styles.penRow}>
+              <View style={styles.widthGroup}>
+                {INK_WIDTHS.map((w, i) => (
+                  <Pressable
+                    key={w}
+                    onPress={() => setInkWidth(w)}
+                    style={[styles.widthChip, inkWidth === w && styles.widthChipOn]}
+                    accessibilityRole="button"
+                    accessibilityLabel={INK_WIDTH_NAMES[i]}
+                    accessibilityState={{ selected: inkWidth === w }}
+                  >
+                    <View style={{ width: 22, height: [1.5, 2.5, 4, 6, 8.5][i], borderRadius: 4, backgroundColor: ink }} />
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable hitSlop={8} accessibilityLabel="Undo stroke" disabled={!history?.canUndo} onPress={undo}>
+                {icon('undo', 24, history?.canUndo ? c.fg : c.line)}
               </Pressable>
-            ))}
-            <View style={{ flex: 1 }} />
-            <Pressable hitSlop={8} accessibilityLabel="Undo stroke" disabled={!history?.canUndo} onPress={undo}>
-              {icon('undo', 24, history?.canUndo ? c.fg : c.line)}
-            </Pressable>
-            <Pressable
-              hitSlop={8}
-              onPress={() => {
-                setTool('none');
-                setSigningByHand(false);
-              }}
-            >
-              <Text style={styles.link}>Done</Text>
-            </Pressable>
+              <Pressable
+                hitSlop={8}
+                onPress={() => {
+                  setTool('none');
+                  setSigningByHand(false);
+                }}
+              >
+                <Text style={styles.link}>Done</Text>
+              </Pressable>
+            </View>
           </View>
         )}
         {section === 'sign' && held && tool === 'none' && (
@@ -1524,6 +1568,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         color={c.sheet}
         handleColor={c.line}
         insets={insets}
+        depth={sheetDepth}
         tall={sheet?.kind === 'results' || sheet?.kind === 'contents'}
         scroll={sheet?.kind === 'view' || sheet?.kind === 'more' || sheet?.kind === 'annotation' || sheet?.kind === 'link'}
         overlay={sheet != null && toastView}
@@ -1574,7 +1619,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 setSheet(null);
                 leaveReflow();
                 setInk(INK[0]);
-                setInkWidth(INK_WIDTHS[0]);
+                setInkWidth(SIGN_WIDTH);
                 setSigningByHand(true);
                 setTool('ink');
                 say('One finger writes, two fingers scroll and zoom');
@@ -2108,7 +2153,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           onDelete={noteEdit.annotation && (noteEdit.annotation.kind === 'note' || noteEdit.annotation.note) ? deleteNote : undefined}
         />
       )}
-    </View>
+    </SheetBehind>
   );
 }
 
@@ -2479,8 +2524,12 @@ function makeStyles(c: Palette) {
     barLabelOn: { color: c.accent, fontWeight: '700' },
     penRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
     divider: { width: StyleSheet.hairlineWidth, height: 22, backgroundColor: c.line },
-    widthChip: { width: 34, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-    widthChipOn: { backgroundColor: c.accent },
+    inkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingTop: 8 },
+    swatchInk: { width: 28, height: 28, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+    swatchHit: { width: 38, height: 38, borderRadius: 19, borderWidth: 2, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+    widthGroup: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 2, padding: 2, borderRadius: 10, backgroundColor: c.chip },
+    widthChip: { flex: 1, maxWidth: 48, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+    widthChipOn: { backgroundColor: c.bar, borderWidth: 1.5, borderColor: c.accent },
     swatch: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: c.line },
     swatchOn: { borderColor: c.fg },
     off: { opacity: 0.35 },

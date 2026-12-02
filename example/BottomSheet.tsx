@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
+import { Modal, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, ScrollView, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -8,12 +8,12 @@ import Animated, {
   runOnJS,
   scrollTo,
   useAnimatedKeyboard,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
   useScrollOffset,
   useSharedValue,
   withSpring,
-  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
@@ -21,14 +21,26 @@ import Animated, {
 const HALF = 0.56;
 /** Room left above a sheet at its tallest. */
 const TOP_GAP = 12;
-/** A flick faster than this (points per second) goes to the next stop. */
-const FLING = 900;
-const SPRING = {
-  damping: 30,
-  stiffness: 320,
-  mass: 0.9,
-  overshootClamping: true,
-};
+/** A flick faster than this (points per second) never goes back against its direction. */
+const FLICK = 300;
+/** UIKit's springs: about 0.35 s, a touch under critical, so a fast flick lands with a little give. */
+const SPRING = { stiffness: 320, damping: 33, mass: 1 };
+/** Coming in: the same speed, no bounce. */
+const OPEN = { stiffness: 300, damping: 35, mass: 1 };
+/** Going out: on with the finger's speed, and gone at the bottom (no coming back up). */
+const CLOSE = { stiffness: 280, damping: 32, mass: 1, overshootClamping: true };
+
+/** Where a flick would stop by itself, as a UIScrollView slows down (rate 0.998 a millisecond). */
+function project(velocity: number) {
+  'worklet';
+  return ((velocity / 1000) * 0.998) / (1 - 0.998);
+}
+
+/** Past an edge the sheet follows less and less, like iOS rubber banding. */
+function rubber(over: number, size: number) {
+  'worklet';
+  return (1 - 1 / ((over * 0.55) / Math.max(1, size) + 1)) * size;
+}
 
 type Ctx = {
   pan: PanGesture;
@@ -55,6 +67,11 @@ export type BottomSheetProps = {
   scroll?: boolean;
   /** Over the sheet, in its window (a toast). */
   overlay?: ReactNode;
+  /**
+   * How far a tall sheet covers the screen (0 to 1), for the screen below it to
+   * step back as with a card on iOS: see SheetBehind.
+   */
+  depth?: SharedValue<number>;
   children: ReactNode;
 };
 
@@ -63,7 +80,7 @@ export type BottomSheetProps = {
  * (or flick) to close; a list inside scrolls first and hands the drag over to
  * the sheet once it is back at its top. Clear of the safe area and the keyboard.
  */
-export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, overlay, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, overlay, depth, children }: BottomSheetProps) {
   const [mounted, setMounted] = useState(visible);
   // What was in the sheet, kept while it slides away.
   const kept = useRef(children);
@@ -82,6 +99,16 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   const opening = useSharedValue(false);
   const closing = useSharedValue(false);
   const last = useSharedValue(0);
+  // Where the finger would have the sheet, before rubber banding.
+  const raw = useSharedValue(0);
+  const active = useSharedValue(false);
+  // The finger's own speed: a quick short flick can come with no velocity.
+  const speed = useSharedValue(0);
+  const stamp = useSharedValue(0);
+  const hostV = useSharedValue(0);
+  useLayoutEffect(() => {
+    hostV.value = hostH;
+  }, [hostH, hostV]);
   const lock = useSharedValue(0);
   const lists = useSharedValue(0);
   const ref = useAnimatedRef<RNScrollView>();
@@ -98,19 +125,22 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
       if (mounted && sheetH.value > 0) {
         // Opened again while it was sliding away: back up from where it is.
         cancelAnimation(y);
-        y.value = withSpring(half(), SPRING);
+        y.value = withSpring(half(), OPEN);
       } else {
         opening.value = true;
         y.value = 10000;
         setMounted(true);
       }
     } else if (mounted) {
-      closing.value = true;
       opening.value = false;
-      cancelAnimation(y);
-      y.value = withTiming(sheetH.value + 40, { duration: 200 }, (done) => {
-        if (done) runOnJS(setMounted)(false);
-      });
+      // A flick that closed the sheet is already on its way down: let it go on.
+      if (!closing.value) {
+        closing.value = true;
+        cancelAnimation(y);
+        y.value = withSpring(sheetH.value + 40, CLOSE, (done) => {
+          if (done) runOnJS(setMounted)(false);
+        });
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -122,27 +152,62 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     return isTall.value && h > shown + 40 ? h - shown : 0;
   };
 
+  // The finger let go: the stop the sheet would coast to, reached with the finger's speed.
   const settle = (velocity: number) => {
     'worklet';
     const closed = sheetH.value + 40;
-    const stops = half() > 0 ? [0, half(), closed] : [0, closed];
+    const h = half();
+    const stops = h > 0 ? [0, h, closed] : [0, closed];
     const at = y.value;
+    const aim = at + project(velocity);
     let target = stops[0];
-    if (Math.abs(velocity) > FLING) {
-      // The next stop in the direction of the flick.
-      if (velocity > 0) target = stops.find((s) => s > at + 1) ?? closed;
-      else target = [...stops].reverse().find((s) => s < at - 1) ?? 0;
-    } else {
-      const aim = at + velocity * 0.12;
-      for (const s of stops) if (Math.abs(s - aim) < Math.abs(target - aim)) target = s;
-    }
+    for (const s of stops) if (Math.abs(s - aim) < Math.abs(target - aim)) target = s;
+    // A flick never ends up going the other way.
+    if (velocity > FLICK && target < at) target = stops.find((s) => s >= at) ?? closed;
+    if (velocity < -FLICK && target > at) target = [...stops].reverse().find((s) => s <= at) ?? 0;
     if (target >= closed) {
       closing.value = true;
-      y.value = withTiming(closed, { duration: 180 });
+      y.value = withSpring(closed, { ...CLOSE, velocity: Math.max(velocity, 0) }, (done) => {
+        if (done) runOnJS(setMounted)(false);
+      });
       runOnJS(onClose)();
     } else {
       y.value = withSpring(target, { ...SPRING, velocity });
     }
+  };
+
+  // The finger moved the sheet by d: past the top it stretches like rubber.
+  const track = (d: number) => {
+    'worklet';
+    const now = Date.now();
+    const dt = now - stamp.value;
+    stamp.value = now;
+    if (dt > 0) speed.value = 0.7 * ((d / dt) * 1000) + 0.3 * speed.value;
+  };
+  const velocityOf = (v: number) => {
+    'worklet';
+    // Still at the end: the finger stopped before it let go.
+    if (Date.now() - stamp.value > 80) return v;
+    return Math.abs(v) > 1 ? v : speed.value;
+  };
+  const follow = (d: number) => {
+    'worklet';
+    raw.value += d;
+    y.value = raw.value < 0 ? -rubber(-raw.value, roomV.value) : raw.value;
+  };
+  const start = (translation: number) => {
+    'worklet';
+    active.value = true;
+    last.value = translation;
+    speed.value = 0;
+    stamp.value = Date.now();
+    raw.value = y.value;
+  };
+  // A touch that stopped the sheet but did not drag it: it goes on to its stop.
+  const release = () => {
+    'worklet';
+    if (!active.value && !closing.value) settle(0);
+    active.value = false;
   };
 
   // The grabber: always moves the sheet.
@@ -150,18 +215,28 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     activeOffsetY: [-4, 4],
     onBegin: () => {
       'worklet';
-      cancelAnimation(y);
-      last.value = 0;
+      // Caught in flight, as on iOS.
+      if (!closing.value) cancelAnimation(y);
+      active.value = false;
+    },
+    onActivate: (e) => {
+      'worklet';
+      start(e.translationY);
     },
     onUpdate: (e) => {
       'worklet';
       const d = e.translationY - last.value;
       last.value = e.translationY;
-      y.value = Math.max(y.value < 0 ? y.value + d * 0.3 : y.value + d, -24);
+      track(d);
+      follow(d);
     },
     onDeactivate: (e) => {
       'worklet';
-      settle(e.velocityY);
+      settle(velocityOf(e.velocityY));
+    },
+    onFinalize: () => {
+      'worklet';
+      release();
     },
   });
 
@@ -171,41 +246,53 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     failOffsetX: [-24, 24],
     onBegin: () => {
       'worklet';
-      cancelAnimation(y);
-      last.value = 0;
+      if (!closing.value) cancelAnimation(y);
+      active.value = false;
       lock.value = lists.value > 0 ? offset.value : 0;
+    },
+    onActivate: (e) => {
+      'worklet';
+      start(e.translationY);
     },
     onUpdate: (e) => {
       'worklet';
       const d = e.translationY - last.value;
       last.value = e.translationY;
+      track(d);
       if (lists.value > 0) {
         // At its full height, the list has the finger: going up, or down while it is not at its top.
         if (y.value <= 0 && (d < 0 || offset.value > 0.5)) {
           y.value = 0;
+          raw.value = 0;
           lock.value = offset.value;
           return;
         }
-        y.value = Math.max(0, y.value + d);
+        raw.value = Math.max(0, raw.value + d);
+        y.value = raw.value;
         // The sheet moves: the list stays where it is.
         scrollTo(ref, 0, lock.value, false);
         return;
       }
-      y.value = Math.max(y.value < 0 ? y.value + d * 0.3 : y.value + d, -24);
+      follow(d);
     },
     onDeactivate: (e) => {
       'worklet';
+      // The list had the finger: it coasts on by itself.
       if (lists.value > 0 && y.value <= 0) {
         y.value = 0;
         return;
       }
-      settle(e.velocityY);
+      settle(velocityOf(e.velocityY));
+    },
+    onFinalize: () => {
+      'worklet';
+      release();
     },
   });
 
   // The keyboard lifts the sheet, but never past the top of the room it has.
   const sheetStyle = useAnimatedStyle(() => {
-    const at = Math.max(-24, y.value);
+    const at = y.value;
     const free = Math.max(0, roomV.value - sheetH.value) + Math.max(0, at);
     return {
       transform: [{ translateY: at - Math.min(keyboard.height.value, free) }],
@@ -214,6 +301,23 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: interpolate(y.value, [0, Math.max(1, sheetH.value)], [1, 0], Extrapolation.CLAMP),
   }));
+
+  // How far a tall sheet covers the screen, for what is below it to step back.
+  useAnimatedReaction(
+    () => {
+      const top = hostV.value - sheetH.value + y.value;
+      const from = hostV.value * 0.6;
+      const to = roomV.value > 0 ? hostV.value - roomV.value : 0;
+      if (sheetH.value <= 0 || from <= to) return 0;
+      return interpolate(top, [to, from], [1, 0], Extrapolation.CLAMP);
+    },
+    (v) => {
+      if (depth) depth.value = v;
+    },
+  );
+  useEffect(() => {
+    if (!mounted && depth) depth.value = 0;
+  }, [mounted, depth]);
 
   const toggle = () => {
     // A tap on the grabber: taller, or back to half.
@@ -264,6 +368,8 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
                   <View style={[styles.grabber, { backgroundColor: handleColor }]} />
                 </Pressable>
               </GestureDetector>
+              {/* Below the sheet: what shows when it is pulled past the top. */}
+              <View pointerEvents="none" style={[styles.skirt, { backgroundColor: color }]} />
               <GestureDetector gesture={pan}>
                 <View style={tall ? styles.fill : styles.shrink}>{body}</View>
               </GestureDetector>
@@ -297,6 +403,35 @@ export function SheetScroll({ children, ...props }: ScrollViewProps & { children
   );
 }
 
+/**
+ * The screen below a sheet: it steps back, smaller and with round corners, as
+ * a tall sheet covers it (the cards of Apple Music and Mail).
+ */
+export function SheetBehind({
+  depth,
+  top,
+  color,
+  style,
+  children,
+}: {
+  depth: SharedValue<number>;
+  top: number;
+  /** Around the card once it steps back: the app's bar color keeps the status bar readable. */
+  color: string;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const card = useAnimatedStyle(() => ({
+    borderRadius: 12 * depth.value,
+    transform: [{ translateY: top * 0.45 * depth.value }, { scale: 1 - 0.07 * depth.value }],
+  }));
+  return (
+    <View style={[styles.behind, { backgroundColor: color }]}>
+      <Animated.View style={[styles.card, style, card]}>{children}</Animated.View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   host: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.35)' },
@@ -306,11 +441,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    overflow: 'hidden',
   },
+  skirt: { position: 'absolute', left: 0, right: 0, top: '100%', height: 800 },
   grabZone: { alignItems: 'center', justifyContent: 'center', height: 22 },
   grabber: { width: 36, height: 4, borderRadius: 2 },
   body: { paddingHorizontal: 20, gap: 10 },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
+  behind: { flex: 1 },
+  card: { flex: 1, overflow: 'hidden' },
 });

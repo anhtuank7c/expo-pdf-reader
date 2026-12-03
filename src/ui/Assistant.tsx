@@ -1,8 +1,9 @@
-import { useReaderIcons, type ReaderIconName } from 'expo-pdf-reader';
+import { useReaderIcons, type ReaderIconName } from '../index';
 import { useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { SheetScroll, useSheet } from './BottomSheet';
+import { useStrings } from './strings';
 
 export type Colors = { bar: string; fg: string; dim: string; accent: string; onAccent: string; line: string; chip: string; sheet: string; danger: string };
 
@@ -38,8 +39,6 @@ type Props = {
   onClose: () => void;
 };
 
-const range = (p: number[]) => (p.length === 1 ? `Page ${p[0] + 1}` : `Pages ${p[0] + 1}–${p[p.length - 1] + 1}`);
-
 /**
  * The assistant, in a tall bottom sheet: it opens over the lower half of the
  * page (the page stays readable above it, and follows the page references
@@ -48,6 +47,7 @@ const range = (p: number[]) => (p.length === 1 ? `Page ${p[0] + 1}` : `Pages ${p
 export function Assistant(props: Props) {
   const { c, turns, busy, error, pages, selection } = props;
   const { icon } = useReaderIcons();
+  const T = useStrings();
   const sheet = useSheet();
   const [text, setText] = useState('');
   const lastY = useRef(0);
@@ -68,11 +68,11 @@ export function Assistant(props: Props) {
   return (
     <View style={s.root}>
       <View style={s.header}>
-        <Text style={s.title}>Assistant</Text>
+        <Text style={s.title}>{T.assistant}</Text>
         {props.cost > 0 && <Text style={s.cost}>~${props.cost.toFixed(3)}</Text>}
         <View style={s.grow} />
-        {turns.length > 0 && <HeaderButton name="delete" label="Clear the conversation" c={c} onPress={props.onClear} />}
-        <HeaderButton name="close" label="Close the assistant" c={c} onPress={props.onClose} />
+        {turns.length > 0 && <HeaderButton name="delete" label={T.clearConversation} c={c} onPress={props.onClear} />}
+        <HeaderButton name="close" label={T.closeAssistant} c={c} onPress={props.onClose} />
       </View>
 
       <SheetScroll
@@ -84,12 +84,12 @@ export function Assistant(props: Props) {
       >
         {turns.length === 0 && (
           <View style={s.empty}>
-            <Text style={s.emptyTitle}>Ask about what you are reading</Text>
-            <Text style={s.dim}>It can also bookmark a page or write a note for you: just ask.</Text>
-            <Suggestion c={c} label={`Summarize ${range(pages).toLowerCase()}`} onPress={props.onSummary} />
-            {!!selection && <Suggestion c={c} label={`Explain “${selection.slice(0, 40)}${selection.length > 40 ? '…' : ''}”`} onPress={props.onExplain} />}
-            <Suggestion c={c} label="Put a short summary in a note on this page" onPress={() => props.onAsk(`Write a short summary of page ${pages[0] + 1} in a note on that page.`)} />
-            <Suggestion c={c} label="Bookmark the most important page" onPress={() => props.onAsk('Which of these pages matters most? Bookmark it.')} />
+            <Text style={s.emptyTitle}>{T.askAbout}</Text>
+            <Text style={s.dim}>{T.askAboutDetail}</Text>
+            <Suggestion c={c} label={T.summarizePages(pages)} onPress={props.onSummary} />
+            {!!selection && <Suggestion c={c} label={T.explain(`${selection.slice(0, 40)}${selection.length > 40 ? '…' : ''}`)} onPress={props.onExplain} />}
+            <Suggestion c={c} label={T.noteSummary} onPress={() => props.onAsk(T.noteSummaryPrompt(pages[0] + 1))} />
+            <Suggestion c={c} label={T.bookmarkBest} onPress={() => props.onAsk(T.bookmarkBestPrompt)} />
           </View>
         )}
         {turns.map((t, i) => (
@@ -102,7 +102,7 @@ export function Assistant(props: Props) {
             {t.role === 'user' ? (
               <View style={s.mine}>
                 <Text style={s.mineText}>{t.text}</Text>
-                <Text style={s.mineMeta}>{range(t.pages)}</Text>
+                <Text style={s.mineMeta}>{T.pageRange(t.pages)}</Text>
               </View>
             ) : (
               <View style={s.answer}>
@@ -112,8 +112,8 @@ export function Assistant(props: Props) {
                     {icon(d.kind === 'note' ? 'note' : d.kind === 'bookmark' ? 'bookmarked' : 'next', 20, c.accent)}
                     <Pressable style={s.grow} onPress={() => goTo(d.page)}>
                       <Text style={s.doneTitle}>
-                        {d.kind === 'note' ? 'Note' : d.kind === 'bookmark' ? 'Bookmark' : 'Opened'} · page {d.page + 1}
-                        {d.undone ? ' · undone' : ''}
+                        {T.kindOnPage(d.kind === 'note' ? T.kinds.note : d.kind === 'bookmark' ? T.kinds.bookmark : T.opened, d.page + 1)}
+                        {d.undone ? T.undoneSuffix : ''}
                       </Text>
                       {!!d.text && (
                         <Text style={s.dim} numberOfLines={2}>
@@ -123,16 +123,16 @@ export function Assistant(props: Props) {
                     </Pressable>
                     {!!d.id && !d.undone && (
                       <Pressable onPress={() => props.onUndo(d)} hitSlop={10}>
-                        <Text style={s.link}>Undo</Text>
+                        <Text style={s.link}>{T.undo}</Text>
                       </Pressable>
                     )}
                   </View>
                 ))}
                 {!t.failed && (
                   <View style={s.actions}>
-                    <Action c={c} name="note" label="Save as note" onPress={() => props.onSaveNote(t)} />
-                    <Action c={c} name="bookmark" label="Bookmark" onPress={() => props.onBookmark(t.pages[0])} />
-                    {props.canCopy && <Action c={c} name="copy" label="Copy" onPress={() => props.onCopy(t.text)} />}
+                    <Action c={c} name="note" label={T.saveAsNote} onPress={() => props.onSaveNote(t)} />
+                    <Action c={c} name="bookmark" label={T.kinds.bookmark} onPress={() => props.onBookmark(t.pages[0])} />
+                    {props.canCopy && <Action c={c} name="copy" label={T.copy} onPress={() => props.onCopy(t.text)} />}
                   </View>
                 )}
               </View>
@@ -142,14 +142,14 @@ export function Assistant(props: Props) {
         {busy && (
           <View style={s.busy}>
             <ActivityIndicator color={c.accent} />
-            <Text style={s.dim}>Reading {range(pages).toLowerCase()}…</Text>
+            <Text style={s.dim}>{T.readingPages(pages)}</Text>
           </View>
         )}
         {!!error && (
           <View style={s.error}>
             <Text style={[s.grow, { color: c.danger }]}>{error}</Text>
             <Pressable onPress={props.onRetry} hitSlop={8}>
-              <Text style={s.link}>Try again</Text>
+              <Text style={s.link}>{T.tryAgain}</Text>
             </Pressable>
           </View>
         )}
@@ -164,18 +164,18 @@ export function Assistant(props: Props) {
           ))}
           {turns.length > 0 && (
             <Pressable onPress={props.onSummary} disabled={busy} style={s.scope}>
-              <Text style={s.scopeText}>Summarize</Text>
+              <Text style={s.scopeText}>{T.summarize}</Text>
             </Pressable>
           )}
           {turns.length > 0 && !!selection && (
             <Pressable onPress={props.onExplain} disabled={busy} style={s.scope}>
-              <Text style={s.scopeText}>Explain selection</Text>
+              <Text style={s.scopeText}>{T.explainSelection}</Text>
             </Pressable>
           )}
         </ScrollView>
         <View style={s.inputRow}>
-          <TextInput style={s.input} value={text} onChangeText={setText} multiline placeholder={`Ask about ${range(pages).toLowerCase()}`} placeholderTextColor={c.dim} />
-          <Pressable onPress={send} disabled={busy || !text.trim()} style={[s.send, (busy || !text.trim()) && { opacity: 0.35 }]} accessibilityLabel="Send">
+          <TextInput style={s.input} value={text} onChangeText={setText} multiline placeholder={T.askAboutPages(pages)} placeholderTextColor={c.dim} />
+          <Pressable onPress={send} disabled={busy || !text.trim()} style={[s.send, (busy || !text.trim()) && { opacity: 0.35 }]} accessibilityLabel={T.send}>
             {icon('send', 22, c.onAccent)}
           </Pressable>
         </View>

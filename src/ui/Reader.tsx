@@ -11,8 +11,8 @@ import {
   copyText,
   type AutoScrollEvent,
   getPreferences,
+  localPdfs,
   onFileProgress,
-  detectText,
   ReaderIconsProvider,
   searchDocument,
   setNavigationBar,
@@ -21,7 +21,6 @@ import {
   type ReaderIconName,
   type ReaderIcons,
   type SearchHit,
-  localPdfs,
   PdfReaderView,
   ReflowReader,
   setImmersive,
@@ -43,19 +42,20 @@ import {
   type PdfSignature,
   type PdfSource,
   type HistoryState,
-  type UndoStep,
-} from 'expo-pdf-reader';
+} from '../index';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 
 import { BottomSheet, SheetScroll } from './BottomSheet';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { READER_STRINGS, StringsProvider, useStrings, type ReaderStrings } from './strings';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Animated, BackHandler, I18nManager, Platform, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useReaderStatusBar } from './statusBar';
-import { SERIF } from './theme';
+
+const SERIF = Platform.OS === 'ios' ? 'ui-serif' : 'serif';
 
 /** Colors of notes written on the page. */
 const NOTE_COLORS = ['#FFD54F', '#AED581', '#F48FB1', '#81D4FA', '#CE93D8'];
@@ -63,25 +63,110 @@ const NOTE_COLORS = ['#FFD54F', '#AED581', '#F48FB1', '#81D4FA', '#CE93D8'];
 /** A note being written or edited: a new one at (x, y) of a page, or an existing note or highlight. */
 type NoteDraft = { page: number; x: number; y: number; annotation?: Annotation; text: string; color: string };
 
+/** The groups of tools, as tabs under the title. */
+export type ReaderSection = 'read' | 'annotate' | 'sign';
+
+/**
+ * What the reader offers. Everything is on, except what needs a server of
+ * yours: the assistant (`askAssistant`) and the backup (`Annotations.sync`).
+ */
+export type ReaderFeatures = {
+  /** The Annotate tab: highlights, the pen, notes. */
+  annotate?: boolean;
+  /** The Fill & Sign tab: signatures by hand and with a certificate. */
+  sign?: boolean;
+  /** Ask AI: the bottom bar, and "Ask" on selected text. Off by default. */
+  assistant?: boolean;
+  /** "Back up notes and bookmarks" in More. Off by default. */
+  backup?: boolean;
+  search?: boolean;
+  /** Contents, bookmarks and notes. */
+  contents?: boolean;
+  autoScroll?: boolean;
+  /** The text laid out again for the screen (ReflowReader). */
+  textView?: boolean;
+  /** The View sheet (colors, layout, rotation…). */
+  viewSettings?: boolean;
+};
+
+/** Where the reader is, for the app's own buttons. Pages count from 0. */
+export type ReaderContext = {
+  page: number;
+  pageCount: number | null;
+  /** The document's key (for Annotations…), once it is open. */
+  docKey: string | null;
+  section: ReaderSection;
+  view: PdfReaderViewRef | null;
+  /** Shows a short message at the bottom. */
+  say: (text: string) => void;
+  /** Shows or hides the bars. */
+  setFullScreen: (on: boolean) => void;
+  close: () => void;
+};
+
+/** A button of the app's own: in the title bar, the More sheet, or a tab's bottom bar. */
+export type ReaderAction = {
+  key: string;
+  /** One of the reader's icons, or a function drawing one at a size and color. */
+  icon: ReaderIconName | ((size: number, color: string) => ReactNode);
+  label: string;
+  /** Under the label, in the More sheet. */
+  detail?: string;
+  onPress: (reader: ReaderContext) => void;
+};
+
+/** The reader's choices, kept on the phone between documents. */
+export type ReaderSettings = {
+  theme: Look | 'auto';
+  mode: 'vertical' | 'horizontal';
+  /** Vertical, one page at a time. */
+  snap: boolean;
+  fontSize: number;
+  serif: boolean;
+  keepAwake: boolean;
+  minimap: boolean;
+  detect: boolean;
+  /** Notes on the page: a small icon, or a card with their text. */
+  noteDisplay: 'icon' | 'text';
+  /** Turns with the phone, or stays upright or sideways. */
+  rotation: 'auto' | 'portrait' | 'landscape';
+  /** Sideways, the bars go away by themselves (they take too much of a short screen). */
+  landscapeFull: boolean;
+};
+
 export type ReaderProps = {
   title: string;
   source: PdfSource;
   initialPage?: number;
   /** Overrides the reader's saved layout. */
   initialMode?: 'vertical' | 'horizontal';
-  /** Turns 30 pages forward then back by itself (for measuring frames). */
-  tour?: boolean;
-  /** Jumps this many pages forward 3 s after opening (for testing). */
-  jump?: number;
-  /** Scripted checks without touching the screen: annotate, sign, verify, ink, reflow, ui. */
-  demo?: string;
-  /** A .p12 to sign with (the demo, and when no Android certificate is chosen). */
+  /** What the reader offers (see ReaderFeatures). */
+  features?: ReaderFeatures;
+  /** The words of the reader: any of READER_STRINGS, in another language or other words. */
+  strings?: Partial<ReaderStrings>;
+  /** The choices a new reader starts with (later the person's own are kept). */
+  defaults?: Partial<ReaderSettings>;
+  /** Keeps the person's choices on the phone (getPreferences). Default true. */
+  persist?: boolean;
+  /** Fixed by the app: the rotation, and whether sideways is full screen; their settings are then hidden. */
+  rotation?: ReaderSettings['rotation'];
+  landscapeFullScreen?: boolean;
+  /** Buttons of the app's own in the title bar, before Search. */
+  headerActions?: ReaderAction[];
+  /** Items of the app's own in the More sheet. */
+  menuItems?: ReaderAction[];
+  /** Buttons of the app's own at the end of a tab's bottom bar. */
+  tools?: Partial<Record<ReaderSection, ReaderAction[]>>;
+  /** Drawn over the pages, under the bars: anything of the app's own. */
+  renderOverlay?: (reader: ReaderContext) => ReactNode;
+  /** The page view inside, for everything of its API (search, outline, annotations…). */
+  viewRef?: RefObject<PdfReaderViewRef | null>;
+  onPageChange?: (page: number, pageCount: number) => void;
+  /** A .p12 to sign with when no certificate of the phone is chosen. */
   p12?: { path: string; password: string };
-  /** Opens another file (a signed copy). */
+  /** Opens another file (a signed copy). Without it, signing and writing into the PDF still make the copy. */
   onOpenFile?: (path: string, title: string) => void;
-  /** Where results of the demo go (the computer, through the sample server). */
-  report?: (body: object) => void;
-  /** Signs in again (when the server was off at start). */
+  /** Called before the assistant or the backup talks to the server (to sign in again). */
   signIn?: () => Promise<unknown>;
   /** Replaces some of the icons (an element, an SVG component, an image, or a function of size and color). */
   icons?: ReaderIcons;
@@ -94,30 +179,21 @@ export type ReaderProps = {
   /** The document is on screen (or failed to open). */
   onReady?: () => void;
   onClose: () => void;
+  /** @internal Turns 30 pages forward then back by itself (for measuring frames). */
+  tour?: boolean;
+  /** @internal Jumps this many pages forward 3 s after opening (for testing). */
+  jump?: number;
+  /** @internal Scripted checks without touching the screen: annotate, sign, verify, ink, reflow, ui. */
+  demo?: string;
+  /** @internal Where results of the demo go. */
+  report?: (body: object) => void;
 };
 
-import { PATTERN_CASES } from './patternCases';
-
 const COLORS = ['#FFEB3B', '#A5D6A7', '#F8BBD0', '#90CAF9'];
-/** The pen's inks: blue first (a signature), then dark to light. */
-const INKS: { color: string; name: string }[] = [
-  { color: '#0D47A1', name: 'Blue' },
-  { color: '#212121', name: 'Black' },
-  { color: '#616161', name: 'Gray' },
-  { color: '#C62828', name: 'Red' },
-  { color: '#AD1457', name: 'Pink' },
-  { color: '#6A1B9A', name: 'Purple' },
-  { color: '#1E88E5', name: 'Sky' },
-  { color: '#00897B', name: 'Teal' },
-  { color: '#2E7D32', name: 'Green' },
-  { color: '#F9A825', name: 'Yellow' },
-  { color: '#EF6C00', name: 'Orange' },
-  { color: '#6D4C41', name: 'Brown' },
-];
-const INK = INKS.map((i) => i.color);
+/** The pen's inks: blue first (a signature), then dark to light (their names are in the strings). */
+const INK = ['#0D47A1', '#212121', '#616161', '#C62828', '#AD1457', '#6A1B9A', '#1E88E5', '#00897B', '#2E7D32', '#F9A825', '#EF6C00', '#6D4C41'];
 /** Pen sizes, a part of the page width: fine to bold. */
 const INK_WIDTHS = [0.0015, 0.0025, 0.004, 0.006, 0.009];
-const INK_WIDTH_NAMES = ['Extra fine', 'Fine', 'Medium', 'Bold', 'Extra bold'];
 /** A signature by hand: fine blue. */
 const SIGN_WIDTH = INK_WIDTHS[1];
 
@@ -150,28 +226,10 @@ const PALETTES: Record<Look, Palette> = {
   night: { bar: '#1e1f22', fg: '#e8eaed', dim: '#9aa0a6', accent: '#8ab4f8', onAccent: '#1e1f22', line: '#3c4043', chip: '#2d2e31', sheet: '#232427', page: '#0e0e10', danger: '#f28b82' },
 };
 
-const LOOK_NAMES: Record<Look | 'auto', string> = { day: 'Day', sepia: 'Sepia', night: 'Night', auto: 'Auto' };
-
-/** The reader's choices, kept on the phone between documents. */
-type Prefs = {
-  theme: Look | 'auto';
-  mode: 'vertical' | 'horizontal';
-  /** Vertical, one page at a time. */
-  snap: boolean;
-  fontSize: number;
-  serif: boolean;
-  keepAwake: boolean;
-  minimap: boolean;
-  detect: boolean;
-  /** Notes on the page: a small icon, or a card with their text. */
-  noteDisplay: 'icon' | 'text';
+type Prefs = ReaderSettings & {
   /** Documents read right to left (Arabic, Hebrew…), by document key; others follow the app's direction. */
   rtlDocs: string[];
   ltrDocs: string[];
-  /** Turns with the phone, or stays upright or sideways. */
-  rotation: 'auto' | 'portrait' | 'landscape';
-  /** Sideways, the bars go away by themselves (they take too much of a short screen). */
-  landscapeFull: boolean;
 };
 const DEFAULT_PREFS: Prefs = { theme: 'day', mode: 'vertical', snap: false, fontSize: 17, serif: true, keepAwake: true, minimap: true, detect: true, noteDisplay: 'icon', rtlDocs: [], ltrDocs: [], rotation: 'auto', landscapeFull: true };
 
@@ -185,7 +243,7 @@ function resolveLook(theme: Prefs['theme']): Look {
   return h >= 19 || h < 6 ? 'night' : 'day';
 }
 
-type Section = 'read' | 'annotate' | 'sign';
+type Section = ReaderSection;
 
 type Sheet =
   | { kind: 'annotation'; annotation: Annotation }
@@ -207,26 +265,47 @@ const TITLE_ROW = 52;
 const TABS_ROW = 44;
 const BOTTOM_ROW = 62;
 
-/** A reading screen around PdfReaderView, with its tools. `icons` replaces any of its icons. */
+const ALL: Required<ReaderFeatures> = { annotate: true, sign: true, assistant: false, backup: false, search: true, contents: true, autoScroll: true, textView: true, viewSettings: true };
+
+/**
+ * A whole reading screen around PdfReaderView: the title bar, the tabs of
+ * tools, the sheets (contents, view, signatures, links), the assistant.
+ * `features` turns parts off, `strings` translates it, `palettes` colors it,
+ * `icons` replaces its icons, and `headerActions`, `menuItems`, `tools` and
+ * `renderOverlay` add the app's own.
+ */
 export function Reader(props: ReaderProps) {
+  const s = props.strings;
+  // Pass the same object while the language stays (a constant, or kept with useMemo).
+  const strings = useMemo(() => ({ ...READER_STRINGS, ...s }), [s]);
   return (
     <ReaderIconsProvider icons={props.icons}>
-      <ReaderScreen {...props} />
+      <StringsProvider value={strings}>
+        <ReaderScreen {...props} />
+      </StringsProvider>
     </ReaderIconsProvider>
   );
 }
 
 type Search = { query: string; hits: SearchHit[]; current: number; searched: number; done: boolean };
 
-function ReaderScreen({ title, source, initialPage, initialMode, tour = false, jump = 0, demo, p12, onOpenFile, report, signIn, palettes, onReady, onClose }: ReaderProps) {
+function ReaderScreen({ title, source, initialPage, initialMode, tour = false, jump = 0, demo, p12, onOpenFile, report, signIn, palettes, onReady, onClose, ...more }: ReaderProps) {
+  const T = useStrings();
+  const has = { ...ALL, ...more.features };
   const { icon } = useReaderIcons();
   const ref = useRef<PdfReaderViewRef>(null);
-  const [prefs, setPrefs] = useState<Prefs>(() => getPreferences(DEFAULT_PREFS));
+  const persist = more.persist ?? true;
+  const [saved, setPrefs] = useState<Prefs>(() => {
+    const start = { ...DEFAULT_PREFS, ...more.defaults };
+    return persist ? getPreferences(start) : start;
+  });
+  // What the app fixed is not the person's to change.
+  const prefs: Prefs = { ...saved, ...(more.rotation && { rotation: more.rotation }), ...(more.landscapeFullScreen != null && { landscapeFull: more.landscapeFullScreen }) };
   const setPref = (p: Partial<Prefs>) =>
     setPrefs((cur) => {
       const next = { ...cur, ...p };
       // Scripted checks (demo) do not touch the saved choices.
-      if (!demo) setPreferences(next);
+      if (!demo && persist) setPreferences(next);
       return next;
     });
   const [modeOverride, setModeOverride] = useState(initialMode);
@@ -250,7 +329,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   // A small phone: the bar shows its icons without names.
   const narrow = screen.width < 360;
   const landscape = screen.width > screen.height;
-  const topH = insets.top + TITLE_ROW + TABS_ROW;
+  /** The tabs, when there is more than one group of tools. */
+  const sections = (['read', 'annotate', 'sign'] as const).filter((x) => x === 'read' || (x === 'annotate' ? has.annotate : has.sign));
+  const topH = insets.top + TITLE_ROW + (sections.length > 1 ? TABS_ROW : 0);
   const bottomH = BOTTOM_ROW + insets.bottom;
 
   const [page, setPage] = useState(initialPage ?? 0);
@@ -341,13 +422,13 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         const a = d.annotation;
         if (a.kind === 'note' && !text) {
           await Annotations.remove(a.id);
-          say('Empty note deleted', true);
+          say(T.emptyNoteDeleted, true);
         } else if (text !== (a.note ?? '') || d.color.toUpperCase() !== a.color.toUpperCase()) {
           await Annotations.put({ ...a, note: text, color: d.color });
         }
       } else if (text && doc) {
         await Annotations.put({ doc: doc.key, page: d.page, kind: 'note', x: d.x, y: d.y, note: text, color: d.color });
-        say(`Note added on page ${d.page + 1}`, true);
+        say(T.noteAdded(d.page + 1), true);
       }
     } catch (e) {
       fail(e);
@@ -359,10 +440,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     if (!a) return;
     if (a.kind === 'note') {
       await Annotations.remove(a.id);
-      say('Note deleted', true);
+      say(T.noteDeleted, true);
     } else {
       await Annotations.put({ ...a, note: '' });
-      say('Note removed from the highlight', true);
+      say(T.noteRemovedFromHighlight, true);
     }
   };
 
@@ -371,14 +452,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     setToast(t);
     setTimeout(() => setToast((cur) => (cur === t ? null : cur)), kind === 'error' ? 6000 : undo ? 8000 : 3500);
   }, []);
-  const fail = useCallback((e: unknown) => say(readable(e), false, 'error'), [say]);
+  const readable = useCallback((e: unknown) => message(e, T), [T]);
+  const fail = useCallback((e: unknown) => say(readable(e), false, 'error'), [say, readable]);
   /** Runs an action and says how it went; the action returns what to say. */
   const act = async (what: string, run: () => Promise<{ text: string; undo?: Toast['undo'] }>) => {
     try {
       const r = await run();
       say(r.text, r.undo, 'done');
     } catch (e) {
-      say(`${what} failed: ${readable(e)}`, false, 'error');
+      say(T.failed(what, readable(e)), false, 'error');
     }
   };
 
@@ -451,7 +533,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       setGoTo('');
       setSheet(null);
       jumpTo(n - 1);
-    } else say(`Pages go from 1 to ${count ?? 1}`);
+    } else say(T.pagesGoFrom(count ?? 1));
   };
 
   const closeSearch = () => {
@@ -554,9 +636,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       const r = await Annotations.undo(doc.key);
       if (!r) return;
       if (r.reopen) {
-        say(r.action === 'sign' ? 'Signature undone: the signed draft was deleted' : 'Handwriting taken out of the PDF: the copy was deleted');
-        onOpenFile?.(r.reopen, title.replace(/ \((signed|handwritten|signed by hand)\)$/, ''));
-      } else say(`Undone: ${describeStep(r)}`);
+        say(r.action === 'sign' ? T.signatureUndone : T.handwritingUndone);
+        onOpenFile?.(r.reopen, baseTitle);
+      } else say(T.undoneStep(T.step(r)));
     } catch (e) {
       fail(e);
     }
@@ -564,15 +646,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const redo = async () => {
     if (!doc) return;
     const r = await Annotations.redo(doc.key);
-    if (r) say(`Redone: ${describeStep(r)}`);
+    if (r) say(T.redoneStep(T.step(r)));
   };
 
   const toggleBookmark = async () => {
     if (!doc) return;
-    await act('Bookmark', async () => {
+    await act(T.actions.bookmark, async () => {
       const on = await Annotations.toggleBookmark(doc.key, page);
       void refreshList();
-      return { text: on ? `Page ${page + 1} bookmarked` : `Bookmark of page ${page + 1} removed`, undo: true };
+      return { text: on ? T.bookmarked(page + 1) : T.bookmarkRemoved(page + 1), undo: true };
     });
   };
 
@@ -607,11 +689,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     setSheet({ kind: 'signed' });
   };
   const clearSignatures = (which: Annotation[]) =>
-    act('Clear', async () => {
+    act(T.actions.clear, async () => {
       await ref.current?.endSignatureEdit();
       await Annotations.removeAll(doc!.key, which.map((a) => a.id));
       await refreshList();
-      return { text: which.length === 1 ? '1 deleted' : `${which.length} deleted`, undo: true };
+      return { text: T.deleted(which.length), undo: true };
     });
   /** The signatures (only them) become part of a copy of the PDF, which opens. */
   const writeSignatures = async (which: Annotation[]) => {
@@ -621,11 +703,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     setSigningByHand(false);
     await ref.current?.endSignatureEdit();
     const output = copyName('ink');
-    setWorking({ text: 'Writing into the PDF…', done: 0 });
+    setWorking({ text: T.writing, done: 0 });
     try {
       await writeInkToPdf(path, output, doc.key, which.map((a) => a.id));
-      say('Written into the PDF');
-      onOpenFile?.(output, `${title.replace(/ \((signed|handwritten|signed by hand)\)$/, '')} (signed by hand)`);
+      say(T.written);
+      onOpenFile?.(output, T.copyTitle(baseTitle, 'signedByHand'));
     } catch (e) {
       fail(e);
     } finally {
@@ -636,14 +718,14 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     // Read now: a stroke just written may not be in the list yet.
     const now = (await Annotations.list(doc!.key)).filter(isSignature);
     if (now.length) await writeSignatures(now);
-    else say('Nothing signed yet');
+    else say(T.nothingSigned);
   };
   const revert = async (o: FileOrigin) => {
     setSheet(null);
     try {
       const back = await revertFile(o.path);
-      say(o.action === 'sign' ? 'Signature removed' : 'The signatures can be moved or deleted again');
-      onOpenFile?.(back, title.replace(/ \((signed|handwritten|signed by hand)\)$/, ''));
+      say(o.action === 'sign' ? T.signatureRemoved : T.signaturesFree);
+      onOpenFile?.(back, baseTitle);
     } catch (e) {
       fail(e);
     }
@@ -671,6 +753,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jump, count]);
 
+  /** The title without what a copy adds to it: " (signed)". */
+  const baseTitle = [T.copyTitle('', 'signed'), T.copyTitle('', 'signedByHand'), ' (handwritten)'].reduce((x, end) => (end && x.endsWith(end) ? x.slice(0, -end.length) : x), title);
   /** A copy next to the file: name-signed-123456.pdf */
   const copyName = (suffix: string) => path!.replace(/(-(signed|ink)-\d+)*\.pdf$/i, '') + `-${suffix}-${Date.now() % 1_000_000}.pdf`;
 
@@ -683,8 +767,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     const left = Math.min(Math.max(x - w / 2, 0.02), 0.98 - w);
     const top = Math.min(Math.max(y - h / 2, 0.02), 0.98 - h);
     const output = copyName('signed');
-    const base = { page: p, rect: [left, top, left + w, top + h] as [number, number, number, number], reason: 'Xác nhận nội dung', location: 'Việt Nam', doc: doc?.key };
-    const r = await signPdf(path, output, cert.alias ? { ...base, alias: cert.alias } : { ...base, pkcs12: cert.pkcs12!, password: cert.password ?? '' });
+    const base = { page: p, rect: [left, top, left + w, top + h] as [number, number, number, number], reason: T.signReason || undefined, location: T.signLocation || undefined, doc: doc?.key };
+    const stamp = { ...base, stampLabels: T.stamp };
+    const r = await signPdf(path, output, cert.alias ? { ...stamp, alias: cert.alias } : { ...stamp, pkcs12: cert.pkcs12!, password: cert.password ?? '' });
     return { output, signer: r.signer };
   };
 
@@ -943,8 +1028,6 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           report?.({ demo, steps });
           await wait(3000);
           setMode('vertical', false);
-        } else if (demo === 'detect') {
-          report?.({ demo, results: PATTERN_CASES.map(([text, want]) => ({ text, want, got: detectText(text).map((f) => `${f.kind}:${f.value}`) })) });
         } else if (demo === 'sync') {
           report?.({ demo, sync: await Annotations.sync(), local: (await Annotations.list(doc.key)).length });
         } else if (demo === 'reflow') {
@@ -1034,7 +1117,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         }
       }
       if (done.length) void refreshList();
-      const text = r.refused ? 'The assistant declined to answer this.' : r.answer;
+      const text = r.refused ? T.declined : r.answer;
       setChat((cur) => ({ ...cur, turns: [...cur.turns, { role: 'assistant', text, pages: opts.pages, done, failed: r.refused }], busy: false, cost: cur.cost + r.costUsd }));
     } catch (e) {
       if (chatId.current === id) setChat((cur) => ({ ...cur, busy: false, error: readable(e) }));
@@ -1044,9 +1127,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const onSelectionAction = async (a: string) => {
     if (!selection) return;
     if (a === 'copy') {
-      await act('Copy', async () => {
+      await act(T.copy, async () => {
         copyText(selection.text);
-        return { text: 'Copied' };
+        return { text: T.copied };
       });
       await ref.current?.clearSelection();
     } else if (a === 'note') {
@@ -1057,7 +1140,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       await ref.current?.clearSelection();
       lastSelection.current = text;
       openAssistant();
-      void runAI({ pages: [selection.page], task: 'explain', label: `Explain “${text.slice(0, 60)}”` });
+      void runAI({ pages: [selection.page], task: 'explain', label: T.explain(text.slice(0, 60)) });
     } else {
       await ref.current?.highlightSelection(a);
     }
@@ -1065,19 +1148,23 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
 
   /* --- render -------------------------------------------------------------------------- */
 
-  const canSign = !!doc?.isFile;
+  const canSign = !!doc?.isFile && has.sign;
   const hasSignatures = !!doc && doc.signatures > 0;
+  const context: ReaderContext = { page, pageCount: count, docKey: doc?.key ?? null, section, view: ref.current, say: (x) => say(x), setFullScreen: (on) => setChrome(!on), close: onClose };
+  const glyph = (i: ReaderAction['icon'], size: number, color: string, filled?: boolean) => (typeof i === 'function' ? i(size, color) : icon(i, size, color, filled));
   const topY = shown.interpolate({ inputRange: [0, 1], outputRange: [-topH, 0] });
   const bottomY = shown.interpolate({ inputRange: [0, 1], outputRange: [bottomH + 80, 0] });
   const above = chrome ? bottomH : insets.bottom;
 
-  type BarItem = { icon: ReaderIconName; label: string; on?: boolean; off?: boolean; onPress: () => void };
-  const bottomItems: (BarItem & { pair?: BarItem })[] =
-    section === 'read'
+  type BarItem = { key: string; icon: ReaderIconName | ((size: number, color: string) => ReactNode); label: string; on?: boolean; off?: boolean; onPress: () => void };
+  const yes = <X,>(on: boolean, items: X[]) => (on ? items : []);
+  const bottomItems: (BarItem & { pair?: BarItem })[] = [
+    ...(section === 'read'
       ? [
-          {
-            icon: auto ? 'stop' : 'autoScroll',
-            label: auto ? 'Stop' : 'Auto scroll',
+          ...yes(has.autoScroll, [{
+            key: 'auto',
+            icon: auto ? ('stop' as const) : ('autoScroll' as const),
+            label: auto ? T.stop : T.autoScroll,
             on: auto,
             onPress: () => {
               if (auto) return setAuto(false);
@@ -1085,48 +1172,52 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               setAuto(true);
               setChrome(false);
             },
-          },
-          {
-            icon: 'ai',
-            label: 'Ask AI',
+          }]),
+          ...yes(has.assistant, [{
+            key: 'ai',
+            icon: 'ai' as const,
+            label: T.askAI,
             off: !doc?.allowAI,
             onPress: () => {
-              if (!doc?.allowAI) return say('The publisher does not allow the AI assistant on this book');
+              if (!doc?.allowAI) return say(T.aiNotAllowed);
               openAssistant();
             },
-          },
-          { icon: 'bookmarks', label: bookmarks.length ? `Bookmarks ${bookmarks.length}` : 'Bookmarks', onPress: openBookmarks },
+          }]),
+          ...yes(has.contents, [{ key: 'bookmarks', icon: 'bookmarks' as const, label: bookmarks.length ? T.bookmarksCount(bookmarks.length) : T.bookmarks, onPress: openBookmarks }]),
         ]
       : section === 'annotate'
         ? [
             {
-              icon: 'highlight',
-              label: 'Highlight',
+              key: 'highlight',
+              icon: 'highlight' as const,
+              label: T.highlight,
               onPress: async () => {
                 if (selection) await ref.current?.highlightSelection(COLORS[0]);
-                else say('Long press a word, drag the handles, then pick a color');
+                else say(T.highlightHint);
               },
             },
             {
-              icon: 'pen',
-              label: 'Pen',
+              key: 'pen',
+              icon: 'pen' as const,
+              label: T.pen,
               on: tool === 'ink' && !signingByHand,
               onPress: () => {
                 setSigningByHand(false);
                 setTool(tool === 'ink' ? 'none' : 'ink');
               },
             },
-            { icon: 'note', label: 'Note', on: tool === 'note', onPress: () => setTool(tool === 'note' ? 'none' : 'note') },
-            { icon: 'bookmarks', label: 'Bookmarks', onPress: openBookmarks },
-            { icon: 'undo', label: 'Undo', off: !history?.canUndo, onPress: undo, pair: { icon: 'redo', label: 'Redo', off: !history?.canRedo, onPress: redo } },
+            { key: 'note', icon: 'note' as const, label: T.note, on: tool === 'note', onPress: () => setTool(tool === 'note' ? 'none' : 'note') },
+            ...yes(has.contents, [{ key: 'bookmarks', icon: 'bookmarks' as const, label: T.bookmarks, onPress: openBookmarks }]),
+            { key: 'undo', icon: 'undo' as const, label: T.undo, off: !history?.canUndo, onPress: undo, pair: { key: 'redo', icon: 'redo' as const, label: T.redo, off: !history?.canRedo, onPress: redo } },
           ]
         : [
             ...(canSign
               ? [
-                  { icon: 'signByHand' as const, label: 'Sign', on: signingByHand, onPress: openMySignatures },
+                  { key: 'sign', icon: 'signByHand' as const, label: T.sign, on: signingByHand, onPress: openMySignatures },
                   {
+                    key: 'certificate',
                     icon: 'certificate' as const,
-                    label: 'Certificate',
+                    label: T.certificate,
                     on: !!placing,
                     onPress: async () => {
                       setTool('none');
@@ -1134,14 +1225,16 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       const alias = await chooseCertificate();
                       if (alias) setPlacing({ alias });
                       else if (p12) setPlacing({ pkcs12: p12.path, password: p12.password });
-                      else say('No certificate chosen');
+                      else say(T.noCertificate);
                     },
                   },
                 ]
               : []),
-            { icon: 'verify' as const, label: signed.length + (doc?.signatures ?? 0) + origin.filter((o) => o.action === 'handwriting').length ? `Signed ${signed.length + (doc?.signatures ?? 0) + origin.filter((o) => o.action === 'handwriting').reduce((n, o) => n + o.pages.length, 0)}` : 'Signed', onPress: openSigned },
-            ...(canSign ? [{ icon: 'undo' as const, label: 'Undo', off: !history?.canUndo, onPress: undo }] : []),
-          ];
+            { key: 'signed', icon: 'verify' as const, label: signed.length + (doc?.signatures ?? 0) + origin.filter((o) => o.action === 'handwriting').length ? T.signedCount(signed.length + (doc?.signatures ?? 0) + origin.filter((o) => o.action === 'handwriting').reduce((n, o) => n + o.pages.length, 0)) : T.signed, onPress: openSigned },
+            ...(canSign ? [{ key: 'undo', icon: 'undo' as const, label: T.undo, off: !history?.canUndo, onPress: undo }] : []),
+          ]),
+    ...(more.tools?.[section] ?? []).map((a) => ({ key: `app-${a.key}`, icon: a.icon, label: a.label, onPress: () => a.onPress(context) })),
+  ];
 
   const draft = history?.undo?.kind === 'file' && history.undo.file === path ? history.undo : null;
 
@@ -1161,15 +1254,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             const u = toast.undo;
             setToast(null);
             if (typeof u !== 'function') return void undo();
-            await act('Undo', async () => {
+            await act(T.actions.undo, async () => {
               await u();
               void refreshList();
-              return { text: 'Undone' };
+              return { text: T.undone };
             });
           }}
           hitSlop={10}
         >
-          <Text style={styles.toastAction}>Undo</Text>
+          <Text style={styles.toastAction}>{T.undo}</Text>
         </Pressable>
       )}
     </View>
@@ -1179,7 +1272,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     <View style={[styles.screen, { backgroundColor: c.page }]}>
       <StatusBar style={look === 'night' ? 'light' : 'dark'} hidden={!chrome} />
       <PdfReaderView
-        ref={ref}
+        ref={(v) => {
+          ref.current = v;
+          if (more.viewRef) more.viewRef.current = v;
+        }}
+        labels={T.pageLabels}
         style={StyleSheet.absoluteFill}
         source={source}
         mode={mode}
@@ -1188,7 +1285,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         bookmarkCorner={chrome && !auto}
         onBookmarkToggle={(e) => {
           void refreshList();
-          say(e.bookmarked ? `Page ${e.page + 1} bookmarked` : `Bookmark of page ${e.page + 1} removed`, true);
+          say(e.bookmarked ? T.bookmarked(e.page + 1) : T.bookmarkRemoved(e.page + 1), true);
         }}
         initialPage={initialPage}
         tool={placing ? 'place' : tool}
@@ -1197,7 +1294,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         signatureEditing={section === 'sign' && canSign && !placing}
         onSignatureEdit={(e) => {
           setHeld(e.id);
-          if (e.deleted) say('Signature deleted', true);
+          if (e.deleted) say(T.signatureDeleted, true);
         }}
         autoScroll={auto}
         pageTheme={look}
@@ -1220,7 +1317,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           if (e.finished) {
             setAuto(false);
             setChrome(true);
-            say('The end');
+            say(T.theEnd);
           }
         }}
         onLoad={(e) => {
@@ -1231,12 +1328,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           // Files are the reader's own; a book of the server says so in its license.
           setDoc({ key: e.docKey, isFile: e.isFile, signatures: e.signatureCount, allowAI: e.isFile || !!(r && 'allowAI' in r && r.allowAI), canCopy: e.isFile || !!(r && 'canCopy' in r && r.canCopy) });
           const parts: string[] = [];
-          if (r && 'kind' in r) parts.push(`License: ${r.kind}${r.kind === 'rental' ? ` until ${new Date(r.rentalEndsAt).toLocaleDateString()}` : ''}`);
-          parts.push(`${e.pageCount} pages, ${e.readPages} read`);
-          if (e.signatureCount) parts.push(`${e.signatureCount} digital signature${e.signatureCount > 1 ? 's' : ''}`);
+          if (r && 'kind' in r) parts.push(T.license(r.kind, r.kind === 'rental' ? new Date(r.rentalEndsAt) : null));
+          parts.push(T.pagesRead(e.pageCount, e.readPages));
+          if (e.signatureCount) parts.push(T.signatureCount(e.signatureCount));
           setInfo(parts);
         }}
-        onPageChange={(e) => setPage(e.page)}
+        onPageChange={(e) => {
+          setPage(e.page);
+          more.onPageChange?.(e.page, e.pageCount);
+        }}
         onError={(e) => {
           setError(e.message);
           onReady?.();
@@ -1259,12 +1359,12 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           if (placing) {
             const cert = placing;
             setPlacing(null);
-            setWorking({ text: 'Signing…', done: 0 });
+            setWorking({ text: T.signing, done: 0 });
             try {
               const s = await signAt(e.page, e.x, e.y, cert);
               if (s) {
-                say(`Signed by ${s.signer}`);
-                onOpenFile?.(s.output, `${title} (signed)`);
+                say(T.signedBy(s.signer));
+                onOpenFile?.(s.output, T.copyTitle(baseTitle, 'signed'));
               }
             } catch (err) {
               fail(err);
@@ -1273,7 +1373,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             }
           } else if (e.long && tool === 'none') {
             // Nothing to select here (a picture, a scan, a margin).
-            say('No text here to select. To put a note anywhere: Annotate → Note');
+            if (has.annotate) say(T.noTextHere);
           } else if (tool === 'note') {
             setNoteEdit({ page: e.page, x: e.x, y: e.y, text: '', color: NOTE_COLORS[0] });
           } else if (tool === 'none') {
@@ -1298,11 +1398,13 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         />
       )}
 
-      {selection && !noteEdit && <SelectionBar anchor={selection.anchor} canCopy={selection.canCopy} allowAI={!!doc?.allowAI} onAction={onSelectionAction} />}
+      {more.renderOverlay?.(context)}
+
+      {selection && !noteEdit && (has.annotate || selection.canCopy || (has.assistant && !!doc?.allowAI)) && <SelectionBar anchor={selection.anchor} canCopy={selection.canCopy} allowAI={has.assistant && !!doc?.allowAI} canNote={has.annotate} onAction={onSelectionAction} />}
 
       {(placing || tool === 'note') && (
         <View style={[styles.hint, { top: topH + 10 }]}>
-          <Text style={styles.hintText}>{placing ? 'Tap where the signature goes' : 'Tap the page to place a note'}</Text>
+          <Text style={styles.hintText}>{placing ? T.tapToSign : T.tapToNote}</Text>
           <Pressable
             hitSlop={8}
             onPress={() => {
@@ -1310,7 +1412,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               setTool('none');
             }}
           >
-            <Text style={styles.link}>Cancel</Text>
+            <Text style={styles.link}>{T.cancel}</Text>
           </Pressable>
         </View>
       )}
@@ -1331,17 +1433,17 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             </View>
           )}
           <Text style={styles.autoText} numberOfLines={2}>
-            {autoInfo?.secondsLeft != null ? `Next page in ${clock(autoInfo.secondsLeft)}\n` : ''}
+            {autoInfo?.secondsLeft != null ? `${T.nextPageIn(clock(autoInfo.secondsLeft))}\n` : ''}
             {autoInfo
               ? autoInfo.wordsOnPage != null
-                ? `${Math.round(autoInfo.wordsPerMinute)} words/min`
-                : `${Math.round(autoInfo.secondsPerPage)} s per page`
-              : 'Auto scroll'}
+                ? T.wordsPerMinute(Math.round(autoInfo.wordsPerMinute))
+                : T.secondsPerPage(Math.round(autoInfo.secondsPerPage))
+              : T.autoScroll}
           </Text>
-          <Pressable onPress={() => void ref.current?.nudgePace(1 / 1.15).catch(() => {})} style={styles.autoHit} accessibilityLabel="Slower">
+          <Pressable onPress={() => void ref.current?.nudgePace(1 / 1.15).catch(() => {})} style={styles.autoHit} accessibilityLabel={T.slower}>
             {icon('slower', 22, '#8ab4f8')}
           </Pressable>
-          <Pressable onPress={() => void ref.current?.nudgePace(1.15).catch(() => {})} style={styles.autoHit} accessibilityLabel="Faster">
+          <Pressable onPress={() => void ref.current?.nudgePace(1.15).catch(() => {})} style={styles.autoHit} accessibilityLabel={T.faster}>
             {icon('faster', 22, '#8ab4f8')}
           </Pressable>
           <Pressable
@@ -1350,7 +1452,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               setChrome(true);
             }}
             style={styles.autoHit}
-            accessibilityLabel="Stop"
+            accessibilityLabel={T.stop}
           >
             {icon('stop', 24, '#8ab4f8')}
           </Pressable>
@@ -1364,7 +1466,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       <Animated.View style={[styles.top, { paddingTop: insets.top, transform: [{ translateY: topY }] }]} pointerEvents={chrome ? 'auto' : 'none'}>
         {search ? (
           <View style={styles.titleRow}>
-            <Pressable onPress={closeSearch} hitSlop={10} style={styles.iconButton} accessibilityLabel="Close the search">
+            <Pressable onPress={closeSearch} hitSlop={10} style={styles.iconButton} accessibilityLabel={T.closeSearch}>
               {icon('close', 24, c.fg)}
             </Pressable>
             <TextInput
@@ -1372,21 +1474,21 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               autoFocus={!search.query}
               value={search.query}
               onChangeText={(q) => setSearch({ query: q, hits: [], current: -1, searched: 0, done: false })}
-              placeholder="Search the text"
+              placeholder={T.searchPlaceholder}
               placeholderTextColor={c.dim}
               returnKeyType="search"
               onSubmitEditing={() => stepHit(1)}
             />
-            <Pressable onPress={() => stepHit(-1)} disabled={!search.hits.length} hitSlop={6} style={styles.iconButton} accessibilityLabel="Previous">
+            <Pressable onPress={() => stepHit(-1)} disabled={!search.hits.length} hitSlop={6} style={styles.iconButton} accessibilityLabel={T.previous}>
               {icon('previous', 26, search.hits.length ? c.fg : c.line)}
             </Pressable>
-            <Pressable onPress={() => stepHit(1)} disabled={!search.hits.length} hitSlop={6} style={styles.iconButton} accessibilityLabel="Next">
+            <Pressable onPress={() => stepHit(1)} disabled={!search.hits.length} hitSlop={6} style={styles.iconButton} accessibilityLabel={T.next}>
               {icon('next', 26, search.hits.length ? c.fg : c.line)}
             </Pressable>
           </View>
         ) : (
           <View style={styles.titleRow}>
-            <Pressable onPress={onClose} hitSlop={12} style={styles.iconButton} accessibilityLabel="Back to the library">
+            <Pressable onPress={onClose} hitSlop={12} style={styles.iconButton} accessibilityLabel={T.back}>
               <View style={I18nManager.isRTL ? styles.flip : undefined}>{icon('back', 30, c.accent)}</View>
             </Pressable>
             <View style={styles.titleBox}>
@@ -1394,19 +1496,30 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 {title}
               </Text>
               <Text style={styles.subtitle} numberOfLines={1}>
-                {error ?? (count == null ? 'Opening…' : `Page ${page + 1} of ${count}${section_ >= 0 ? ` · ${outline[section_].title}` : ''}${reflow ? ' · text view' : ''}`)}
+                {error ?? (count == null ? T.opening : T.subtitle(page + 1, count, section_ >= 0 ? outline[section_].title : null, reflow))}
               </Text>
             </View>
-            <Pressable onPress={openSearch} hitSlop={6} style={styles.iconButton} accessibilityLabel="Search">
-              {icon('search', 24, c.fg)}
-            </Pressable>
-            <Pressable onPress={() => setSheet({ kind: 'contents', tab: outline.length ? 'outline' : 'bookmarks' })} hitSlop={6} style={styles.iconButton} accessibilityLabel="Contents, bookmarks and notes">
-              {icon('contents', 24, c.fg)}
-            </Pressable>
-            <Pressable onPress={() => setSheet({ kind: 'view' })} hitSlop={6} style={styles.iconButton} accessibilityLabel="View settings">
-              {icon('view', 24, c.fg)}
-            </Pressable>
-            <Pressable onPress={() => setSheet({ kind: 'more' })} hitSlop={6} style={styles.iconButton} accessibilityLabel="More">
+            {more.headerActions?.map((a) => (
+              <Pressable key={a.key} onPress={() => a.onPress(context)} hitSlop={6} style={styles.iconButton} accessibilityLabel={a.label}>
+                {glyph(a.icon, 24, c.fg)}
+              </Pressable>
+            ))}
+            {has.search && (
+              <Pressable onPress={openSearch} hitSlop={6} style={styles.iconButton} accessibilityLabel={T.search}>
+                {icon('search', 24, c.fg)}
+              </Pressable>
+            )}
+            {has.contents && (
+              <Pressable onPress={() => setSheet({ kind: 'contents', tab: outline.length ? 'outline' : 'bookmarks' })} hitSlop={6} style={styles.iconButton} accessibilityLabel={T.contentsButton}>
+                {icon('contents', 24, c.fg)}
+              </Pressable>
+            )}
+            {has.viewSettings && (
+              <Pressable onPress={() => setSheet({ kind: 'view' })} hitSlop={6} style={styles.iconButton} accessibilityLabel={T.viewButton}>
+                {icon('view', 24, c.fg)}
+              </Pressable>
+            )}
+            <Pressable onPress={() => setSheet({ kind: 'more' })} hitSlop={6} style={styles.iconButton} accessibilityLabel={T.more}>
               {icon('more', 24, c.fg)}
             </Pressable>
           </View>
@@ -1416,29 +1529,29 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             <Pressable style={styles.searchStatus} onPress={() => search.hits.length && setSheet({ kind: 'results' })} disabled={!search.hits.length}>
               <Text style={styles.dim}>
                 {search.query.trim().length < 2
-                  ? 'Accents optional: “thue” finds “thuế”'
+                  ? T.searchHint
                   : !search.done
-                    ? `Searching… page ${search.searched} of ${count ?? '?'}${search.hits.length ? ` · ${search.hits.length} found` : ''}`
+                    ? T.searching(search.searched, count, search.hits.length)
                     : search.hits.length
-                      ? `${search.current + 1} of ${search.hits.length}${search.hits.length >= 2000 ? '+' : ''} · page ${search.hits[search.current]?.page + 1}`
-                      : 'Not found'}
+                      ? T.hit(search.current + 1, search.hits.length, search.hits.length >= 2000, search.hits[search.current]?.page + 1)
+                      : T.notFound}
               </Text>
-              {search.hits.length > 0 && <Text style={styles.link}>List</Text>}
+              {search.hits.length > 0 && <Text style={styles.link}>{T.list}</Text>}
             </Pressable>
           </View>
-        ) : (
+        ) : sections.length > 1 ? (
         <View style={styles.tabsRow}>
           <View style={styles.segment}>
-            {(['read', 'annotate', 'sign'] as const)
+            {sections
               .filter((s) => s !== 'sign' || canSign || hasSignatures)
               .map((s) => (
                 <Pressable key={s} onPress={() => chooseSection(s)} style={[styles.segmentItem, section === s && styles.segmentOn]}>
-                  <Text style={[styles.segmentText, section === s && styles.segmentTextOn]}>{{ read: 'Read', annotate: 'Annotate', sign: 'Fill & Sign' }[s]}</Text>
+                  <Text style={[styles.segmentText, section === s && styles.segmentTextOn]}>{T.tabs[s]}</Text>
                 </Pressable>
               ))}
           </View>
         </View>
-        )}
+        ) : null}
       </Animated.View>
 
       {/* The bottom: the tools of the chosen group. */}
@@ -1447,13 +1560,13 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           <View>
             {/* The inks: a row that scrolls on a narrow screen. */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.inkRow}>
-              {INKS.map(({ color: col, name }) => (
+              {INK.map((col, i) => (
                 <Pressable
                   key={col}
                   onPress={() => setInk(col)}
                   style={[styles.swatchHit, ink === col && { borderColor: col }]}
                   accessibilityRole="button"
-                  accessibilityLabel={`${name} ink`}
+                  accessibilityLabel={T.ink(T.inks[i] ?? col)}
                   accessibilityState={{ selected: ink === col }}
                 >
                   <View style={[styles.swatch, styles.swatchInk, { backgroundColor: col }]} />
@@ -1469,14 +1582,14 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     onPress={() => setInkWidth(w)}
                     style={[styles.widthChip, inkWidth === w && styles.widthChipOn]}
                     accessibilityRole="button"
-                    accessibilityLabel={INK_WIDTH_NAMES[i]}
+                    accessibilityLabel={T.penSizes[i]}
                     accessibilityState={{ selected: inkWidth === w }}
                   >
                     <View style={{ width: 22, height: [1.5, 2.5, 4, 6, 8.5][i], borderRadius: 4, backgroundColor: ink }} />
                   </Pressable>
                 ))}
               </View>
-              <Pressable hitSlop={8} accessibilityLabel="Undo stroke" disabled={!history?.canUndo} onPress={undo}>
+              <Pressable hitSlop={8} accessibilityLabel={T.undoStroke} disabled={!history?.canUndo} onPress={undo}>
                 {icon('undo', 24, history?.canUndo ? c.fg : c.line)}
               </Pressable>
               <Pressable
@@ -1486,7 +1599,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   setSigningByHand(false);
                 }}
               >
-                <Text style={styles.link}>Done</Text>
+                <Text style={styles.link}>{T.done}</Text>
               </Pressable>
             </View>
           </View>
@@ -1494,36 +1607,36 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         {section === 'sign' && held && tool === 'none' && (
           <View style={styles.penRow}>
             <Text style={[styles.dim, { flex: 1 }]} numberOfLines={2}>
-              Drag to move. Pull the corner, or pinch, to resize.
+              {T.moveSignature}
             </Text>
             <Pressable hitSlop={8} onPress={() => void ref.current?.endSignatureEdit()}>
-              <Text style={styles.link}>Done</Text>
+              <Text style={styles.link}>{T.done}</Text>
             </Pressable>
           </View>
         )}
         {section === 'sign' && !held && tool === 'none' && canSign && signed.length > 0 && (
           <View style={styles.penRow}>
             <Text style={[styles.dim, { flex: 1 }]} numberOfLines={2}>
-              {signed.length === 1 ? '1 signature' : `${signed.length} signatures`} not in the PDF yet
+              {T.notWrittenYet(signed.length)}
             </Text>
             <Pressable hitSlop={8} onPress={writeAll}>
-              <Text style={styles.link}>Write into PDF</Text>
+              <Text style={styles.link}>{T.writeIntoPdf}</Text>
             </Pressable>
           </View>
         )}
         {section === 'sign' && !held && draft && !draft.sent && (
           <View style={styles.penRow}>
             <Text style={[styles.dim, { flex: 1 }]} numberOfLines={2}>
-              Signed copy: a draft until you send it. Undo deletes it.
+              {T.draftNote}
             </Text>
             <Pressable
               hitSlop={8}
               onPress={async () => {
                 await markSent(path!);
-                say('Marked as sent: the signature can no longer be undone');
+                say(T.markedSent);
               }}
             >
-              <Text style={styles.link}>I sent it</Text>
+              <Text style={styles.link}>{T.iSentIt}</Text>
             </Pressable>
           </View>
         )}
@@ -1531,11 +1644,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           {bottomItems.map((b) =>
             b.pair ? (
               // Two small buttons in one place: Undo and Redo.
-              <View key={b.label} style={[styles.barButton, styles.pairItem]}>
+              <View key={b.key} style={[styles.barButton, styles.pairItem]}>
                 <View style={styles.pairBox}>
                   {[b, b.pair].map((x) => (
-                    <Pressable key={x.label} onPress={x.onPress} disabled={x.off} style={styles.pairButton} hitSlop={{ top: 8, bottom: 22 }} accessibilityRole="button" accessibilityLabel={x.label}>
-                      <View style={x.off && styles.off}>{icon(x.icon, 20, c.fg)}</View>
+                    <Pressable key={x.key} onPress={x.onPress} disabled={x.off} style={styles.pairButton} hitSlop={{ top: 8, bottom: 22 }} accessibilityRole="button" accessibilityLabel={x.label}>
+                      <View style={x.off && styles.off}>{glyph(x.icon, 20, c.fg)}</View>
                     </Pressable>
                   ))}
                 </View>
@@ -1546,9 +1659,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 )}
               </View>
             ) : (
-            <Pressable key={b.label} onPress={b.onPress} disabled={b.off && b.label !== 'Ask AI'} style={styles.barButton} hitSlop={4} accessibilityRole="button" accessibilityLabel={b.label}>
+            <Pressable key={b.key} onPress={b.onPress} disabled={b.off && b.key !== 'ai'} style={styles.barButton} hitSlop={4} accessibilityRole="button" accessibilityLabel={b.label}>
               <View style={[styles.barGlyphBox, b.on && styles.barGlyphOn]}>
-                <View style={b.off && styles.off}>{icon(b.icon, 22, b.on ? c.onAccent : c.fg, b.on)}</View>
+                <View style={b.off && styles.off}>{glyph(b.icon, 22, b.on ? c.onAccent : c.fg, b.on)}</View>
               </View>
               {!narrow && (
                 <Text style={[styles.barLabel, b.on && styles.barLabelOn, b.off && styles.off]} numberOfLines={1}>
@@ -1597,7 +1710,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       <Text style={styles.match}>{h.snippet.match}</Text>
                       <Text style={styles.dim}> {h.snippet.after}</Text>
                     </Text>
-                    <Text style={styles.dim}>p. {h.page + 1}</Text>
+                    <Text style={styles.dim}>{T.pageShort(h.page + 1)}</Text>
                   </Pressable>
                 ))}
               </SheetScroll>
@@ -1613,11 +1726,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 setDrawing(true);
               }}
               onRemove={(x) =>
-                void act('Delete', async () => {
+                void act(T.actions.delete, async () => {
                   await Signatures.remove(x.id!);
                   setMySignatures(await Signatures.list());
                   return {
-                    text: 'Saved signature deleted',
+                    text: T.savedSignatureDeleted,
                     undo: async () => {
                       await Signatures.save(x);
                       setMySignatures(await Signatures.list());
@@ -1632,7 +1745,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 setInkWidth(SIGN_WIDTH);
                 setSigningByHand(true);
                 setTool('ink');
-                say('One finger writes, two fingers scroll and zoom');
+                say(T.oneFingerWrites);
               }}
             />
           )}
@@ -1661,27 +1774,27 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           )}
           {sheet?.kind === 'view' && (
             <>
-              <Text style={styles.sheetTitle}>View</Text>
-              <Text style={styles.label}>Page color</Text>
+              <Text style={styles.sheetTitle}>{T.view}</Text>
+              <Text style={styles.label}>{T.pageColor}</Text>
               <View style={styles.looks}>
                 {(['day', 'sepia', 'night', 'auto'] as const).map((t) => (
                   <Pressable key={t} onPress={() => setPref({ theme: t })} style={styles.lookItem}>
                     <View style={[styles.lookSwatch, t === 'auto' ? styles.lookAuto : { backgroundColor: t === 'night' ? '#202022' : t === 'sepia' ? '#f4ecd8' : '#ffffff' }, prefs.theme === t && styles.lookOn]}>
                       {icon(t, 24, t === 'night' ? '#e8eaed' : t === 'sepia' ? '#433422' : t === 'auto' ? c.fg : '#202124')}
                     </View>
-                    <Text style={[styles.lookName, prefs.theme === t && styles.barLabelOn]}>{LOOK_NAMES[t]}</Text>
+                    <Text style={[styles.lookName, prefs.theme === t && styles.barLabelOn]}>{T.looks[t]}</Text>
                   </Pressable>
                 ))}
               </View>
-              {prefs.theme === 'auto' && <Text style={styles.dim}>Follows the phone’s dark theme (or night from 7 pm to 6 am).</Text>}
+              {prefs.theme === 'auto' && <Text style={styles.dim}>{T.autoLook}</Text>}
 
-              <Text style={styles.label}>Layout</Text>
+              <Text style={styles.label}>{T.layout}</Text>
               <View style={styles.segmentWide}>
                 {(
                   [
-                    ['scroll', 'Continuous', 'vertical', false],
-                    ['vpages', 'Vertical pages', 'vertical', true],
-                    ['hpages', 'Horizontal pages', 'horizontal', true],
+                    ['scroll', T.continuous, 'vertical', false],
+                    ['vpages', T.verticalPages, 'vertical', true],
+                    ['hpages', T.horizontalPages, 'horizontal', true],
                   ] as const
                 ).map(([key, name, m, snap]) => {
                   const on = !reflow && mode === m && (m === 'horizontal' || prefs.snap === snap);
@@ -1697,29 +1810,29 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 })}
               </View>
 
-              <SettingRow styles={styles} c={c} label="Text view" detail="The text laid out again for the screen, at your size" value={reflow} onChange={(v) => (v ? setReflow(true) : leaveReflow())} />
+              {has.textView && <SettingRow styles={styles} c={c} label={T.textView} detail={T.textViewDetail} value={reflow} onChange={(v) => (v ? setReflow(true) : leaveReflow())} />}
               {reflow && (
                 <View style={styles.sizeRow}>
                   <Pressable onPress={() => setPref({ fontSize: Math.max(12, prefs.fontSize - 1) })} style={styles.sizeButton} hitSlop={6}>
                     <Text style={[styles.fg, { fontSize: 14 }]}>A</Text>
                   </Pressable>
-                  <Text style={styles.sizeValue}>{prefs.fontSize} pt</Text>
+                  <Text style={styles.sizeValue}>{T.points(prefs.fontSize)}</Text>
                   <Pressable onPress={() => setPref({ fontSize: Math.min(32, prefs.fontSize + 1) })} style={styles.sizeButton} hitSlop={6}>
                     <Text style={[styles.fg, { fontSize: 22 }]}>A</Text>
                   </Pressable>
                   <Pressable onPress={() => setPref({ serif: !prefs.serif })} style={[styles.sizeButton, { width: 90 }]}>
-                    <Text style={[styles.fg, { fontFamily: prefs.serif ? SERIF : undefined }]}>{prefs.serif ? 'Serif' : 'Sans'}</Text>
+                    <Text style={[styles.fg, { fontFamily: prefs.serif ? SERIF : undefined }]}>{prefs.serif ? T.serif : T.sans}</Text>
                   </Pressable>
                 </View>
               )}
-              <SettingRow styles={styles} c={c} label="Keep the screen on" value={prefs.keepAwake} onChange={(v) => setPref({ keepAwake: v })} />
-              <SettingRow styles={styles} c={c} label="Mini map" detail="The whole book on a rail at the side: chapters, notes, what you read; drag it to go anywhere" value={prefs.minimap} onChange={(v) => setPref({ minimap: v })} />
-              <Text style={styles.label}>Page direction (this document)</Text>
+              <SettingRow styles={styles} c={c} label={T.keepAwake} value={prefs.keepAwake} onChange={(v) => setPref({ keepAwake: v })} />
+              <SettingRow styles={styles} c={c} label={T.minimap} detail={T.minimapDetail} value={prefs.minimap} onChange={(v) => setPref({ minimap: v })} />
+              <Text style={styles.label}>{T.pageDirection}</Text>
               <View style={styles.segmentWide}>
                 {(
                   [
-                    ['ltr', 'Left to right'],
-                    ['rtl', 'Right to left'],
+                    ['ltr', T.leftToRight],
+                    ['rtl', T.rightToLeft],
                   ] as const
                 ).map(([d, name]) => (
                   <Pressable key={d} onPress={() => setDirection(d)} style={[styles.segmentItem, styles.segmentWideItem, direction === d && styles.segmentOn]}>
@@ -1727,12 +1840,12 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   </Pressable>
                 ))}
               </View>
-              <Text style={styles.label}>Notes on the page</Text>
+              <Text style={styles.label}>{T.notesOnPage}</Text>
               <View style={styles.segmentWide}>
                 {(
                   [
-                    ['icon', 'Icons'],
-                    ['text', 'Text'],
+                    ['icon', T.icons],
+                    ['text', T.text],
                   ] as const
                 ).map(([d, name]) => (
                   <Pressable key={d} onPress={() => setPref({ noteDisplay: d })} style={[styles.segmentItem, styles.segmentWideItem, prefs.noteDisplay === d && styles.segmentOn]}>
@@ -1740,69 +1853,67 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   </Pressable>
                 ))}
               </View>
-              <Text style={styles.label}>Rotation</Text>
-              <View style={styles.segmentWide}>
-                {(
-                  [
-                    ['auto', 'Auto'],
-                    ['portrait', 'Portrait'],
-                    ['landscape', 'Landscape'],
-                  ] as const
-                ).map(([r, name]) => (
-                  <Pressable key={r} onPress={() => setPref({ rotation: r })} style={[styles.segmentItem, styles.segmentWideItem, prefs.rotation === r && styles.segmentOn]}>
-                    <Text style={[styles.segmentText, prefs.rotation === r && styles.segmentTextOn]}>{name}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <SettingRow styles={styles} c={c} label="Full screen when sideways" detail="Turning the phone hides the bars; a tap brings them back" value={prefs.landscapeFull} onChange={(v) => setPref({ landscapeFull: v })} />
-              <SettingRow styles={styles} c={c} label="Links, numbers and codes" detail="Underline them and read QR codes on the pages" value={prefs.detect} onChange={(v) => setPref({ detect: v })} />
+              {!more.rotation && (
+                <>
+                  <Text style={styles.label}>{T.rotation}</Text>
+                  <View style={styles.segmentWide}>
+                    {(['auto', 'portrait', 'landscape'] as const).map((r) => (
+                      <Pressable key={r} onPress={() => setPref({ rotation: r })} style={[styles.segmentItem, styles.segmentWideItem, prefs.rotation === r && styles.segmentOn]}>
+                        <Text style={[styles.segmentText, prefs.rotation === r && styles.segmentTextOn]}>{T.rotations[r]}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              )}
+              {more.landscapeFullScreen == null && <SettingRow styles={styles} c={c} label={T.landscapeFull} detail={T.landscapeFullDetail} value={prefs.landscapeFull} onChange={(v) => setPref({ landscapeFull: v })} />}
+              <SettingRow styles={styles} c={c} label={T.detect} detail={T.detectDetail} value={prefs.detect} onChange={(v) => setPref({ detect: v })} />
               <MenuItem
                 styles={styles}
                 icon="fullscreen"
-                label="Full screen"
-                detail="Hide the bars and read on the whole screen"
+                label={T.fullScreen}
+                detail={T.fullScreenDetail}
                 onPress={() => {
                   setSheet(null);
                   setChrome(false);
                 }}
               />
-              <Text style={styles.label}>Gestures</Text>
+              <Text style={styles.label}>{T.gestures}</Text>
               <View style={styles.gestures}>
                 <View style={styles.gesture}>
-                  <Text style={styles.gestureKey}>Double tap</Text>
-                  <Text style={styles.gestureText}>Zoom in; double tap again to zoom back out</Text>
+                  <Text style={styles.gestureKey}>{T.doubleTap}</Text>
+                  <Text style={styles.gestureText}>{T.doubleTapDetail}</Text>
                 </View>
                 <View style={[styles.gesture, styles.gestureLast]}>
-                  <Text style={styles.gestureKey}>Tap</Text>
-                  <Text style={styles.gestureText}>Full screen; tap again to bring the bars back</Text>
+                  <Text style={styles.gestureKey}>{T.tap}</Text>
+                  <Text style={styles.gestureText}>{T.tapDetail}</Text>
                 </View>
               </View>
             </>
           )}
           {sheet?.kind === 'contents' && (
             <>
-              <Text style={styles.sheetTitle}>Contents</Text>
+              <Text style={styles.sheetTitle}>{T.contents}</Text>
               <View style={styles.goRow}>
                 <TextInput
                   style={styles.goInput}
                   value={goTo}
                   onChangeText={setGoTo}
                   keyboardType="number-pad"
-                  placeholder={`Go to page (1–${count ?? 1})`}
+                  placeholder={T.goToPlaceholder(count ?? 1)}
                   placeholderTextColor={c.dim}
                   returnKeyType="go"
                   onSubmitEditing={goToPage}
                 />
                 {/* The number pad on iPhone has no return key. */}
-                <Pressable onPress={goToPage} disabled={!goTo.trim()} style={[styles.goButton, !goTo.trim() && styles.off]} accessibilityRole="button" accessibilityLabel="Go to the page">
-                  <Text style={styles.goButtonText}>Go</Text>
+                <Pressable onPress={goToPage} disabled={!goTo.trim()} style={[styles.goButton, !goTo.trim() && styles.off]} accessibilityRole="button" accessibilityLabel={T.goToThePage}>
+                  <Text style={styles.goButtonText}>{T.go}</Text>
                 </Pressable>
               </View>
               <View style={styles.segmentWide}>
                 {(['outline', 'bookmarks', 'notes'] as const).map((t) => (
                   <Pressable key={t} onPress={() => setSheet({ kind: 'contents', tab: t })} style={[styles.segmentItem, styles.segmentWideItem, sheet.tab === t && styles.segmentOn]}>
                     <Text style={[styles.segmentText, sheet.tab === t && styles.segmentTextOn]}>
-                      {t === 'outline' ? 'Contents' : t === 'bookmarks' ? `Bookmarks (${list.filter((a) => a.kind === 'bookmark').length})` : `Notes (${list.filter((a) => a.kind !== 'bookmark').length})`}
+                      {t === 'outline' ? T.contents : t === 'bookmarks' ? T.bookmarksTab(list.filter((a) => a.kind === 'bookmark').length) : T.notesTab(list.filter((a) => a.kind !== 'bookmark').length)}
                     </Text>
                   </Pressable>
                 ))}
@@ -1810,7 +1921,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               <SheetScroll style={styles.fill}>
                 {sheet.tab === 'outline' &&
                   (outline.length === 0 ? (
-                    <Text style={[styles.dim, { paddingVertical: 16 }]}>This document has no table of contents. Bookmarks and notes are in the other tabs.</Text>
+                    <Text style={[styles.dim, { paddingVertical: 16 }]}>{T.noOutline}</Text>
                   ) : (
                     outline.map((o, i) => (
                       <Pressable
@@ -1823,7 +1934,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                         }}
                       >
                         <Text style={[o.level === 0 ? styles.itemTitle : styles.fg, styles.itemText, o.page == null && styles.off]} numberOfLines={2}>
-                          {o.title || '(untitled)'}
+                          {o.title || T.untitled}
                         </Text>
                         {o.page != null && <Text style={styles.dim}>{o.page + 1}</Text>}
                       </Pressable>
@@ -1834,10 +1945,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     <Pressable onPress={toggleBookmark} style={[styles.chip, marked && styles.chipOn]}>
                       <View style={styles.chipRow}>
                         {icon('bookmark', 18, marked ? c.onAccent : c.fg, marked)}
-                        <Text style={[styles.chipText, marked && { color: c.onAccent }]}>{marked ? `Page ${page + 1} is bookmarked` : `Bookmark page ${page + 1}`}</Text>
+                        <Text style={[styles.chipText, marked && { color: c.onAccent }]}>{marked ? T.pageBookmarked(page + 1) : T.bookmarkPage(page + 1)}</Text>
                       </View>
                     </Pressable>
-                    <Text style={styles.dim}>Or triple-tap a page, or tap the ribbon in its top corner.</Text>
+                    <Text style={styles.dim}>{T.bookmarkHint}</Text>
                   </View>
                 )}
                 {sheet.tab === 'bookmarks' &&
@@ -1854,7 +1965,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       >
                         {icon('bookmarked', 22, '#E53935')}
                         <View style={styles.itemText}>
-                          <Text style={styles.itemTitle}>Page {a.page + 1}</Text>
+                          <Text style={styles.itemTitle}>{T.page(a.page + 1)}</Text>
                           {!!(a.note || chapter) && (
                             <Text style={styles.dim} numberOfLines={1}>
                               {a.note || chapter}
@@ -1864,12 +1975,12 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                         {!!a.createdAt && <Text style={styles.dim}>{new Date(a.createdAt).toLocaleDateString()}</Text>}
                         <Pressable
                           hitSlop={10}
-                          accessibilityLabel={`Remove the bookmark of page ${a.page + 1}`}
+                          accessibilityLabel={T.removeBookmarkOf(a.page + 1)}
                           onPress={async () => {
-                            await act('Remove', async () => {
+                            await act(T.actions.remove, async () => {
                               await Annotations.remove(a.id);
                               void refreshList();
-                              return { text: `Bookmark of page ${a.page + 1} removed`, undo: () => Annotations.restore(a.id) };
+                              return { text: T.bookmarkRemoved(a.page + 1), undo: () => Annotations.restore(a.id) };
                             });
                           }}
                         >
@@ -1878,10 +1989,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       </Pressable>
                     );
                   })}
-                {sheet.tab === 'bookmarks' && bookmarks.length === 0 && <Text style={[styles.dim, { paddingVertical: 12 }]}>No bookmarks yet.</Text>}
+                {sheet.tab === 'bookmarks' && bookmarks.length === 0 && <Text style={[styles.dim, { paddingVertical: 12 }]}>{T.noBookmarks}</Text>}
                 {sheet.tab === 'notes' && deleted.length > 0 && (
                   <Pressable onPress={() => setShowDeleted(!showDeleted)} style={styles.item}>
-                    <Text style={styles.link}>{showDeleted ? 'Hide deleted' : `Recently deleted (${deleted.length})`}</Text>
+                    <Text style={styles.link}>{showDeleted ? T.hideDeleted : T.recentlyDeleted(deleted.length)}</Text>
                   </Pressable>
                 )}
                 {sheet.tab === 'notes' &&
@@ -1891,30 +2002,28 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       <View style={[styles.dot, { backgroundColor: a.color, opacity: 0.5 }]} />
                       <View style={styles.itemText}>
                         <Text style={styles.fg} numberOfLines={2}>
-                          {a.kind === 'bookmark' ? 'Bookmark' : a.kind === 'ink' ? 'Handwriting' : a.note || a.text}
+                          {a.kind === 'bookmark' ? T.kinds.bookmark : a.kind === 'ink' ? T.kinds.ink : a.note || a.text}
                         </Text>
-                        <Text style={styles.dim}>
-                          p. {a.page + 1} · deleted {new Date(a.updatedAt).toLocaleString()}
-                        </Text>
+                        <Text style={styles.dim}>{T.deletedAt(a.page + 1, new Date(a.updatedAt).toLocaleString())}</Text>
                       </View>
                       <Pressable
                         hitSlop={10}
                         onPress={async () => {
-                          await act('Restore', async () => {
-                            if (!(await Annotations.restore(a.id))) throw new Error('it is no longer there');
+                          await act(T.actions.restore, async () => {
+                            if (!(await Annotations.restore(a.id))) throw new Error(T.noLongerThere);
                             void refreshList();
-                            return { text: `Restored on page ${a.page + 1}` };
+                            return { text: T.restoredOn(a.page + 1) };
                           });
                         }}
                       >
-                        <Text style={styles.link}>Restore</Text>
+                        <Text style={styles.link}>{T.restore}</Text>
                       </Pressable>
                     </View>
                   ))}
                 {sheet.tab === 'notes' && (() => {
                   const items = list.filter((a) => a.kind !== 'bookmark').sort((a, b) => a.page - b.page);
                   if (!items.length)
-                    return <Text style={[styles.dim, { paddingVertical: 16 }]}>No notes yet: long press text to highlight it, or use Annotate.</Text>;
+                    return <Text style={[styles.dim, { paddingVertical: 16 }]}>{T.noNotes}</Text>;
                   return items.map((a) => (
                     <Pressable
                       key={a.id}
@@ -1927,7 +2036,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       <View style={[styles.dot, { backgroundColor: a.kind === 'bookmark' ? '#E53935' : a.color }]} />
                       <View style={styles.itemText}>
                         <Text style={styles.itemTitle} numberOfLines={2}>
-                          {a.kind === 'bookmark' ? `Page ${a.page + 1}` : a.kind === 'ink' ? 'Handwriting' : a.text || a.note}
+                          {a.kind === 'bookmark' ? T.page(a.page + 1) : a.kind === 'ink' ? T.kinds.ink : a.text || a.note}
                         </Text>
                         {!!a.note && a.kind === 'highlight' && (
                           <Text style={styles.dim} numberOfLines={2}>
@@ -1935,7 +2044,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                           </Text>
                         )}
                       </View>
-                      <Text style={styles.dim}>p. {a.page + 1}</Text>
+                      <Text style={styles.dim}>{T.pageShort(a.page + 1)}</Text>
                     </Pressable>
                   ));
                 })()}
@@ -1950,40 +2059,57 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   {line}
                 </Text>
               ))}
-              <MenuItem
-                styles={styles}
-                icon="sync"
-                label="Back up notes and bookmarks"
-                detail="To your account on the server"
-                onPress={async () => {
-                  setSheet(null);
-                  try {
-                    await signIn?.();
-                    const r = await Annotations.sync();
-                    say(`Backed up ${r.sent}, received ${r.received}${r.refused.length ? `, ${r.refused.length} not backed up${r.refused.some((x) => x.reason === 'too_large') ? ' (too large)' : ''}` : ''}`);
-                  } catch (e) {
-                    fail(e);
-                  }
-                }}
-              />
-              <MenuItem
-                styles={styles}
-                icon="search"
-                label="Search the text"
-                detail="Accents optional"
-                onPress={() => {
-                  setSheet(null);
-                  openSearch();
-                }}
-              />
-              {(hasSignatures || canSign) && <MenuItem styles={styles} icon="verify" label="Digital signatures" detail={hasSignatures ? `${doc!.signatures} in this document` : 'None yet'} onPress={openSignatures} />}
-              <MenuItem styles={styles} icon="close" label="Close the document" color={c.danger} onPress={onClose} />
+              {has.backup && (
+                <MenuItem
+                  styles={styles}
+                  icon="sync"
+                  label={T.backup}
+                  detail={T.backupDetail}
+                  onPress={async () => {
+                    setSheet(null);
+                    try {
+                      await signIn?.();
+                      const r = await Annotations.sync();
+                      say(T.backedUp(r.sent, r.received, r.refused.length, r.refused.some((x) => x.reason === 'too_large')));
+                    } catch (e) {
+                      fail(e);
+                    }
+                  }}
+                />
+              )}
+              {has.search && (
+                <MenuItem
+                  styles={styles}
+                  icon="search"
+                  label={T.searchText}
+                  detail={T.accentsOptional}
+                  onPress={() => {
+                    setSheet(null);
+                    openSearch();
+                  }}
+                />
+              )}
+              {(hasSignatures || canSign) && <MenuItem styles={styles} icon="verify" label={T.digitalSignatures} detail={hasSignatures ? T.inThisDocument(doc!.signatures) : T.noneYet} onPress={openSignatures} />}
+              {more.menuItems?.map((a) => (
+                <MenuItem
+                  key={a.key}
+                  styles={styles}
+                  icon={a.icon}
+                  label={a.label}
+                  detail={a.detail}
+                  onPress={() => {
+                    setSheet(null);
+                    a.onPress(context);
+                  }}
+                />
+              ))}
+              <MenuItem styles={styles} icon="close" label={T.closeDocument} color={c.danger} onPress={onClose} />
             </>
           )}
           {sheet?.kind === 'annotation' && (
             <>
               <Text style={styles.sheetTitle}>
-                {{ highlight: 'Highlight', note: 'Note', ink: 'Handwriting', bookmark: 'Bookmark' }[sheet.annotation.kind]} · page {sheet.annotation.page + 1}
+                {T.kindOnPage(T.kinds[sheet.annotation.kind], sheet.annotation.page + 1)}
               </Text>
               {!!sheet.annotation.text && (
                 <View style={[styles.quoteBox, { borderColor: sheet.annotation.color }]}>
@@ -2014,9 +2140,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       onPress={async () => {
                         const a = { ...sheet.annotation, color: col };
                         setSheet({ kind: 'annotation', annotation: a });
-                        await act('Color', async () => {
+                        await act(T.actions.color, async () => {
                           await Annotations.put(a);
-                          return { text: 'Color changed', undo: true };
+                          return { text: T.colorChanged, undo: true };
                         });
                       }}
                       style={[styles.swatch, styles.swatchBig, { backgroundColor: col }, sheet.annotation.color.toUpperCase() === col && styles.swatchOn]}
@@ -2029,7 +2155,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   <ActionButton
                     styles={styles}
                     icon="note"
-                    label={sheet.annotation.note ? 'Edit note' : 'Add note'}
+                    label={sheet.annotation.note ? T.editNote : T.addNote}
                     color={c.fg}
                     onPress={() => {
                       const a = sheet.annotation;
@@ -2042,12 +2168,12 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   <ActionButton
                     styles={styles}
                     icon="copy"
-                    label="Copy"
+                    label={T.copy}
                     color={c.fg}
                     onPress={() => {
-                      void act('Copy', async () => {
+                      void act(T.copy, async () => {
                         copyText(sheet.annotation.text ?? '');
-                        return { text: 'Copied' };
+                        return { text: T.copied };
                       });
                     }}
                   />
@@ -2055,12 +2181,12 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 <ActionButton
                   styles={styles}
                   icon="delete"
-                  label="Delete"
+                  label={T.delete}
                   color={c.danger}
                   onPress={async () => {
                     await Annotations.remove(sheet.annotation.id);
                     setSheet(null);
-                    say(`${{ highlight: 'Highlight', note: 'Note', ink: 'Handwriting', bookmark: 'Bookmark' }[sheet.annotation.kind]} deleted`, true);
+                    say(T.kindDeleted(T.kinds[sheet.annotation.kind]), true);
                   }}
                 />
               </View>
@@ -2068,32 +2194,32 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           )}
           {sheet?.kind === 'signatures' && (
             <>
-              <Text style={styles.sheetTitle}>Digital signatures</Text>
+              <Text style={styles.sheetTitle}>{T.digitalSignatures}</Text>
               <SheetScroll style={styles.listBox}>
-                {sheet.list == null && <Text style={styles.dim}>Checking…</Text>}
-                {sheet.list?.length === 0 && <Text style={styles.dim}>This document is not signed.</Text>}
+                {sheet.list == null && <Text style={styles.dim}>{T.checking}</Text>}
+                {sheet.list?.length === 0 && <Text style={styles.dim}>{T.notSigned}</Text>}
                 {sheet.list?.map((s) => (
                   <View key={s.index} style={styles.sig}>
                     <Text style={[styles.sigState, { color: s.integrity === 'valid' ? (look === 'night' ? '#81c995' : '#2E7D32') : c.danger }]}>
-                      {s.integrity === 'valid' ? '✔ Valid signature' : `✖ ${s.integrity}`}
-                      {s.integrity === 'valid' && !s.trusted ? ' · issuer not among the trusted roots' : ''}
+                      {s.integrity === 'valid' ? T.validSignature : T.invalidSignature(s.integrity)}
+                      {s.integrity === 'valid' && !s.trusted ? T.untrustedIssuer : ''}
                     </Text>
                     <Text style={styles.itemTitle}>{s.signer?.name ?? '?'}</Text>
                     {!!s.signer?.organization && s.signer.organization !== s.signer.name && <Text style={styles.dim}>{s.signer.organization}</Text>}
                     {!!s.signer?.id && <Text style={styles.dim}>{s.signer.id}</Text>}
                     <Text style={styles.dim}>
-                      {s.signingTime ? new Date(s.signingTime).toLocaleString() : ''} · by {s.issuer ?? '?'}
+                      {s.signingTime ? new Date(s.signingTime).toLocaleString() : ''} · {T.byIssuer(s.issuer ?? '?')}
                     </Text>
-                    {!!s.reason && <Text style={styles.dim}>Reason: {s.reason}</Text>}
+                    {!!s.reason && <Text style={styles.dim}>{T.reason(s.reason)}</Text>}
                     <Text style={styles.dim}>
-                      {s.coversWholeDocument ? 'Covers the whole document' : 'Signed an earlier revision: more was added after it'}
-                      {s.certificateValidAtSigning === false ? ' · certificate not valid at signing time' : ''}
+                      {s.coversWholeDocument ? T.coversWhole : T.earlierRevision}
+                      {s.certificateValidAtSigning === false ? T.certNotValid : ''}
                     </Text>
                     {!!s.problem && <Text style={styles.danger}>{s.problem}</Text>}
                   </View>
                 ))}
               </SheetScroll>
-              {draft && <Text style={styles.dim}>{draft.sent ? 'This signed copy was sent: its signature can no longer be undone here.' : 'This signed copy is a draft until it is sent: Undo deletes it and goes back to the file before signing.'}</Text>}
+              {draft && <Text style={styles.dim}>{draft.sent ? T.draftSent : T.draftNotSent}</Text>}
             </>
           )}
           {sheet?.kind === 'link' && <LinkSheet styles={styles} sheet={sheet} onConfirm={() => setSheet({ ...sheet, confirm: true })} onDone={() => setSheet(null)} say={say} />}
@@ -2108,47 +2234,47 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           cost={chat.cost}
           scope={scope}
           scopes={[
-            { id: 'page', label: `Page ${page + 1}` },
-            { id: 'next5', label: 'Next 5 pages' },
-            ...(chapterPages.length > 1 ? [{ id: 'chapter' as const, label: `Chapter (${chapterPages.length} pages)` }] : []),
+            { id: 'page', label: T.page(page + 1) },
+            { id: 'next5', label: T.next5 },
+            ...(chapterPages.length > 1 ? [{ id: 'chapter' as const, label: T.chapter(chapterPages.length) }] : []),
           ]}
           pages={scopePages(scope)}
           selection={lastSelection.current}
           canCopy={doc?.canCopy ?? true}
           onScope={setScope}
           onAsk={(q) => void runAI({ pages: scopePages(scope), task: 'ask', question: q, label: q })}
-          onSummary={() => void runAI({ pages: scopePages(scope), task: 'summary', label: 'Summarize' })}
-          onExplain={() => void runAI({ pages: [page], task: 'explain', label: `Explain “${lastSelection.current.slice(0, 60)}”` })}
+          onSummary={() => void runAI({ pages: scopePages(scope), task: 'summary', label: T.summarize })}
+          onExplain={() => void runAI({ pages: [page], task: 'explain', label: T.explain(lastSelection.current.slice(0, 60)) })}
           onRetry={() => lastAsk.current?.()}
           onGoTo={(p) => p >= 0 && p < (count ?? 0) && jumpTo(p)}
           onSaveNote={async (t) => {
-            await act('Save as note', async () => {
+            await act(T.actions.saveNote, async () => {
               const n = await addNote(t.pages[0], plainText(t.text));
               void refreshList();
-              return { text: `Saved as a note on page ${t.pages[0] + 1}`, undo: () => Annotations.remove(n.id) };
+              return { text: T.savedAsNote(t.pages[0] + 1), undo: () => Annotations.remove(n.id) };
             });
           }}
           onBookmark={async (p) => {
-            await act('Bookmark', async () => {
+            await act(T.actions.bookmark, async () => {
               const b = await addBookmark(p);
               void refreshList();
-              return b ? { text: `Page ${p + 1} bookmarked`, undo: () => Annotations.remove(b.id) } : { text: `Page ${p + 1} is already bookmarked` };
+              return b ? { text: T.bookmarked(p + 1), undo: () => Annotations.remove(b.id) } : { text: T.alreadyBookmarked(p + 1) };
             });
           }}
           onCopy={(t) => {
-            void act('Copy', async () => {
+            void act(T.copy, async () => {
               copyText(plainText(t));
-              return { text: 'Answer copied' };
+              return { text: T.answerCopied };
             });
           }}
           onUndo={async (d) => {
             try {
               if (d.id) await Annotations.remove(d.id);
             } catch (e) {
-              return say(`Undo failed: ${readable(e)}`, false, 'error');
+              return say(T.failed(T.actions.undo, readable(e)), false, 'error');
             }
             void refreshList();
-            say(d.kind === 'note' ? 'Note removed' : 'Bookmark removed', false, 'done');
+            say(d.kind === 'note' ? T.noteRemoved : T.bookmarkRemovedShort, false, 'done');
             setChat((cur) => ({ ...cur, turns: cur.turns.map((t) => ({ ...t, done: t.done?.map((x) => (x.key === d.key ? { ...x, undone: true } : x)) })) }));
           }}
           onClear={() => {
@@ -2167,7 +2293,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             <View style={styles.workingTrack}>
               <View style={[styles.workingBar, { width: `${Math.round(working.done * 100)}%` }]} />
             </View>
-            <Text style={styles.dim}>{working.done < 1 ? `${Math.round(working.done * 100)}%` : 'Checking the copy…'}</Text>
+            <Text style={styles.dim}>{working.done < 1 ? `${Math.round(working.done * 100)}%` : T.checkingCopy}</Text>
           </View>
         </View>
       )}
@@ -2216,6 +2342,7 @@ function NoteEditor({
   onDelete?: () => void;
 }) {
   const { icon } = useReaderIcons();
+  const T = useStrings();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // The keyboard opens once the window is shown (autoFocus alone may not open it on Android).
   useEffect(() => {
@@ -2240,13 +2367,13 @@ function NoteEditor({
       <View style={[styles.noteCard, { top: top + 10 }]}>
         <View style={styles.noteHeader}>
           <Pressable onPress={onCancel} hitSlop={10}>
-            <Text style={styles.noteCancel}>Cancel</Text>
+            <Text style={styles.noteCancel}>{T.cancel}</Text>
           </Pressable>
           <Text style={styles.noteTitle} numberOfLines={1}>
-            {onHighlight ? 'Note on the highlight' : a ? 'Note' : 'New note'} · p. {draft.page + 1}
+            {onHighlight ? T.noteOnHighlight : a ? T.note : T.newNote} · {T.pageShort(draft.page + 1)}
           </Text>
           <Pressable onPress={onDone} hitSlop={10} style={styles.noteDone}>
-            <Text style={styles.primaryText}>Done</Text>
+            <Text style={styles.primaryText}>{T.done}</Text>
           </Pressable>
         </View>
         {!!a?.text && (
@@ -2263,7 +2390,7 @@ function NoteEditor({
           autoFocus
           value={draft.text}
           onChangeText={(text) => onChange({ ...draft, text })}
-          placeholder={onHighlight ? 'What about this passage?' : 'Write a note on the page…'}
+          placeholder={onHighlight ? T.notePlaceholderHighlight : T.notePlaceholder}
           placeholderTextColor={c.dim}
           scrollEnabled
         />
@@ -2276,17 +2403,17 @@ function NoteEditor({
                 hitSlop={4}
                 onPress={() => onChange({ ...draft, color: col })}
                 style={[styles.swatch, { backgroundColor: col }, draft.color.toUpperCase() === col.toUpperCase() && styles.swatchOn]}
-                accessibilityLabel={`Color ${col}`}
+                accessibilityLabel={T.color(col)}
               />
             ))}
           </View>
           {onDelete && (
-            <Pressable onPress={onDelete} hitSlop={6} style={styles.noteDelete} accessibilityRole="button" accessibilityLabel={onHighlight ? 'Remove the note' : 'Delete the note'}>
+            <Pressable onPress={onDelete} hitSlop={6} style={styles.noteDelete} accessibilityRole="button" accessibilityLabel={onHighlight ? T.removeNote : T.deleteNote}>
               {icon('delete', 22, c.danger)}
             </Pressable>
           )}
         </View>
-        {edited && <Text style={styles.noteMeta}>Edited {edited.toLocaleDateString()}</Text>}
+        {edited && <Text style={styles.noteMeta}>{T.edited(edited.toLocaleDateString())}</Text>}
       </View>
     </View>
   );
@@ -2302,13 +2429,16 @@ function ActionButton({ styles, icon: name, label, color, onPress }: { styles: S
   );
 }
 
-/** An error as a sentence, without the names of the functions it went through. */
-const readable = (e: unknown) =>
-  String(e)
-    .replace(/^Error: /, '')
-    .replace(/^Call to function '[^']*' has been rejected.s*/, '')
-    .replace(/^→ Caused by:s*/, '')
-    .replace(/^(?:[a-z]w*.)+[A-Z]w*(?:Exception|Error):s*/, '');
+/** An error as a sentence, without the names of the functions it went through; in the reader's words. */
+const message = (e: unknown, T: ReaderStrings) =>
+  T.error(
+    String(e)
+      .replace(/^Error: /, '')
+      .replace(/^Call to function '[^']*' has been rejected\.\s*/, '')
+      .replace(/^→ Caused by:\s*/, '')
+      .replace(/^(?:[a-z]\w*\.)+[A-Z]\w*(?:Exception|Error):\s*/, ''),
+    (e as { code?: string } | null)?.code,
+  );
 
 type Styles = ReturnType<typeof makeStyles>;
 
@@ -2324,11 +2454,12 @@ function SettingRow({ styles, c, label, detail, value, onChange }: { styles: Sty
   );
 }
 
-function MenuItem({ styles, icon: name, label, detail, color, onPress }: { styles: Styles; icon: ReaderIconName; label: string; detail?: string; color?: string; onPress: () => void }) {
+function MenuItem({ styles, icon: name, label, detail, color, onPress }: { styles: Styles; icon: ReaderAction['icon']; label: string; detail?: string; color?: string; onPress: () => void }) {
   const { icon } = useReaderIcons();
+  const tint = color ?? (StyleSheet.flatten(styles.link)?.color as string) ?? '#1a73e8';
   return (
     <Pressable style={styles.item} onPress={onPress} accessibilityRole="button">
-      <View style={styles.menuGlyph}>{icon(name, 24, color ?? (StyleSheet.flatten(styles.link)?.color as string) ?? '#1a73e8')}</View>
+      <View style={styles.menuGlyph}>{typeof name === 'function' ? name(24, tint) : icon(name, 24, tint)}</View>
       <View style={styles.itemText}>
         <Text style={[styles.itemTitle, color != null && { color }]}>{label}</Text>
         {!!detail && <Text style={styles.dim}>{detail}</Text>}
@@ -2345,25 +2476,6 @@ function Chip({ styles, label, disabled, onPress }: { styles: Styles; label: str
   );
 }
 
-const KIND_NAMES: Record<string, string> = { highlight: 'highlight', note: 'note', ink: 'handwriting', bookmark: 'bookmark', mixed: 'changes', file: 'file' };
-
-function describeStep(s: UndoStep): string {
-  switch (s.action) {
-    case 'add':
-      return `${KIND_NAMES[s.kind]} added`;
-    case 'delete':
-      return `${KIND_NAMES[s.kind]} deleted`;
-    case 'edit':
-      return `${KIND_NAMES[s.kind]} changed`;
-    case 'stroke':
-      return 'stroke';
-    case 'group':
-      return `${s.count} ${KIND_NAMES[s.kind]}`;
-    default:
-      return s.action === 'sign' ? 'signature' : 'handwriting in the PDF';
-  }
-}
-
 /** 75 → 1:15 */
 const clock = (s: number) => `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`;
 
@@ -2373,17 +2485,6 @@ function linkUrl(t: PageTarget): string | null {
   if (t.source === 'code' && t.contentType === 'url') return t.value;
   return null;
 }
-
-const KIND_LABEL: Record<string, string> = {
-  uri: 'Link',
-  email: 'Email',
-  address: 'Address',
-  phone: 'Phone number',
-  date: 'Date',
-  launch: 'Opens a file or program',
-  remote: 'Link to another document',
-  code: 'Code',
-};
 
 function LinkSheet({
   styles,
@@ -2398,6 +2499,7 @@ function LinkSheet({
   say: (m: string, undo?: false, kind?: Toast['kind']) => void;
   styles: Styles;
 }) {
+  const T = useStrings();
   const t = sheet.target;
   const url = linkUrl(t);
   const safety = t.safety ?? (url ? analyzeLink(url) : undefined);
@@ -2407,19 +2509,19 @@ function LinkSheet({
   const openable = ['uri', 'email', 'phone', 'address', 'date'].includes(t.kind) || (t.source === 'code' && (t.contentType === 'url' || t.contentType === 'email' || t.contentType === 'phone'));
   const kindForOpen = t.source === 'code' ? (t.contentType === 'url' ? 'uri' : t.contentType === 'email' ? 'email' : 'phone') : t.kind;
   const valueForOpen = t.source === 'code' && t.contentType === 'phone' ? t.value.replace(/^(tel:|SMSTO:)/i, '').split(':')[0] : t.source === 'code' && t.contentType === 'email' ? t.value.replace(/^(mailto:|MATMSG:TO:)/i, '').split(/[;?]/)[0] : t.value;
-  const action = kindForOpen === 'phone' ? 'Call' : kindForOpen === 'email' ? 'Write an email' : kindForOpen === 'date' ? 'Add to calendar' : kindForOpen === 'address' ? 'Show on the map' : 'Open';
+  const action = kindForOpen === 'phone' ? T.call : kindForOpen === 'email' ? T.writeEmail : kindForOpen === 'date' ? T.addToCalendar : kindForOpen === 'address' ? T.showOnMap : T.open;
   const open = async (force: boolean) => {
     try {
       await openTarget({ kind: kindForOpen, value: valueForOpen }, force);
       onDone();
     } catch (e) {
-      say(readable(e), false, 'error');
+      say(message(e, T), false, 'error');
     }
   };
   return (
     <>
       <Text style={styles.sheetTitle}>
-        {t.source === 'code' ? `${t.format === 'QR_CODE' ? 'QR code' : 'Barcode'}${t.contentType === 'payment' ? ' · payment' : ''}` : KIND_LABEL[t.kind] ?? t.kind}
+        {t.source === 'code' ? `${t.format === 'QR_CODE' ? T.qrCode : T.barcode}${t.contentType === 'payment' ? T.payment : ''}` : T.linkKinds[t.kind] ?? t.kind}
       </Text>
       {safety?.host ? <Text style={styles.linkHost}>{safety.host}</Text> : null}
       <Text selectable style={styles.linkValue} numberOfLines={4}>
@@ -2432,22 +2534,22 @@ function LinkSheet({
               {k}: {v}
             </Text>
           ))}
-          <Text style={styles.danger}>Check the recipient before you pay: QR codes are easy to swap.</Text>
+          <Text style={styles.danger}>{T.checkRecipient}</Text>
         </View>
       )}
       {(danger || caution) && (
         <View style={[styles.warning, danger ? styles.warningDanger : styles.warningCaution]}>
-          <Text style={styles.warningTitle}>{danger ? '⚠ Dangerous link' : 'Be careful'}</Text>
-          {malicious && <Text style={styles.warningText}>Reported as {(sheet.check?.threats ?? []).join(', ').toLowerCase().replace(/_/g, ' ')} ({sheet.check?.source})</Text>}
-          {(safety?.reasons ?? []).map((r) => (
+          <Text style={styles.warningTitle}>{danger ? T.dangerousLink : T.beCareful}</Text>
+          {malicious && <Text style={styles.warningText}>{T.reportedAs((sheet.check?.threats ?? []).join(', ').toLowerCase().replace(/_/g, ' '), sheet.check?.source ?? '')}</Text>}
+          {(safety?.reasons ?? []).map((r, i) => (
             <Text key={r} style={styles.warningText}>
-              • {r}
+              • {safety?.details?.[i] ? T.linkReason(safety.details[i], r) : r}
             </Text>
           ))}
-          {(t.kind === 'launch' || t.kind === 'remote') && <Text style={styles.warningText}>• This link opens a file or runs a program</Text>}
+          {(t.kind === 'launch' || t.kind === 'remote') && !safety?.details?.some((d) => d.code === 'opensProgram') && <Text style={styles.warningText}>• {T.opensProgram}</Text>}
         </View>
       )}
-      {url && <Text style={styles.dim}>{sheet.check == null ? 'Checking the address…' : sheet.check.verdict === 'safe' ? 'Not on any list of dangerous sites' : sheet.check.verdict === 'unknown' ? 'Could not check it online' : ''}</Text>}
+      {url && <Text style={styles.dim}>{sheet.check == null ? T.checkingAddress : sheet.check.verdict === 'safe' ? T.notListed : sheet.check.verdict === 'unknown' ? T.couldNotCheck : ''}</Text>}
       <View style={styles.row}>
         {openable && !danger && (
           <Pressable onPress={() => open(false)}>
@@ -2456,25 +2558,25 @@ function LinkSheet({
         )}
         {openable && danger && !malicious && !sheet.confirm && t.kind !== 'launch' && t.kind !== 'remote' && (
           <Pressable onPress={onConfirm}>
-            <Text style={[styles.action, styles.danger]}>Open anyway…</Text>
+            <Text style={[styles.action, styles.danger]}>{T.openAnyway}</Text>
           </Pressable>
         )}
         {sheet.confirm && (
           <Pressable onPress={() => open(true)}>
-            <Text style={[styles.action, styles.danger]}>Yes, I trust it: open</Text>
+            <Text style={[styles.action, styles.danger]}>{T.trustOpen}</Text>
           </Pressable>
         )}
         <Pressable
           onPress={() => {
             try {
               copyText(t.value);
-              say('Copied', false, 'done');
+              say(T.copied, false, 'done');
             } catch (e) {
-              say(`Copy failed: ${readable(e)}`, false, 'error');
+              say(T.failed(T.copy, message(e, T)), false, 'error');
             }
           }}
         >
-          <Text style={styles.action}>Copy</Text>
+          <Text style={styles.action}>{T.copy}</Text>
         </Pressable>
       </View>
     </>
@@ -2486,8 +2588,9 @@ function LinkSheet({
  * opens a note on it, Copy copies it (when the book allows), Ask has the
  * assistant explain it (when the book allows).
  */
-function SelectionBar({ anchor, canCopy, allowAI, onAction }: { anchor: Anchor; canCopy: boolean; allowAI: boolean; onAction: (a: string) => void }) {
+function SelectionBar({ anchor, canCopy, allowAI, canNote, onAction }: { anchor: Anchor; canCopy: boolean; allowAI: boolean; canNote: boolean; onAction: (a: string) => void }) {
   const { icon } = useReaderIcons();
+  const T = useStrings();
   const top = anchor.y > 90 ? anchor.y - 76 : anchor.y + anchor.height + 28;
   const Action = ({ id, name, label }: { id: string; name: ReaderIconName; label: string }) => (
     <Pressable onPress={() => onAction(id)} hitSlop={6} style={fixed.selAction} accessibilityLabel={label}>
@@ -2497,15 +2600,19 @@ function SelectionBar({ anchor, canCopy, allowAI, onAction }: { anchor: Anchor; 
   );
   return (
     <View style={[fixed.selBar, { top }]}>
-      <View style={fixed.selColors}>
-        {COLORS.map((col) => (
-          <Pressable key={col} onPress={() => onAction(col)} hitSlop={5} style={[fixed.selSwatch, { backgroundColor: col }]} accessibilityLabel="Highlight" />
-        ))}
-      </View>
-      <View style={fixed.selDivider} />
-      <Action id="note" name="note" label="Note" />
-      {canCopy && <Action id="copy" name="copy" label="Copy" />}
-      {allowAI && <Action id="ai" name="ai" label="Ask" />}
+      {canNote && (
+        <>
+          <View style={fixed.selColors}>
+            {COLORS.map((col) => (
+              <Pressable key={col} onPress={() => onAction(col)} hitSlop={5} style={[fixed.selSwatch, { backgroundColor: col }]} accessibilityLabel={T.highlight} />
+            ))}
+          </View>
+          <View style={fixed.selDivider} />
+          <Action id="note" name="note" label={T.note} />
+        </>
+      )}
+      {canCopy && <Action id="copy" name="copy" label={T.copy} />}
+      {allowAI && <Action id="ai" name="ai" label={T.ask} />}
     </View>
   );
 }

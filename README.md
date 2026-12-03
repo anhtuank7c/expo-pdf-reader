@@ -81,6 +81,47 @@ Annotations are keyed by document: `book:<id>` for books of the server, `pdf:<pe
 
 On Windows its native build needs a ninja 1.12 or later (`PDF_READER_NINJA=C:/path/to/ninja.exe`) and long paths turned on: see `example/plugins/withShortNativePaths.js`.
 
+## A ready reading screen: `expo-pdf-reader/ui`
+
+`PdfReaderView` is only the pages; the bars, sheets and tools are the app's. For a whole reading screen ready to use (the one of the example), import `Reader` from `expo-pdf-reader/ui`. It needs `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation` and `expo-status-bar` (optional peer dependencies: apps using only `PdfReaderView` don't install them).
+
+```tsx
+import { Reader } from 'expo-pdf-reader/ui';
+
+<Reader title="Contract" source={{ uri }} onClose={() => router.back()} />
+```
+
+Everything in it can be changed:
+
+| Prop | |
+| --- | --- |
+| `features` | Turn parts off: `annotate`, `sign`, `search`, `contents`, `autoScroll`, `textView`, `viewSettings`. `assistant` (Ask AI) and `backup` need a server of yours and are off unless turned on. With only Read left, the tabs row goes away |
+| `strings` | Any of its words (`READER_STRINGS`, English): plain strings, or functions for those with numbers (`` bookmarked: (page) => `Đã đánh dấu trang ${page}` ``). `pageLabels` goes to the page view's `labels`, `stamp` to the signature stamp, `linkReason(detail, english)` words the link warnings, `error(message, code)` the errors |
+| `palettes`, `icons` | Its colors for each look, and any of its icons (see below) |
+| `headerActions`, `menuItems`, `tools` | The app's own buttons: in the title bar, in the More sheet, at the end of a tab's bottom bar (`tools={{ read: […] }}`). Each gets a `ReaderContext`: the page, the page count, the document key, the page view, `say(text)`, `setFullScreen(on)`, `close()` |
+| `renderOverlay` | Anything of the app's own over the pages, under the bars, with the same context |
+| `viewRef` | The `PdfReaderView` inside, for all of its API |
+| `defaults`, `persist` | The settings a new reader starts with; `persist={false}` keeps the person's choices for this time only |
+| `rotation`, `landscapeFullScreen` | Fixed by the app (their settings are then hidden) |
+| `onPageChange`, `onReady`, `onClose`, `onOpenFile`, `signIn`, `p12` | What happens around it: a signed copy to open, signing in before the server is asked… |
+
+```tsx
+<Reader
+  title={book.title}
+  source={book.source}
+  features={{ sign: false, autoScroll: false }}
+  strings={vi}
+  rotation="portrait"
+  headerActions={[{ key: 'share', icon: 'more', label: 'Share', onPress: (r) => share(book, r.page) }]}
+  menuItems={[{ key: 'report', icon: 'error', label: 'Report a problem', onPress: (r) => report(r.docKey) }]}
+  onClose={close}
+/>
+```
+
+The screen is one file of the module (`src/ui/Reader.tsx`): for changes beyond these, copy it into the app.
+
+`useStatusBarOptions(dark)` gives the status bar the reader wants as screen options of a react-native-screens Stack (on iOS the screens decide it, not `StatusBar`).
+
 ## Icons
 
 Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `search`…) and can be replaced, like the icons of expo-morph-menu, by an element, an SVG component, an image (one-color images are tinted), or a function of `{ size, color, active }`. The defaults are Material Community Icons from `@expo/vector-icons` (a peer dependency).
@@ -98,7 +139,7 @@ Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `searc
 </ReaderIconsProvider>
 ```
 
-`useReaderIcons().icon(name, size, color, active)` and `<ReaderIconView name=… />` draw them in your own bars; the example's `Reader` takes `icons` directly.
+`useReaderIcons().icon(name, size, color, active)` and `<ReaderIconView name=… />` draw them in your own bars; `Reader` takes `icons` directly.
 
 ## Colors and themes
 
@@ -118,11 +159,11 @@ const { colors } = resolveConfig(config).theme;
 <PdfReaderView colors={{ accent: colors.brand[500], background: colors.stone[200], bubble: colors.stone[800], bubbleText: colors.white }} … />
 ```
 
-The example's `Reader` takes `palettes`: for each look (`day`, `sepia`, `night`), any of its colors (bars, sheets, text, accent, the minimap). The example builds them from `theme.ts`, the colors of the library, so the reader, the menus and the library share one theme (`READER_PALETTES`).
+`Reader` takes `palettes`: for each look (`day`, `sepia`, `night`), any of its colors (bars, sheets, text, accent, the minimap). The example builds them from `theme.ts`, the colors of the library, so the reader, the menus and the library share one theme (`READER_PALETTES`).
 
 ## Other languages
 
-The module draws only a few words itself; everything else (bars, menus, sheets) is the app's. Those few can be given in the app's language:
+`Reader` (`expo-pdf-reader/ui`) takes all of its words in `strings`. `PdfReaderView` draws only a few words itself; everything else (bars, menus, sheets) is the app's. Those few can be given in the app's language:
 
 - **The reader** (`labels`): the minimap's bubble and card, and the message on a page that could not be loaded. Each is a template; English is used for any left out.
 
@@ -152,7 +193,7 @@ Both belong to the app: the reader keeps the page when the screen turns and lays
 - Lock the rotation with `expo-screen-orientation` (`ScreenOrientation.lockAsync(OrientationLock.PORTRAIT_UP)`), or `orientation` in `app.json` for the whole app.
 - For full screen, hide your bars and pass `contentInset={{ top: 0, bottom: 0 }}`, `minimapAutoHide`, and `setImmersive(true)` (Android's system bars). Sideways, bars take much of a short screen: the example hides them when the phone turns (`useWindowDimensions`: width over height) and brings them back upright; a tap shows them meanwhile.
 
-The example's View sheet has both: Rotation (Auto, Portrait, Landscape) and Full screen when sideways.
+`Reader` has both in its View sheet: Rotation (Auto, Portrait, Landscape) and Full screen when sideways; `rotation` and `landscapeFullScreen` fix them instead.
 
 ## Large files
 

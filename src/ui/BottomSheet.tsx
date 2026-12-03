@@ -16,6 +16,8 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { useStrings } from './strings';
+
 /** How far the sheet shows when a tall sheet opens: a part of the screen. */
 const HALF = 0.56;
 /** Room left above a sheet at its tallest. */
@@ -93,11 +95,18 @@ export type BottomSheetProps = {
  * (or flick) to close; a list inside scrolls first and hands the drag over to
  * the sheet once it is back at its top. Clear of the safe area and the keyboard.
  */
-export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, fit = false, inline = false, overlay, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, color, handleColor, insets, tall: tallNow = false, scroll: scrollNow = false, fit = false, inline = false, overlay, children }: BottomSheetProps) {
+  const T = useStrings();
   const [mounted, setMounted] = useState(visible);
-  // What was in the sheet, kept while it slides away.
+  // What was in the sheet, and its shape, kept while it slides away: a sheet that
+  // changed its height as it closes would be put back at its stop, then close again.
   const kept = useRef(children);
-  if (visible) kept.current = children;
+  const shape = useRef({ tall: tallNow, scroll: scrollNow });
+  if (visible) {
+    kept.current = children;
+    shape.current = { tall: tallNow, scroll: scrollNow };
+  }
+  const { tall, scroll } = shape.current;
 
   // The window, known after the first layout: the sheet waits for it.
   const [hostH, setHostH] = useState(0);
@@ -345,7 +354,7 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   const host = (
     <GestureHandlerRootView style={styles.host} onLayout={(e) => setHostH(e.nativeEvent.layout.height)}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={T.closeSheet} accessibilityRole="button" />
       </Animated.View>
       <SheetContext.Provider value={{ pan, ref, lists, lower }}>
         {hostH > 0 && (
@@ -370,14 +379,14 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
                 opening.value = false;
                 y.value = h + 40;
                 y.value = withSpring(half(h, room), SPRING);
-              } else if (!closing.value && was > 0 && y.value > 0 && Math.abs(h - was) > 1) {
+              } else if (visible && !closing.value && was > 0 && y.value > 0 && Math.abs(h - was) > 1) {
                 // Taller or shorter content (another tab): keep the stop it was at.
                 y.value = withSpring(y.value >= was - (room + insets.top + TOP_GAP) * HALF - 1 ? half(h, room) : 0, SPRING);
               }
             }}
           >
             <GestureDetector gesture={grab}>
-              <Pressable onPress={toggle} style={styles.grabZone} accessibilityRole="adjustable" accessibilityLabel="Drag up for more, down to close">
+              <Pressable onPress={toggle} style={styles.grabZone} accessibilityRole="adjustable" accessibilityLabel={T.sheetHandle}>
                 <View style={[styles.grabber, { backgroundColor: handleColor }]} />
               </Pressable>
             </GestureDetector>

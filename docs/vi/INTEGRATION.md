@@ -1,0 +1,267 @@
+# Hướng dẫn tích hợp
+
+[English](../en/INTEGRATION.md) | **Tiếng Việt**
+
+Liên quan: [Tuỳ biến UI](CUSTOM-UI.md), [Kiến trúc](ARCHITECTURE.md), [Sách bảo vệ](PROTECTED-BOOKS.md), [Hiệu năng](PERFORMANCE.md)
+
+Hướng dẫn này thêm reader vào một app Expo: yêu cầu, cách cài, hai cách dùng (chỉ view trang, hoặc màn hình có sẵn), các API chính, kiểm thử và xử lý sự cố.
+
+## Mục lục
+
+- [Yêu cầu](#yêu-cầu)
+- [Cài đặt](#cài-đặt)
+- [Cấu hình nền tảng](#cấu-hình-nền-tảng)
+- [Cách A: màn hình có sẵn](#cách-a-màn-hình-có-sẵn)
+- [Cách B: view trang và UI của bạn](#cách-b-view-trang-và-ui-của-bạn)
+- [Nguồn tài liệu](#nguồn-tài-liệu)
+- [Ref API](#ref-api)
+- [Sự kiện](#sự-kiện)
+- [Ghi chú và sao lưu](#ghi-chú-và-sao-lưu)
+- [Ký](#ký)
+- [Sách bảo vệ](#sách-bảo-vệ)
+- [Trợ lý](#trợ-lý)
+- [Chạy app mẫu và server](#chạy-app-mẫu-và-server)
+- [Kiểm thử](#kiểm-thử)
+- [Xử lý sự cố](#xử-lý-sự-cố)
+
+## Yêu cầu
+
+| | |
+| --- | --- |
+| Expo | Development build (`expo run:android`, `expo run:ios`, EAS Build). Expo Go không có module native này |
+| Đã thử với | Expo SDK 58, React Native 0.88, React 19.3 (app mẫu) |
+| Android | `arm64-v8a` hoặc `x86_64` (điện thoại và máy ảo 64 bit). Bitmap hardware từ Android 8 |
+| iOS | 17.0 trở lên (PDFium dựng sẵn được build cho bản này) |
+| Peer dependency | `expo`, `react`, `react-native`, `@expo/vector-icons` (icon mặc định) |
+| Cho `expo-pdf-reader/ui` | `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation`, `expo-status-bar` |
+| Windows (build Android) | ninja 1.12 trở lên và bật đường dẫn dài: xem `example/plugins/withShortNativePaths.js` |
+
+## Cài đặt
+
+Package chưa được phát hành (phiên bản 0.0.1, `private`). Thêm từ một thư mục hoặc từ git:
+
+```bash
+npm install ../expo-pdf-reader                       # bản sao trên máy
+# hoặc: npm install github:anhtuank7c/expo-pdf-reader
+```
+
+PDFium không nằm trong repo. Tải một lần trong thư mục của package (mỗi file được kiểm SHA-256; trên macOS xcframework cho iOS cũng được dựng luôn):
+
+```bash
+cd node_modules/expo-pdf-reader && npm run fetch-pdfium
+npm run fetch-pdfium -- android-arm64 android-x64     # chỉ một số nền tảng
+```
+
+Nếu dùng màn hình có sẵn, cài các thư viện của nó:
+
+```bash
+npx expo install react-native-reanimated react-native-gesture-handler expo-screen-orientation expo-status-bar
+```
+
+Rồi build app: `npx expo run:android` hoặc `npx expo run:ios`.
+
+## Cấu hình nền tảng
+
+**iOS 17.** Đặt deployment target bằng `expo-build-properties`:
+
+```json
+{ "expo": { "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "17.0" } }]] } }
+```
+
+hoặc bằng một config plugin nhỏ như `plugins/withIosTarget.js` của app mẫu.
+
+**Build release Android.** Module kèm sẵn luật R8 (`consumerProguardFiles`): các class mà PDFium gọi ngược theo tên được giữ lại.
+
+**HTTP thường khi phát triển.** Build release từ chối kết nối không mã hoá. App mẫu chỉ cho phép `localhost` (`plugins/withLocalhostCleartext.js`), để nối với server mẫu qua `adb reverse tcp:3100 tcp:3100`. Mọi trường hợp khác dùng HTTPS.
+
+**Ký bằng chứng thư trên iOS** không cần cấu hình thêm; trên Android `chooseCertificate()` mở bộ chọn chứng thư đã cài của hệ thống.
+
+## Cách A: màn hình có sẵn
+
+```tsx
+import { Reader } from 'expo-pdf-reader/ui';
+
+export default function ReadScreen({ uri, title }: { uri: string; title: string }) {
+  const router = useRouter();
+  return <Reader title={title} source={{ uri }} onClose={() => router.back()} />;
+}
+```
+
+Nó có sẵn thanh tiêu đề, các tab công cụ (Read, Annotate, Fill & Sign), tìm kiếm, mục lục, cài đặt hiển thị, chữ ký, kiểm tra link, toàn màn hình và xoay. Mọi phần đều tắt, dịch, đổi màu hay mở rộng được: xem [Tuỳ biến UI](CUSTOM-UI.md).
+
+`Reader` chiếm cả màn hình. Đặt nó trong một màn hình của navigator (hoặc phủ lên UI của bạn bằng `StyleSheet.absoluteFill`), và trên iOS giao thanh trạng thái cho Stack bằng `useStatusBarOptions`:
+
+```tsx
+import { useStatusBarOptions } from 'expo-pdf-reader/ui';
+
+const options = useStatusBarOptions(isDark);
+<Stack screenOptions={{ ...options }} />
+```
+
+## Cách B: view trang và UI của bạn
+
+```tsx
+import { PdfReaderView, type PdfReaderViewRef } from 'expo-pdf-reader';
+
+const ref = useRef<PdfReaderViewRef>(null);
+
+<PdfReaderView
+  ref={ref}
+  style={{ flex: 1 }}
+  source={{ uri: 'file:///…/contract.pdf' }}
+  mode="vertical"               // hoặc "horizontal"; snapToPage để lật từng trang
+  pageTheme="day"               // "sepia", "night"
+  contentInset={{ top: 100, bottom: 80 }}   // chỗ cho thanh của bạn
+  onLoad={(e) => setCount(e.pageCount)}
+  onPageChange={(e) => setPage(e.page)}
+  onPagePress={() => setBarsShown((v) => !v)}
+  onError={(e) => setError(e.message)}
+/>
+```
+
+Không có prop nào khác, nó là một reader đơn giản có minimap và ruy băng bookmark; `minimap={false}`, `bookmarkCorner={false}` và `detectLinks={false}` làm nó gọn hơn nữa. Trong toàn bộ API, trang được đếm từ 0.
+
+Các prop chính:
+
+| Prop | |
+| --- | --- |
+| `source` | `{ uri }` (file hoặc URL) hoặc `{ bookId }` (sách bảo vệ) |
+| `initialPage` | Trang mở đầu (mặc định là chỗ đọc dở) |
+| `mode`, `snapToPage`, `pageDirection` | Bố cục: dọc hoặc ngang, lật từng trang, phải sang trái |
+| `pageTheme`, `colors`, `labels` | Màu trang, màu của app cho minimap và vùng quanh trang, chữ mà view tự vẽ |
+| `contentInset`, `minimapAutoHide`, `keepAwake` | Toàn màn hình: chỗ cho thanh, minimap tự mờ, giữ màn hình sáng |
+| `tool`, `inkColor`, `inkWidth`, `signatureEditing` | `none`, `ink` (một ngón viết, hai ngón cuộn), `note`, `place` |
+| `noteDisplay`, `minimap`, `bookmarkCorner` | Ghi chú dạng icon hay thẻ; minimap; ruy băng |
+| `autoScroll` | Tự đọc theo nhịp của người đọc |
+| `detectLinks`, `detectCodes` | Link, số điện thoại, email, ngày trong chữ; mã QR và mã vạch |
+
+## Nguồn tài liệu
+
+| Nguồn | Ghi chú |
+| --- | --- |
+| `{ uri: 'file://…' }` | File trên máy: `localPdfs()` liệt kê các file trong thư mục của app; `expo-document-picker` cho các file khác (chép vào app) |
+| `{ uri: 'https://…' }` | Đọc theo đoạn 256 KB: server phải trả lời yêu cầu `Range` với `Content-Range` |
+| `{ bookId }` | Sách bảo vệ của server bạn, sau `secureLogin` ([Sách bảo vệ](PROTECTED-BOOKS.md)) |
+
+PDF có mật khẩu chưa mở được.
+
+## Ref API
+
+| Nhóm | Phương thức |
+| --- | --- |
+| Điều hướng | `goToPage(page, animated?)`, `getOutline()`, `getDocumentInfo()` |
+| Chữ | `searchPages(from, to, query)` (hoặc `searchDocument(ref, query, pageCount, { onProgress, signal })`), `setSearchHits(hits, current)`, `getPageBlocks(page)`, `selectAt`, `clearSelection` |
+| Ghi chú | `highlightSelection(color, note?)`, `showAnnotation(id)` |
+| Link | `getTargets(page)` |
+| Chữ ký | `placeSignature(signature)`, `endSignatureEdit()`, `getSignatures(roots?)` |
+| Tự cuộn | `nudgePace(factor)`, `readingPace()` |
+| Trợ lý | `pageForAI(page)` (dùng bởi `askAssistant`) |
+
+## Sự kiện
+
+| Sự kiện | Khi nào |
+| --- | --- |
+| `onLoad` | Tài liệu đã mở: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile` |
+| `onPageChange` | Trang ở giữa màn hình thay đổi |
+| `onError`, `onPageError` | Tài liệu không mở được; một trang bị lỗi (tự thử lại) |
+| `onPagePress` | Chạm hoặc nhấn giữ trên trang, kèm trang và điểm chạm (0..1) |
+| `onSelectionChange` | Chữ được chọn (nội dung, khung, chỗ đặt thanh công cụ, `canCopy`), hoặc bỏ chọn |
+| `onAnnotationPress`, `onBookmarkToggle`, `onSignatureEdit` | Chạm vào một dấu; một trang được đánh dấu; chữ ký được di chuyển hoặc xoá |
+| `onLinkPress` | Chạm vào link hoặc mã: hãy cho thấy nó dẫn tới đâu trước khi mở (`analyzeLink`, `checkLink`, `openTarget`) |
+| `onAutoScroll` | Nhịp và thời gian còn lại của tự cuộn, hoặc lúc kết thúc |
+
+## Ghi chú và sao lưu
+
+```ts
+import { Annotations } from 'expo-pdf-reader';
+
+const list = await Annotations.list(docKey);            // docKey lấy từ onLoad
+await Annotations.put({ doc: docKey, page: 3, kind: 'note', x: 0.1, y: 0.2, note: 'Đọc lại', color: '#FFD54F' });
+await Annotations.toggleBookmark(docKey, 3);
+await Annotations.undo(docKey);
+const sub = Annotations.onHistoryChange((s) => setCanUndo(s.canUndo));
+```
+
+Sao lưu lên server mẫu bằng `Annotations.sync()`, hoặc lên backend của bạn bằng `exportChanges()`, `markExported(ids)` và `importChanges(items)`.
+
+## Ký
+
+```ts
+// chữ viết tay vẽ bằng tool="ink", ghi vào một bản sao
+await writeInkToPdf(input, output, docKey);
+
+// PAdES bằng chứng thư của hệ thống (bộ chọn của Android) hoặc file .p12
+const alias = await chooseCertificate();               // null khi không chọn gì
+if (alias) await signPdf(input, output, { page: 0, rect: [0.5, 0.85, 0.92, 0.94], reason: 'Đồng ý', alias, doc: docKey });
+// hoặc { pkcs12: '/path/to/id.p12', password } thay cho alias; rect là [trái, trên, phải, dưới] trong 0..1
+
+const signatures = await verifyPdf(output, [vietnamRootPem]);
+await markSent(output);                                  // không hoàn tác được nữa
+```
+
+Android đọc được file .p12 bảo vệ bằng 3DES, như các CA cấp. OpenSSL 3 mặc định dùng AES, mà Android đời cũ từ chối: hãy xuất với `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
+
+## Sách bảo vệ
+
+```ts
+const login = await secureLogin('https://books.example.com', email, password);
+const books = await secureBooks();                     // sách của người dùng đang đăng nhập
+<PdfReaderView source={{ bookId: books[0].id }} />
+```
+
+`login.offline` là true khi không gọi được server và người dùng gần nhất được đăng nhập ngay trên máy. Xem [Sách bảo vệ](PROTECTED-BOOKS.md) để biết server cần làm gì.
+
+## Trợ lý
+
+```ts
+const answer = await askAssistant({ reader: ref.current!, pages: [page], task: 'summary', title });
+```
+
+Lời gọi đi qua server (`POST /v1/ai/ask`), nơi giữ API key. Sách của server cần `allowAI` trong quyền; các trang của nó rời thiết bị để tới model.
+
+## Chạy app mẫu và server
+
+```bash
+npm install
+npm run fetch-pdfium
+npm run setup-demo --workspace server -- book.pdf     # người dùng demo, sách niêm phong, example/.env.local
+npm run server                                        # http://127.0.0.1:3100
+adb reverse tcp:3100 tcp:3100
+npm run android                                       # hoặc: cd example && npx expo run:ios
+```
+
+App mẫu là một tủ sách: bìa của các sách niêm phong và các file PDF trên máy; sách mở ra từ chỗ của nó trên kệ vào `Reader`. Deep link điều khiển nó từ máy tính:
+
+| Link | |
+| --- | --- |
+| `pdfreader://read?book=<id>&page=<n>` | Mở sách niêm phong tại một trang |
+| `pdfreader://file?path=<đường dẫn tuyệt đối>&page=<n>` | Mở một file |
+| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | Một bài kiểm tra có kịch bản; kết quả gửi về `/bench` của server (`BENCH_LOG=1`) |
+| `…&tour=1` | Lật 30 trang tới rồi lùi, để đo frame |
+| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmark ([Hiệu năng](PERFORMANCE.md)) |
+
+## Kiểm thử
+
+| Cái gì | Cách chạy |
+| --- | --- |
+| Kiểu | `npm run typecheck` |
+| Android, trên máy tính | `cd example/android && ./gradlew :expo-pdf-reader:testDebugUnitTest` (PDF, chữ ký và chứng thư được dựng để tấn công) |
+| Android, trên điện thoại hoặc máy ảo | `./gradlew :expo-pdf-reader:connectedDebugAndroidTest` (như trên, thêm giấy phép, nhập khoá, xoay, đồng bộ, bộ nhớ khi quét mã) |
+| iOS, trên simulator | `cd example && npx expo prebuild -p ios`, rồi `npm run test:ios -- <simulator id>` |
+| Server | `npm test --workspace server` |
+
+Hãy chạy test Android ở cả hai nơi: Android kiểm chứng thư khác với máy tính.
+
+## Xử lý sự cố
+
+| Vấn đề | Nguyên nhân và cách sửa |
+| --- | --- |
+| `PDFium missing: run npm run fetch-pdfium` | Chưa tải PDFium trong thư mục của package |
+| Build lỗi với `armeabi-v7a` | Chỉ `arm64-v8a` và `x86_64` được build: đặt `reactNativeArchitectures=arm64-v8a,x86_64` |
+| iOS: lỗi deployment target | Đặt iOS 17 ([Cấu hình nền tảng](#cấu-hình-nền-tảng)) |
+| iOS: `pod install` báo "Could not automatically select an Xcode project" | `npm run test:ios` để lại `PdfReaderTests.xcodeproj` cạnh project của app: tạm dời nó đi khi cài pod |
+| `Unable to resolve expo-pdf-reader/ui` | Cài các thư viện của màn hình có sẵn, và dùng Metro đọc được `exports` (mặc định từ SDK 53) |
+| URL không mở được | Server không trả lời `Range: bytes=0-0` kèm `Content-Range` |
+| Điện thoại không tới được server mẫu | `adb reverse tcp:3100 tcp:3100`, và build cho phép HTTP tới localhost |
+| Android từ chối file .p12 | File được bảo vệ bằng AES: xuất lại bằng 3DES ([Ký](#ký)) |
+| Chữ ký của CA Việt Nam hiện là không tin cậy | Truyền chứng thư gốc quốc gia cho `getSignatures` / `verifyPdf` |

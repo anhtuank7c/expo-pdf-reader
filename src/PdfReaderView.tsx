@@ -186,7 +186,7 @@ export type PdfRights = {
   rentalEndsAt: number;
   canPrint: boolean;
   canCopy: boolean;
-  /** false: the reader blocks screenshots and screen recording (Android FLAG_SECURE). */
+  /** false: the reader blocks screenshots and screen recording (Android: FLAG_SECURE; iOS: a secure container, covered while recorded). */
   allowScreenshots: boolean;
   /** A library may show the first page as the cover, even if screenshots are not allowed. */
   allowCover: boolean;
@@ -268,7 +268,7 @@ export type PdfReaderViewRef = {
     /** For `PdfPageImage`: the number of this reader. */
     reader?: number;
   }>;
-  /** Checks the document's digital signatures. `trustedRoots`: PEM roots to trust besides Android's. */
+  /** Checks the document's digital signatures. `trustedRoots`: PEM roots to trust besides the system's (Android or iOS). */
   getSignatures(trustedRoots?: string[]): Promise<PdfSignature[]>;
   getDocumentInfo(): Promise<{ docKey: string; path: string | null; pageCount: number; page: number; signatureCount: number } | null>;
   /** Faster (factor > 1) or slower auto scrolling; remembered as the reader's pace. */

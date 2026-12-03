@@ -85,7 +85,7 @@ The app pins that key on first use (a real app ships it inside the app) and chec
 
 ### Revocation
 
-- While online, the app asks `GET /v1/licenses/:id` when it opens a book. If the license was revoked, the app deletes the license, the cached chunks and the thumbnails, and shows that access ended.
+- While online, the app asks `POST /v1/licenses/:id/check` (with its integrity signals) when it opens a book; `GET /v1/licenses/:id` gives the same status without them. If the license was revoked, the app deletes the license, the cached chunks and the thumbnails, and shows that access ended.
 - A chunk request on a revoked license gets `403 license_revoked`, or `access_ended` / `license_expired`, and the app wipes the book when it closes.
 - Offline, a license works until its offline period ends: that is what the period is for.
 

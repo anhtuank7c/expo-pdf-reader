@@ -46,7 +46,7 @@ export type SecureBook = { id: string; title: string; fileSize: number; chunkCou
 
 export type SecureBenchmarkResult = BenchmarkResult & {
   licenseMs: number;
-  /** RSA unwrap of the content key in the Android Keystore. */
+  /** Getting the content key: imported into the Android Keystore, or unwrapped with the device's RSA key (iOS: Keychain). */
   unwrapMs: number;
   licenseExpiresAt: number;
   cachedChunksAtOpen: number;
@@ -141,7 +141,8 @@ export type SecureLogin = {
 
 /**
  * Signs in to the sample book server (server/README.md). The first time, the
- * device's keys are generated in the Android Keystore and registered.
+ * device's keys are generated in the Android Keystore (iOS: the Secure Enclave
+ * and the Keychain) and registered.
  * Without the server, see `SecureLogin.offline`; a refusal (wrong password)
  * is an error.
  */
@@ -339,7 +340,8 @@ export const localPdfs = () => native.localPdfs();
 
 /**
  * Signatures kept to be put on pages (`placeSignature` of the reader): on this
- * phone only, encrypted with the Android Keystore, never synced or backed up.
+ * phone only, encrypted with a key of the Android Keystore (iOS: the Keychain,
+ * this device only), never synced or backed up.
  */
 export const Signatures = {
   list: () => native.signaturesList(),
@@ -360,7 +362,11 @@ export const fileOrigin = (path: string) => native.fileOrigin(path);
  */
 export const revertFile = (path: string) => native.revertFile(path);
 
-/** The system picker of certificates installed in Android (Settings → Security → Install a certificate). */
+/**
+ * Picks a certificate to sign with. Android: the system picker of installed
+ * certificates (Settings → Security → Install a certificate). iOS: the
+ * identities in the app's Keychain.
+ */
 export const chooseCertificate = () => native.chooseCertificate();
 
 /**
@@ -372,15 +378,15 @@ export const writeInkToPdf = (input: string, output: string, doc: string, ids?: 
 
 /**
  * Signs a PDF file digitally (PAdES, ETSI.CAdES.detached) with a visible
- * stamp, into `output`. The certificate: one installed in Android
- * (`chooseCertificate`) or a .p12 file and its password.
+ * stamp, into `output`. The certificate: one of the system (Android) or the
+ * app's Keychain (iOS), from `chooseCertificate`, or a .p12 file and its password.
  */
 export const signPdf = (input: string, output: string, options: SignOptions) => native.signPdf(input, output, options);
 
 /** How far `signPdf` or `writeInkToPdf` is with a file (`done` from 0 to 1), for large ones. */
 export const onFileProgress = (listener: (p: { output: string; done: number }) => void) => native.addListener('onFileProgress', listener);
 
-/** Checks the digital signatures of a PDF file. `trustedRoots`: PEM roots to trust besides Android's. */
+/** Checks the digital signatures of a PDF file. `trustedRoots`: PEM roots to trust besides the system's (Android or iOS). */
 export const verifyPdf = (path: string, trustedRoots?: string[]) => native.verifyPdf(path, trustedRoots ?? null);
 
 export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';

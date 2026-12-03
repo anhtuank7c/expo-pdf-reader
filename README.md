@@ -6,6 +6,20 @@
 
 A PDF reader for Expo built for very large books (scans of several hundred MB): PDFium in native code, tiled rendering, ranged streaming from your server with a client-side cache, and reading tools (pages, zoom, highlights, bookmarks).
 
+![expo-pdf-reader at a glance](docs/diagrams/svg/en/0-overview.svg)
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [Integration guide](docs/en/INTEGRATION.md) | Requirements, installation, the ready screen or the page view alone, APIs, testing, troubleshooting |
+| [Custom UI](docs/en/CUSTOM-UI.md) | Features, words and languages, colors, icons, your own buttons, your own screen |
+| [Architecture](docs/en/ARCHITECTURE.md) | Layers, the render thread, sources, overlays, text, annotations, signing, links, Android and iOS |
+| [Protected books](docs/en/PROTECTED-BOOKS.md) | Device keys, signed requests, licenses, sealed chunks, offline reading, leaks, the sample server |
+| [Performance](docs/en/PERFORMANCE.md) | Optimizations, measurements, memory, how to measure |
+
+Diagrams and how to edit them: [docs/README.md](docs/README.md).
+
 ## Current stage: spike
 
 - `android/`: PDFium (prebuilt, `npm run fetch-pdfium`) behind a small JNI layer, and the client of the secure server:
@@ -20,7 +34,7 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
 
 ```bash
 npm install
-npm run fetch-pdfium                                   # PDFium for Android, checked by SHA-256
+npm run fetch-pdfium                                   # PDFium for Android and iOS, checked by SHA-256
 npm run setup-demo --workspace server -- book.pdf      # demo user, sealed book, example/.env.local
 npm run server                                         # http://127.0.0.1:3100
 adb reverse tcp:3100 tcp:3100

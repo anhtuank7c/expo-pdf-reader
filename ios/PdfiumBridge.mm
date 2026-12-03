@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <pdfium/fpdf_doc.h>
@@ -65,10 +66,10 @@ struct Page {
 
 // Looping bookmarks in a crafted file are visited once: 5000 entries, 16 levels at most.
 void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<unichar>& out,
-                        std::vector<FPDF_BOOKMARK>& seen) {
+                        std::unordered_set<FPDF_BOOKMARK>& seen) {
   for (FPDF_BOOKMARK b = first; b && seen.size() < 5000 && level < 16; b = FPDFBookmark_GetNextSibling(doc, b)) {
-    if (std::find(seen.begin(), seen.end(), b) != seen.end()) return;
-    seen.push_back(b);
+    // A hash set: a list searched for each entry made 5000 entries 12.5 million comparisons.
+    if (!seen.insert(b).second) return;
     FPDF_DEST dest = FPDFBookmark_GetDest(doc, b);
     if (!dest) {
       FPDF_ACTION action = FPDFBookmark_GetAction(b);
@@ -284,7 +285,7 @@ void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<
 - (NSString *)outline {
   Guard g(gLock);
   std::vector<unichar> out;
-  std::vector<FPDF_BOOKMARK> seen;
+  std::unordered_set<FPDF_BOOKMARK> seen;
   if (_doc) outlineWalk(_doc, FPDFBookmark_GetFirstChild(_doc, nullptr), 0, out, seen);
   return utf16(out);
 }

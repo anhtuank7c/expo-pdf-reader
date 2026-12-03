@@ -88,10 +88,16 @@ public class PdfReaderModule: Module {
     Function("secureClearCache") { SealedRangeSource.clearCache() }
 
     // --- annotations
-    AsyncFunction("annotationsList") { (doc: String) -> [[String: Any]] in self.store.list(doc).map(AnnotationStore.toMap) }
+    // light: handwriting without its strokes (signatures keep theirs), for lists.
+    AsyncFunction("annotationsList") { (doc: String, light: Bool?) -> [[String: Any]] in
+      let strokes: Bool = light != true
+      return self.store.list(doc).map { (a: AnnotationStore.Annotation) -> [String: Any] in AnnotationStore.toMap(a, strokes: strokes) }
+    }
     AsyncFunction("annotationsPut") { (a: [String: Any]) -> [String: Any] in AnnotationStore.toMap(try self.store.put(try AnnotationStore.fromMap(a))) }
-    AsyncFunction("annotationsDeleted") { (doc: String) -> [[String: Any]] in
-      self.store.list(doc, includeDeleted: true).filter(\.deleted).sorted { $0.updatedAt > $1.updatedAt }.map(AnnotationStore.toMap)
+    AsyncFunction("annotationsDeleted") { (doc: String, light: Bool?) -> [[String: Any]] in
+      let strokes: Bool = light != true
+      let gone = self.store.list(doc, includeDeleted: true).filter(\.deleted).sorted { $0.updatedAt > $1.updatedAt }
+      return gone.map { (a: AnnotationStore.Annotation) -> [String: Any] in AnnotationStore.toMap(a, strokes: strokes) }
     }
     AsyncFunction("annotationsRestore") { (id: String) -> [String: Any]? in
       guard var a = self.store.get(id), a.deleted else { return nil }
@@ -113,7 +119,7 @@ public class PdfReaderModule: Module {
     AsyncFunction("annotationsSync") { (p: Promise) in self.run(self.netQueue, p) { try AnnotationSync.sync(client: SyncAdapter(c: try self.client()), store: self.store) } }
     AsyncFunction("annotationsExport") { () -> [String: Any] in
       let d = self.store.dirty()
-      return ["annotations": d.annotations.map(AnnotationStore.toMap), "progress": d.progress.map(AnnotationStore.progressToJson)]
+      return ["annotations": d.annotations.map { AnnotationStore.toMap($0) }, "progress": d.progress.map(AnnotationStore.progressToJson)]
     }
     AsyncFunction("annotationsMarkExported") { (ids: [String]) in
       let d = self.store.dirty(), s = Set(ids)

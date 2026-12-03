@@ -1,6 +1,6 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import { forwardRef, useImperativeHandle, useMemo, useRef, type ComponentType, type Ref } from 'react';
-import { processColor, type ColorValue, type NativeSyntheticEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { forwardRef, useImperativeHandle, useMemo, useRef, type ComponentType, type ReactNode, type Ref } from 'react';
+import { Platform, View, processColor, type ColorValue, type NativeSyntheticEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
 import type { Annotation, PageTarget, PdfSignature, SavedSignature } from './types';
 
@@ -206,6 +206,8 @@ export type PdfLoadEvent = {
   readPages: number;
   /** A local file (it can be signed). */
   isFile: boolean;
+  /** The number of this reader, for `PdfPageImage` and `SecureArea`. */
+  reader: number;
   watermark?: string;
   rights?: PdfRights | Record<string, never>;
 };
@@ -350,6 +352,25 @@ const NativeImage = requireNativeViewManager('ExpoPdfReader', 'ExpoPdfPageImage'
  */
 export function PdfPageImage({ reader, page, aspect, style }: { reader: number; page: number; aspect: number; style?: StyleProp<ViewStyle> }) {
   return <NativeImage reader={reader} page={page} style={[{ aspectRatio: 1 / aspect }, style]} />;
+}
+
+const NativeSecureArea =
+  Platform.OS === 'ios' ? (requireNativeViewManager('ExpoPdfReader', 'ExpoPdfSecureArea') as ComponentType<{ reader: number; style?: StyleProp<ViewStyle>; children?: ReactNode }>) : null;
+
+/**
+ * Views that must not be captured when the reader's book forbids screenshots:
+ * text drawn by React Native (a text view, search results, answers about the
+ * book). Android needs nothing here: FLAG_SECURE covers the whole window.
+ * iOS leaves out of screenshots only what is in a secure container, so the
+ * children go into one; until the book is known (`reader` 0), a plain view.
+ */
+export function SecureArea({ reader, style, children }: { reader: number | undefined; style?: StyleProp<ViewStyle>; children?: ReactNode }) {
+  if (!NativeSecureArea) return <View style={style}>{children}</View>;
+  return (
+    <NativeSecureArea reader={reader ?? 0} style={style}>
+      {children}
+    </NativeSecureArea>
+  );
 }
 
 const NativeCover = requireNativeViewManager('ExpoPdfReader', 'ExpoPdfCover') as ComponentType<{ source: PdfSource; style?: StyleProp<ViewStyle>; pointerEvents?: 'none'; onShown?: () => void }>;

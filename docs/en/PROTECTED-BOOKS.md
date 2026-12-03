@@ -33,9 +33,10 @@ A link to a PDF, or a session token, is easy to share. The design makes the book
 | An edited license on the phone | Licenses are signed by the server (ECDSA P-256) and checked offline too |
 | A chunk changed or moved to another place or book | AES-GCM with the book and the chunk index in the authenticated data |
 | A stolen session token | Adding a device takes the password again, and removing one takes the password or a signature by another of the user's devices: a token alone cannot register the thief's keys |
+| Guessing passwords | 5 wrong passwords per email (30 per address) in 15 minutes, then a wait; the same work and answer whether the email has an account or not |
 | Account sharing | At most 3 devices per account; one live license per device and book |
 | Scraping a whole book | A rate limit per device, and a daily quota of 1.5 × the book's chunks |
-| Screenshots and screen recording | `FLAG_SECURE` on Android, a secure container on iOS, when the license does not allow them |
+| Screenshots and screen recording | `FLAG_SECURE` on Android, a secure container on iOS (around the page and the reader's own views: text view, sheets, answers), when the license does not allow them |
 | A leaked screenshot | An invisible mark that traces it back to the license |
 | Root, emulators, hooking frameworks, a re-signed app | Key attestation and Play Integrity / App Attest at registration; integrity signals with every license check |
 
@@ -126,7 +127,8 @@ On the server, each book's content key is itself wrapped by a master key; rotati
 
 ## 9. Screenshots and leaks
 
-- When `allowScreenshots` is false: `FLAG_SECURE` on Android; on iOS the reader is inside a secure text field's layer (blank in screenshots and recordings), and covered while the screen is recorded or the app is in the background.
+- When `allowScreenshots` is false: `FLAG_SECURE` on Android; on iOS the reader is inside a secure text field's layer (blank in screenshots and recordings), and covered while the screen is recorded or the app is in the background. iOS has no window-wide switch, so text React Native draws from the book (the text view, search results, the assistant's answers, the sheets) is mounted in the same kind of container: `Reader` does it; a screen of your own wraps such views in `<SecureArea reader={e.reader}>` (`reader` from `onLoad`).
+- `secureBenchmark` writes no picture of a protected page to the cache, and logs nothing about it.
 - A visible watermark, from the license, tiled over each page at low opacity.
 - An invisible forensic mark: 32 bits of `SHA-256("wm:" + licenseId)` and their CRC-32, drawn as 2 × 2 dots at alpha 6 in a 48 px tile over the whole view. `POST /admin/trace` with a leaked screenshot gives back the license, the user and the device. A real screenshot traced with confidence 129; crops down to 250 × 330 px still trace.
 

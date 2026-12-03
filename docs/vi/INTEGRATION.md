@@ -161,7 +161,7 @@ PDF có mật khẩu chưa mở được.
 
 | Sự kiện | Khi nào |
 | --- | --- |
-| `onLoad` | Tài liệu đã mở: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile` |
+| `onLoad` | Tài liệu đã mở: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile`, `reader` (cho `PdfPageImage` và `SecureArea`) |
 | `onPageChange` | Trang ở giữa màn hình thay đổi |
 | `onError`, `onPageError` | Tài liệu không mở được; một trang bị lỗi (tự thử lại) |
 | `onPagePress` | Chạm hoặc nhấn giữ trên trang, kèm trang và điểm chạm (0..1) |
@@ -266,4 +266,4 @@ Hãy chạy test Android ở cả hai nơi: Android kiểm chứng thư khác v�
 | URL không mở được | Server không trả lời `Range: bytes=0-0` kèm `Content-Range` |
 | Điện thoại không tới được server mẫu | `adb reverse tcp:3100 tcp:3100`, và build cho phép HTTP tới localhost |
 | Android từ chối file .p12 | File được bảo vệ bằng AES: xuất lại bằng 3DES ([Ký](#ký)) |
-| Chữ ký của CA Việt Nam hiện là không tin cậy | Truyền chứng thư gốc quốc gia cho `getSignatures` / `verifyPdf` |
+| Chữ ký của CA Việt Nam hiện là không tin cậy | Truyền chứng thư gốc quốc gia cho `getSignatures` / `verifyPdf`. `untrusted` cho biết lý do: `issuer` (không tới gốc tin cậy nào; gốc do người dùng tự cài trên Android không tính), `usage` (chứng thư không dùng để ký, như chứng thư của web server), `sha1` |

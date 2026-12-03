@@ -277,6 +277,8 @@ export const READER_STRINGS = {
   validSignature: '✔ Valid signature',
   invalidSignature: (integrity: string) => `✖ ${integrity}`,
   untrustedIssuer: ' · issuer not among the trusted roots',
+  untrustedUsage: ' · certificate not meant for signing documents',
+  untrustedSha1: ' · SHA-1, no longer safe',
   byIssuer: (issuer: string) => `by ${issuer}`,
   reason: (r: string) => `Reason: ${r}`,
   coversWhole: 'Covers the whole document',

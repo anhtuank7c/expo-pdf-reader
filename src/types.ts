@@ -173,8 +173,14 @@ export type PdfSignature = {
   certificateValidAtSigning?: boolean | null;
   /** Names of the chain, signer first. */
   chain?: string[];
-  /** The chain leads to a root Android trusts, or to one of `trustedRoots`. */
+  /**
+   * The chain leads to a root the system ships (not one a user installed on
+   * Android), or to one of `trustedRoots`; the certificate is meant for
+   * signing; and the digest is not SHA-1.
+   */
   trusted?: boolean;
+  /** Why not trusted: `issuer` (no trusted root), `usage` (e.g. a web server's certificate), `sha1`. */
+  untrusted?: 'issuer' | 'usage' | 'sha1' | null;
   digest?: string;
   algorithm?: string;
   docMdp?: number | null;

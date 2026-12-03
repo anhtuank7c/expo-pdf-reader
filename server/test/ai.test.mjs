@@ -17,6 +17,8 @@ const ADMIN = randomId(24);
 let dir, server, base, store, token;
 const calls = [];
 let reply = { stop_reason: 'end_turn', text: 'Tóm tắt: hoàn thành nghĩa vụ thuế (tr. 1).' };
+/** When set, answers wait for it: a question still in progress. */
+let gate = null;
 
 /** Records each request and answers like the SDK's beta stream + finalMessage(). */
 const fakeClient = {
@@ -25,7 +27,7 @@ const fakeClient = {
       stream(params) {
         calls.push(params);
         return {
-          finalMessage: async () => ({
+          finalMessage: async () => (await gate, {
             model: params.model,
             stop_reason: reply.stop_reason,
             stop_details: reply.stop_reason === 'refusal' ? { type: 'refusal', category: 'cyber', explanation: '' } : null,
@@ -176,6 +178,46 @@ describe('AI assistant', () => {
     assert.deepEqual(c.actions, []);
     assert.match(c.answer, /cut off/);
     reply = { stop_reason: 'end_turn', text: 'ok' };
+  });
+
+  test('a day’s cost in dollars is bounded, per user and for the server', async () => {
+    // Each answer here costs about $0.02 (fake usage at Opus prices).
+    store.db.aiUsage = {};
+    const day = new Date().toISOString().slice(0, 10);
+    store.db.aiUsage.u1 = { [day]: { requests: 1, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 2 } };
+    const before = calls.length;
+    const user = await ask({ pages: [{ page: 0, text: 'x' }] });
+    assert.equal(user.status, 429);
+    assert.equal(user.error, 'ai_daily_limit');
+    // Other users' spending counts toward the server's budget ($100).
+    store.db.aiUsage = { u1: {}, someone: { [day]: { requests: 9, costUsd: 100 } } };
+    const server = await ask({ pages: [{ page: 0, text: 'x' }] });
+    assert.equal(server.status, 503);
+    assert.equal(calls.length, before);
+    store.db.aiUsage = {};
+  });
+
+  test('one question at a time per user', async () => {
+    let open;
+    gate = new Promise((r) => (open = r));
+    const first = ask({ pages: [{ page: 0, text: 'x' }] });
+    await new Promise((r) => setTimeout(r, 50));
+    const second = await ask({ pages: [{ page: 0, text: 'x' }] });
+    assert.equal(second.status, 429);
+    assert.equal(second.error, 'ai_busy');
+    open();
+    gate = null;
+    assert.equal((await first).status, 200);
+    assert.equal((await ask({ pages: [{ page: 0, text: 'x' }] })).status, 200);
+    store.db.aiUsage = {};
+  });
+
+  test('a revoked grant no longer reaches the assistant', async () => {
+    store.db.entitlements.u1.open.revokedAt = Date.now();
+    const r = await ask({ task: 'summary', bookId: 'open', pages: [{ page: 0, text: 'x' }] });
+    assert.equal(r.status, 403);
+    assert.equal(r.error, 'no_access');
+    delete store.db.entitlements.u1.open.revokedAt;
   });
 
   test('without a session: 401', async () => {

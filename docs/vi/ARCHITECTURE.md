@@ -220,7 +220,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 | Mã trên trang | ZXing | Vision |
 | Khoá thiết bị | Android Keystore (StrongBox hoặc TEE), key attestation | Secure Enclave (ký), Keychain (mở bọc), App Attest |
 | Khoá nội dung | Nhập vào Keystore từ Android 9: không bao giờ nằm trong bộ nhớ của app | Mở bọc trong RAM |
-| Chụp màn hình | `FLAG_SECURE` | Bọc reader trong một secure text field, và che màn hình khi đang quay |
+| Chụp màn hình | `FLAG_SECURE` | Bọc reader và các view React Native của nó (`SecureArea`) trong một secure text field, và che màn hình khi đang quay |
 | Thanh hệ thống | `setImmersive`, `setNavigationBar` | Chỉ thanh trạng thái (`StatusBar.setHidden`) |
 | Chứng thư để ký | Bộ chọn của hệ thống (`KeyChain`) hoặc file .p12 | Identity trong Keychain hoặc file .p12 |
 

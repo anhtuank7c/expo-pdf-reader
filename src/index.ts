@@ -397,6 +397,7 @@ export { ReflowReader, type ReflowReaderProps, type ReflowTheme } from './Reflow
 export {
   PdfCover,
   PdfPageImage,
+  SecureArea,
   SignaturePad,
   type SignaturePadRef,
   PdfReaderView,

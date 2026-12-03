@@ -28,11 +28,17 @@ internal object Forge {
   private fun bits(v: ByteArray) = Der.tlv(Der.BIT_STRING, byteArrayOf(0) + v)
 
   /** A certificate for [cn], issued by [issuer] (or self-signed). */
-  fun cert(cn: String, issuer: Id? = null, ca: Boolean, ec: Boolean = false): Id {
+  fun cert(
+    cn: String, issuer: Id? = null, ca: Boolean, ec: Boolean = false,
+    /** Extended key usage OIDs; null: none. */
+    eku: List<String>? = null,
+    /** Key usage bits as a BIT STRING (unused bits, then the bytes); null: the default. */
+    keyUsage: ByteArray? = null,
+  ): Id {
     val own = keys(ec)
     val alg = Der.seq(Der.oid(SHA256_RSA), Der.nul())
     val constraints = if (ca) Der.seq(Der.tlv(0x01, byteArrayOf(-1))) else Der.seq()
-    val usage = if (ca) byteArrayOf(1, 0x06) else byteArrayOf(6, 0xC0.toByte())
+    val usage = keyUsage ?: if (ca) byteArrayOf(1, 0x06) else byteArrayOf(6, 0xC0.toByte())
     val keyId = MessageDigest.getInstance("SHA-1").digest(own.public.encoded)
     val critical = Der.tlv(0x01, byteArrayOf(-1))
     val tbs = Der.seq(
@@ -45,6 +51,7 @@ internal object Forge {
           Der.seq(Der.oid("2.5.29.19"), critical, Der.octets(constraints)),
           Der.seq(Der.oid("2.5.29.15"), critical, Der.octets(Der.tlv(Der.BIT_STRING, usage))),
           Der.seq(Der.oid("2.5.29.14"), Der.octets(Der.octets(keyId))),
+          *listOfNotNull(eku?.let { Der.seq(Der.oid("2.5.29.37"), Der.octets(Der.seq(*it.map(Der::oid).toTypedArray()))) }).toTypedArray(),
         ),
       ),
     )

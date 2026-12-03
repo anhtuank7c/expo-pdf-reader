@@ -123,6 +123,11 @@ class SecureClient(private val server: String, private val filesDir: File) {
   }
 
   private fun check(r: Response, what: String): Response {
+    // The server holds off password guesses (login, adding a device) for a while.
+    if (r.status == 429 && runCatching { r.json().optString("error") }.getOrNull() == "too_many_attempts") {
+      val minutes = ((r.retryAfterSeconds ?: 60) + 59) / 60
+      throw HttpError(429, "Too many wrong passwords: try again in $minutes min")
+    }
     if (r.status >= 400) throw HttpError(r.status, "$what: HTTP ${r.status} ${String(r.body).take(200)}")
     return r
   }

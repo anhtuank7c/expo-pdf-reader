@@ -112,6 +112,10 @@ final class SecureClient {
   }
 
   private func check(_ r: Response, _ what: String) throws -> Response {
+    // The server holds off password guesses (login, adding a device) for a while.
+    if r.status == 429, r.json["error"] as? String == "too_many_attempts" {
+      throw HttpError(status: 429, message: "Too many wrong passwords: try again in \((((r.retryAfter ?? 60) + 59) / 60)) min")
+    }
     if r.status >= 400 { throw HttpError(status: r.status, message: "\(what): HTTP \(r.status) \(String(decoding: r.body.prefix(200), as: UTF8.self))") }
     return r
   }

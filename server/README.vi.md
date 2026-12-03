@@ -21,8 +21,9 @@ npm test --workspace server                   # 73 test: DRM, tin cậy thiết 
 | `MASTER_KEYS`, `ACTIVE_MASTER_KEY` | Master key dùng để bọc khoá nội dung của sách, `{"id":"<base64 32 byte>"}` | `data/master-keys.json` |
 | `LICENSE_SIGNING_KEY` | Khoá riêng ECDSA P-256 (PEM) để ký license | `data/license-signing-key.pem` |
 | `GOOGLE_SAFE_BROWSING_KEY` | Google Safe Browsing để kiểm tra link (chỉ gửi tiền tố hash) | không có: chỉ dùng danh sách chặn |
-| `ANTHROPIC_API_KEY` | Khoá Claude API của trợ lý AI (`AI=off` để tắt, `AI_DAILY_LIMIT` cho mỗi người) | không có: trợ lý trả 503 |
+| `ANTHROPIC_API_KEY` | Khoá Claude API của trợ lý AI (`AI=off` để tắt; mỗi ngày `AI_DAILY_LIMIT` câu hỏi và `AI_DAILY_BUDGET_USD` cho mỗi người, mặc định 100 và 2 USD, `AI_SERVER_DAILY_BUDGET_USD` cho cả server, mặc định 100 USD) | không có: trợ lý trả 503 |
 | `ADMIN_TOKENS` | Các token cho `/admin`, ngăn cách bằng dấu phẩy | `data/admin-token.txt` |
+| `TRUST_PROXY` | Khi đứng sau proxy: số hop tin cậy (hoặc `loopback`) để lấy địa chỉ client, dùng cho giới hạn đăng nhập | không tin |
 
 Mỗi khi dùng giá trị tạm của bản demo, server đều in cảnh báo. Khi chạy thật, hãy giữ chúng trong trình quản lý bí mật, hoặc tốt hơn là thay master key bằng KMS (xem bên dưới).
 
@@ -99,20 +100,20 @@ License mang dòng `re•••@example.test · <tiền tố mã license>`, và 
 
 Năm lớp bảo vệ chồng lên phần DRM ở trên, mỗi lớp có một biến môi trường để bật tắt: có thể bắt đầu ở `log` (ghi lại và cảnh báo) rồi chuyển sang `require` (từ chối) khi đã biết thiết bị của người dùng trông thế nào.
 
-### 1. Xác thực khoá (`ATTESTATION=off|log|require`, mặc định `log`)
+### 1. Xác thực khoá (`ATTESTATION=off|log|require`, mặc định `log`, là `require` khi `NODE_ENV=production`)
 
 App tạo khoá kèm challenge dùng một lần của server (`GET /v1/attestation/challenge`), trong StrongBox nếu máy có, không thì trong TEE, rồi gửi chuỗi chứng chỉ của khoá. Server tự đọc DER, không cần thư viện, và kiểm tra:
 
 - chuỗi dẫn tới một trong các root xác thực của Google (`src/attestation-roots.json`), và không chứng chỉ nào nằm trong danh sách thu hồi của Google (`data/attestation-status.json`, làm mới mỗi ngày);
 - chứng chỉ lá xác nhận đúng khoá đang đăng ký, với challenge của mình, nằm trong phần cứng an toàn (TEE hoặc StrongBox, không phải phần mềm);
 - máy khoá bootloader và boot đã xác minh (root of trust), cùng mức bản vá bảo mật;
-- app: `ATTEST_PACKAGES` (tên package) và `ATTEST_CERT_DIGESTS` (SHA-256 của chứng chỉ ký app), phân cách bằng dấu phẩy.
+- app: `ATTEST_PACKAGES` (tên package) và `ATTEST_CERT_DIGESTS` (SHA-256 của chứng chỉ ký app), phân cách bằng dấu phẩy. Chế độ `require` không khởi động nếu thiếu một trong hai: thiếu chúng thì app nào trên máy thật cũng qua.
 
 Kết quả lưu trong bản ghi thiết bị (`GET /admin/devices`). Ở chế độ `require`, thiết bị không đạt thì không đăng ký được, còn thiết bị đã đăng ký trước đó không nhận được license (403 `device_not_trusted`). Đo thực tế: Redmi Note 8 Pro xác thực khoá trong TEE, và bị từ chối vì bootloader đã mở khoá.
 
 ### 2. Khoá nội dung không bao giờ nằm trong app (Android 9+)
 
-Thiết bị đăng ký thêm khoá thứ ba, một khoá RSA `PURPOSE_WRAP_KEY` trong Keystore. License khi đó mang khoá nội dung dưới dạng `SecureKeyWrapper` (`src/securekey.js`): khoá AES được mã hoá bằng một khoá AES tạm, khoá tạm này được bọc bằng RSA-OAEP (SHA-256, MGF1-SHA-1), kèm danh sách quyền chỉ cho phép giải mã AES-256-GCM. Keystore tự mở bọc và nhập khoá (`WrappedKeyEntry`): khoá của sách chỉ tồn tại bên trong phần cứng an toàn, app giải mã các đoạn bằng một tham chiếu tới khoá mà nó không đọc được. Máy cũ hơn quay về cách bọc RSA của phần DRM ở trên. Đo thực tế: nhập khoá mất 30 đến 37 ms, một lần cho mỗi cuốn.
+Thiết bị đăng ký thêm khoá thứ ba, một khoá RSA `PURPOSE_WRAP_KEY` trong Keystore. License khi đó mang khoá nội dung dưới dạng `SecureKeyWrapper` (`src/securekey.js`): khoá AES được mã hoá bằng một khoá AES tạm, khoá tạm này được bọc bằng RSA-OAEP (SHA-256, MGF1-SHA-1), kèm danh sách quyền chỉ cho phép giải mã AES-256-GCM. Keystore tự mở bọc và nhập khoá (`WrappedKeyEntry`): khoá của sách chỉ tồn tại bên trong phần cứng an toàn, app giải mã các đoạn bằng một tham chiếu tới khoá mà nó không đọc được. Máy cũ hơn quay về cách bọc RSA của phần DRM ở trên; `ATTEST_REQUIRE_KEY_IMPORT=1` coi thiết bị không có khoá nhập là không qua xác thực, để app bị sửa không thể bỏ bước này mà nhận khoá tự mở trong bộ nhớ. Đo thực tế: nhập khoá mất 30 đến 37 ms, một lần cho mỗi cuốn.
 
 ### 3. Dấu hiệu can thiệp và làm rối mã (`INTEGRITY=log|require`, mặc định `log`)
 
@@ -187,12 +188,13 @@ Không chặn được: kẻ tấn công quyết tâm vượt được các lớ
 ## API cho reader
 
 ```
-POST   /v1/auth/login                  { email, password } → { token, expiresAt }      phiên: 1 giờ
+POST   /v1/auth/login                  { email, password } → { token, expiresAt }      phiên: 1 giờ, tối đa 20 mỗi người; 429 too_many_attempts
+                                       sau 5 lần sai mật khẩu của một email (hoặc 30 lần từ một địa chỉ) trong 15 phút
 POST   /v1/auth/device       có ký      phiên mới cho thiết bị đã đăng ký, không cần mật khẩu (phiên hết hạn, server khởi động lại)
 POST   /v1/auth/logout
 GET    /v1/attestation/challenge       challenge dùng một lần (5 phút) → { challenge, mode, platform }
-POST   /v1/devices          signed     { name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   tối đa 3; `replaces`: thiết bị của chính người dùng, bị thu hồi khi khoá mới được nhận
-DELETE /v1/devices/:id                 thu hồi thiết bị và các license của nó
+POST   /v1/devices          signed     { password, name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   tối đa 3; phải nhập lại mật khẩu (thiếu thì 403 password_required, sai thì tính như đăng nhập sai); `replaces`: thiết bị của chính người dùng, bị thu hồi khi khoá mới được nhận
+DELETE /v1/devices/:id                 { password } hoặc có chữ ký của một thiết bị khác của người dùng → thu hồi thiết bị và các license của nó
 GET    /v1/license-key                 khoá công khai dùng để ký license
 GET    /v1/books                       các sách người dùng được đọc, kèm loại quyền và hạn thuê
 POST   /v1/books/:id/license signed    { integrity } → license đã ký (403 rental_ended, device_not_trusted, tampering_detected; 409 device_limit)
@@ -202,10 +204,11 @@ POST   /v1/links/check                 { url } → { verdict: safe | malicious |
                                        Safe Browsing v5 (chỉ gửi tiền tố hash; src/links.js)
 POST   /v1/ai/ask                      { task, pages: [{ page, text } | { page, image }], question?, selection?, history?, bookId? }
                                        → { answer, refused, model, usage, costUsd }: trợ lý đọc (src/ai.js; 403 ai_not_allowed,
-                                       429 ai_daily_limit, 503 khi chưa cài đặt)
+                                       429 ai_daily_limit (số câu hỏi hoặc số tiền), 429 ai_busy (mỗi lần một câu), 503 khi chưa cài đặt
+                                       hoặc server đã hết ngân sách trong ngày)
 POST   /v1/annotations/sync            { since, annotations, progress } → { now, annotations, progress }: highlight, ghi chú, viết tay,
                                        bookmark và tiến độ đọc của người dùng; updatedAt mới hơn thắng, mục đã xoá là tombstone,
-                                       trang đã đọc ở máy nào cũng giữ là đã đọc (src/annotations.js)
+                                       trang đã đọc ở máy nào cũng giữ là đã đọc; tối đa 64 MB mỗi người (src/annotations.js)
 GET    /v1/books/:id/chunks?from&count có ký + X-License-Id → các đoạn đã mã hoá (count ≤ 8)
 ```
 
@@ -232,8 +235,8 @@ Khoá của thiết bị, sinh ngay trên điện thoại:
 
 ## Trước khi chạy thật
 
-- Chỉ dùng HTTPS, có certificate pinning trong app, và đặt server sau một proxy cung cấp IP của client cho việc giới hạn tốc độ.
-- KMS cho master key và khoá ký license; dữ liệu trong database; sách đã mã hoá trong object storage.
+- Chỉ dùng HTTPS, có certificate pinning trong app, và đặt server sau một proxy cung cấp IP của client cho việc giới hạn tốc độ (`TRUST_PROXY`).
+- KMS cho master key và khoá ký license; dữ liệu trong database (bản mẫu này ghi lại toàn bộ `db.json`, tối đa một lần mỗi 200 ms); sách đã mã hoá trong object storage.
 - Quyền quản trị đi qua SSO của bạn thay vì token cố định, và audit log được đẩy tới nơi chỉ ghi thêm được.
 - Phiên, nonce và bộ đếm giới hạn tốc độ đặt trong một kho dùng chung (Redis) khi chạy nhiều tiến trình server.
 - `ATTESTATION=require`, `INTEGRITY=require` và `PLATFORM_INTEGRITY=require` khi cảnh báo đã cho thấy thiết bị của người dùng trông thế nào.

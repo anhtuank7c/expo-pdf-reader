@@ -235,10 +235,12 @@ App mẫu là một tủ sách: bìa của các sách niêm phong và các file 
 | Link | |
 | --- | --- |
 | `pdfreader://read?book=<id>&page=<n>` | Mở sách niêm phong tại một trang |
-| `pdfreader://file?path=<đường dẫn tuyệt đối>&page=<n>` | Mở một file |
-| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | Một bài kiểm tra có kịch bản; kết quả gửi về `/bench` của server (`BENCH_LOG=1`) |
-| `…&tour=1` | Lật 30 trang tới rồi lùi, để đo frame |
-| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmark ([Hiệu năng](PERFORMANCE.md)) |
+| `pdfreader://file?path=<đường dẫn tuyệt đối>&page=<n>` | Mở một file PDF |
+| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | Một bài kiểm tra có kịch bản; kết quả gửi về `/bench` của server (`BENCH_LOG=1`). Chỉ khi bật test hook |
+| `…&tour=1` | Lật 30 trang tới rồi lùi, để đo frame. Chỉ khi bật test hook |
+| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmark ([Hiệu năng](PERFORMANCE.md)). Chỉ khi bật test hook |
+
+Test hook (demo, lật trang tự động, benchmark, và gửi kết quả về máy tính) chỉ chạy trong build development, hoặc build có `EXPO_PUBLIC_TEST_HOOKS=1`. Đừng bao giờ phát hành build như vậy: scheme `pdfreader://` là công khai, và demo gửi chữ của trang tới bất cứ thứ gì đang nghe ở `localhost:3100`.
 
 ## Kiểm thử
 

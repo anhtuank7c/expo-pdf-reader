@@ -27,7 +27,7 @@ class SealedRangeSource(
   /** Chunks fetched per request when one is missing (the server allows 8). */
   private val batch: Int = 4,
 ) : RangeSource() {
-  private val bookId = license.getString("bookId")
+  private val bookId = BookId.check(license.getString("bookId"))
   private val licenseId = license.getString("licenseId")
   private val chunkSize = license.getInt("chunkSize")
   private val sealedSize = license.getInt("sealedChunkSize")
@@ -137,6 +137,8 @@ class SealedRangeSource(
   companion object {
     /** Removes one book's cached chunks and thumbnails (access ended). */
     fun clearBook(cacheDir: File, bookId: String) {
+      // Never a path: "../" here would delete outside the cache.
+      if (!BookId.isValid(bookId)) return
       File(cacheDir, "expo-pdf-reader/books/$bookId.sealed").delete()
       File(cacheDir, "expo-pdf-reader/books/$bookId.present").delete()
       File(cacheDir, "expo-pdf-reader/thumbs/$bookId").deleteRecursively()

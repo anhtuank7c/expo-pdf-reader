@@ -135,6 +135,30 @@ describe('attacks', () => {
     assert.equal(res.status, 401);
   });
 
+  test('a stolen session alone registers no device and revokes none', async () => {
+    const owner = await readyClient();
+    // The thief has the owner's session token, not the password.
+    const thief = new BookClient(base, createDeviceKeys());
+    thief.token = owner.token;
+    const body = { name: 'thief', signKey: thief.keys.signPublic, wrapKey: thief.keys.wrapPublic };
+    const add = await thief.request('POST', '/v1/devices', { json: body, signed: true });
+    assert.equal(add.status, 403);
+    assert.equal((await add.json()).error, 'password_required');
+    const wrong = await thief.request('POST', '/v1/devices', { json: { ...body, password: 'guess' }, signed: true });
+    assert.equal(wrong.status, 403);
+    // Nor can it free a slot by revoking the owner's phone.
+    assert.equal((await thief.request('DELETE', `/v1/devices/${owner.deviceId}`)).status, 403);
+    assert.equal((await thief.request('DELETE', `/v1/devices/${owner.deviceId}`, { json: { password: 'guess' } })).status, 403);
+    assert.equal((await owner.request('GET', '/v1/books', { signed: true })).status, 200);
+  });
+
+  test('another device of the user revokes one by signing, without the password', async () => {
+    const first = await readyClient();
+    const second = await readyClient();
+    second.password = null;
+    assert.equal((await second.request('DELETE', `/v1/devices/${first.deviceId}`, { signed: true })).status, 204);
+  });
+
   test('a device gets a new session with its key alone, a revoked one does not', async () => {
     const c = await readyClient();
     c.token = null; // session gone (expired, server restarted)
@@ -230,6 +254,7 @@ describe('attacks', () => {
       for (let i = 0; i < 4; i++) {
         const d = new BookClient(url);
         d.token = c.token;
+        d.password = PASSWORD; // the app re-keying: it has the password
         const res = await d.request('POST', '/v1/devices', { json: { name: `d${i}`, signKey: d.keys.signPublic, wrapKey: d.keys.wrapPublic }, signed: true });
         results.push(res.status);
       }
@@ -239,6 +264,7 @@ describe('attacks', () => {
       const ids = Object.values(store.db.devices).filter((d) => d.userId === 'u3' && !d.revokedAt).map((d) => d.id);
       const d = new BookClient(url);
       d.token = c.token;
+      d.password = PASSWORD; // the app re-keying: it has the password
       const body = { name: 'again', signKey: d.keys.signPublic, wrapKey: d.keys.wrapPublic };
       const failed = await d.request('POST', '/v1/devices', { json: { ...body, replaces: ids[0], wrapKey: 'no' }, signed: true });
       assert.equal(failed.status, 400);
@@ -254,6 +280,7 @@ describe('attacks', () => {
       for (const replaces of [theirs.id, ids[0], 'nothing']) {
         const e = new BookClient(url);
         e.token = c.token;
+        e.password = PASSWORD; // the app re-keying: it has the password
         const r = await e.request('POST', '/v1/devices', { json: { name: 'x', signKey: e.keys.signPublic, wrapKey: e.keys.wrapPublic, replaces }, signed: true });
         assert.equal(r.status, 409, replaces);
       }
@@ -268,6 +295,7 @@ describe('attacks', () => {
     const l = await c.license(book.id);
     const d = new BookClient(base);
     d.token = c.token;
+    d.password = PASSWORD; // the app re-keying: it has the password
     const res = await d.request('POST', '/v1/devices', { json: { name: 'new keys', signKey: d.keys.signPublic, wrapKey: d.keys.wrapPublic, replaces: c.deviceId }, signed: true });
     assert.equal(res.status, 201);
     assert.ok(store.db.licenses[l.licenseId].revokedAt);

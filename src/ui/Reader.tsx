@@ -1127,6 +1127,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const onSelectionAction = async (a: string) => {
     if (!selection) return;
     if (a === 'copy') {
+      if (!selection.canCopy) return;
       await act(T.copy, async () => {
         copyText(selection.text);
         return { text: T.copied };
@@ -1390,6 +1391,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           initialPage={page}
           fontSize={prefs.fontSize}
           serif={prefs.serif}
+          selectable={!!doc?.canCopy}
           theme={look === 'day' ? 'light' : look === 'night' ? 'dark' : 'sepia'}
           contentInset={{ top: topH, bottom: bottomH }}
           onTap={() => setChrome((v) => !v)}
@@ -2164,7 +2166,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     }}
                   />
                 )}
-                {!!sheet.annotation.text && (
+                {!!sheet.annotation.text && !!doc?.canCopy && (
                   <ActionButton
                     styles={styles}
                     icon="copy"
@@ -2240,7 +2242,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           ]}
           pages={scopePages(scope)}
           selection={lastSelection.current}
-          canCopy={doc?.canCopy ?? true}
+          canCopy={!!doc?.canCopy}
           onScope={setScope}
           onAsk={(q) => void runAI({ pages: scopePages(scope), task: 'ask', question: q, label: q })}
           onSummary={() => void runAI({ pages: scopePages(scope), task: 'summary', label: T.summarize })}

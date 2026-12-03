@@ -61,6 +61,8 @@ class LicenseTest {
   private fun answer(method: String, path: String, h: Map<String, String>, body: ByteArray): Pair<Int, String> {
     if (path == "/v1/devices" && method == "POST") {
       val b = JSONObject(String(body))
+      // As the server: a device is added with the password again, not a session alone.
+      if (b.optString("password") != "p") return 403 to """{"error":"password_required"}"""
       val key = publicKey(b.getString("signKey"))
       if (!signedBy(key, method, path, h, body)) return 401 to "{}"
       onDevices?.let { return it }
@@ -248,29 +250,41 @@ class LicenseTest {
     assertEquals("b2", c.books().getJSONObject(0).getString("id"))
   }
 
-  /** The server forgot this device, and taking new keys fails: the device keeps its keys, its id and its licenses. */
+  /** Taking new keys at sign-in fails: the device keeps its keys, its id and its licenses. */
   @Test fun aFailedRegistrationLeavesTheDeviceAsItWas() {
     for (refusal in listOf(503 to "{}", 409 to """{"error":"too_many_devices"}""", 403 to """{"error":"device_not_trusted"}""", 400 to "{}")) {
-      revoked += "d1"
+      registeredLongAgo()
       onDevices = refusal
-      assertTrue("$refusal", runCatching { client.license("b") }.isFailure)
+      assertTrue("$refusal", runCatching { signIn() }.isFailure)
       assertTrue("$refusal", stored())
       assertEquals("$refusal", "d1", client.deviceId)
-      // Known again: the stored license, checked with requests signed by the keys of before.
-      revoked -= "d1"
+      // The stored license, checked with requests signed by the keys of before.
       onDevices = null
       assertEquals("$refusal", "l1", client.license("b").getString("licenseId"))
     }
     assertEquals(1, devices.size)
-    assertEquals("d1", signIn().deviceId)
-    // The same at sign-in.
+  }
+
+  /** Revoked on the server: no new keys without the password; the reader signs in again, and the device registers anew. */
+  @Test fun aRevokedDeviceSignsInAgain() {
+    revoked += "d1"
+    val registrations = asked.count { it == "POST /v1/devices" }
+    val e = runCatching { client.license("b") }.exceptionOrNull() as SecureClient.HttpError
+    assertEquals(401, e.status)
+    assertEquals(registrations, asked.count { it == "POST /v1/devices" })
+    assertEquals(null, client.deviceId)
+    assertEquals(1, devices.size)
+    val c = signIn()
+    assertEquals("d2", c.deviceId)
+    assertEquals("l2", c.license("b").getString("licenseId"))
+  }
+
+  /** A wrong password is refused by the server when a device is added. */
+  @Test fun aDeviceIsNotAddedWithAWrongPassword() {
     registeredLongAgo()
-    onDevices = 503 to "{}"
-    assertTrue(runCatching { signIn() }.isFailure)
-    assertTrue(stored())
-    onDevices = null
-    assertEquals("d1", client.deviceId)
-    assertEquals("l1", client.license("b").getString("licenseId"))
+    val c = SecureClient("http://127.0.0.1:${socket.localPort}", files)
+    assertTrue(runCatching { c.login("a@example.test", "wrong") }.isFailure)
+    assertEquals(1, devices.size)
   }
 
   /** Registered before keys were attested (version 2): new keys at sign-in, in place of the device. */
@@ -296,10 +310,11 @@ class LicenseTest {
   /** A server of before, without `replaces`: the previous registration is revoked once the new one is in. */
   @Test fun aServerWithoutReplaces() {
     knowsReplaces = false
-    revoked += "d1"
-    assertEquals("l2", client.license("b").getString("licenseId"))
-    val i = asked.indexOf("POST /v1/devices")
+    registeredLongAgo()
+    signIn()
+    val i = asked.lastIndexOf("POST /v1/devices")
     assertTrue(i >= 0 && asked.indexOf("DELETE /v1/devices/d1") > i)
+    assertTrue("d1" in revoked)
   }
 
   @Test fun tamperingIsRefused() {

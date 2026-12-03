@@ -235,10 +235,12 @@ The example is a book gallery: covers of the sealed books and of the PDFs on the
 | Link | |
 | --- | --- |
 | `pdfreader://read?book=<id>&page=<n>` | Open a sealed book at a page |
-| `pdfreader://file?path=<absolute path>&page=<n>` | Open a file |
-| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | A scripted check; results go to the server's `/bench` (`BENCH_LOG=1`) |
-| `…&tour=1` | Turn 30 pages forward and back, to measure frames |
-| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmarks ([Performance](PERFORMANCE.md)) |
+| `pdfreader://file?path=<absolute path>&page=<n>` | Open a PDF file |
+| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | A scripted check; results go to the server's `/bench` (`BENCH_LOG=1`). Test hooks only |
+| `…&tour=1` | Turn 30 pages forward and back, to measure frames. Test hooks only |
+| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmarks ([Performance](PERFORMANCE.md)). Test hooks only |
+
+The test hooks (demos, tours, benchmarks, and results sent to the computer) work only in development builds, or in a build made with `EXPO_PUBLIC_TEST_HOOKS=1`. Never ship such a build: the `pdfreader://` scheme is public, and a demo sends page text to whatever listens on `localhost:3100`.
 
 ## Testing
 

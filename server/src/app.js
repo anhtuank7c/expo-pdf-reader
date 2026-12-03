@@ -4,8 +4,8 @@
 //   POST   /v1/auth/device                a new session for a registered device (signed, no password)
 //   POST   /v1/auth/logout
 //   GET    /v1/attestation/challenge      a one-time challenge for key attestation
-//   POST   /v1/devices                    register the device's public keys (signed, attested)
-//   DELETE /v1/devices/:id                revoke a device
+//   POST   /v1/devices                    register the device's public keys (signed, attested, with the password again)
+//   DELETE /v1/devices/:id                revoke a device (password, or signed by another device of the user)
 //   GET    /v1/license-key                public key that signs licenses (ECDSA P-256)
 //   GET    /v1/books                      books the user may read, with their rights
 //   POST   /v1/books/:id/license          signed license: rights, watermark, content key wrapped to the device
@@ -246,7 +246,20 @@ export function createApp({
     res.json({ challenge, mode: attestMode, platform: platformIntegrity.mode });
   });
 
+  // Adding or removing a device takes the password again: a stolen session
+  // alone must not register the thief's keys (and so get the book's key
+  // wrapped for them), nor revoke the owner's phone to make room.
+  const passwordAgain = (req) => {
+    const user = Object.hasOwn(db.users, req.userId) ? db.users[req.userId] : null;
+    const password = req.body?.password;
+    return Boolean(user) && typeof password === 'string' && checkPassword(password, user.password);
+  };
+
   app.post('/v1/devices', requireSession, async (req, res) => {
+    if (!passwordAgain(req)) {
+      store.alert({ type: 'device_without_password', userId: req.userId });
+      return res.status(403).json({ error: 'password_required' });
+    }
     // importKey (optional, Android 9+): an RSA key for secure key import, so
     // content keys go into the Keystore without ever being in the app.
     const { name, signKey, wrapKey, importKey, attestation: att } = req.body ?? {};
@@ -338,8 +351,13 @@ export function createApp({
     res.status(201).json({ deviceId: id, replaced: Boolean(replaced) });
   });
 
+  // Revoking: with the password, or signed by another of this user's devices
+  // (a phone that replaced the one revoked).
   app.delete('/v1/devices/:id', requireSession, (req, res) => {
-    const device = db.devices[req.params.id];
+    const signer = Object.hasOwn(db.devices, req.get('x-device-id') ?? '') ? db.devices[req.get('x-device-id')] : null;
+    const bySigner = signer && !signer.revokedAt && signer.userId === req.userId && !verifyRequest(req, importPublicKey(signer.signKey));
+    if (!bySigner && !passwordAgain(req)) return res.status(403).json({ error: 'password_required' });
+    const device = Object.hasOwn(db.devices, req.params.id) ? db.devices[req.params.id] : null;
     if (!device || device.userId !== req.userId) return res.sendStatus(404);
     device.revokedAt = now();
     for (const l of Object.values(db.licenses)) if (l.deviceId === device.id) l.revokedAt = now();

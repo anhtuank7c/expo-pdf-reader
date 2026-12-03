@@ -150,13 +150,13 @@ class SecureClient(private val server: String, private val filesDir: File) {
     // A device registered before the server checked attestation registers
     // again, once, with attested keys.
     val attested = deviceFile.takeIf { it.exists() }?.let { JSONObject(it.readText()).optInt("v") >= 3 } == true
-    if (deviceId == null || !attested) register() else {
+    if (deviceId == null || !attested) register(password) else {
       DeviceKeys.ensure()
       // Registered with an import key before the key was tried: if it is of no
       // use, no book opens on this device until it registers without one.
       val device = JSONObject(deviceFile.readText())
       if (!device.optBoolean("importTried")) {
-        if (DeviceKeys.importUnavailable()) register() else deviceFile.writeText(device.put("importTried", true).toString())
+        if (DeviceKeys.importUnavailable()) register(password) else deviceFile.writeText(device.put("importTried", true).toString())
       }
     }
     loadLicenseKey()
@@ -235,7 +235,11 @@ class SecureClient(private val server: String, private val filesDir: File) {
    * chains are sent: the server checks they live in secure hardware, for
    * this app, on a locked and verified device.
    */
-  private fun register() {
+  /**
+   * Registers new keys. The server asks for the password again (a session
+   * alone must not add a device): only while signing in, never kept.
+   */
+  private fun register(password: String) {
     val c = check(request("GET", "/v1/attestation/challenge"), "attestation challenge").json()
     val mode = c.optString("mode", "log")
     val challenge = c.getString("challenge")
@@ -247,7 +251,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
     val next = DeviceKeys.other()
     DeviceKeys.generate(if (mode == "off") null else Base64.decode(challenge, Base64.DEFAULT), next)
     try {
-      val id = registerKeys(next, mode, challenge, platformMode)
+      val id = registerKeys(next, mode, challenge, platformMode, password)
       // Accepted: these keys are the device's now.
       keysFile.writeText(next)
       DeviceKeys.slot = next
@@ -255,7 +259,8 @@ class SecureClient(private val server: String, private val filesDir: File) {
       deviceId = id.first
       deviceFile.writeText(JSONObject().put("deviceId", deviceId).put("attested", mode != "off").put("v", 3).put("importTried", true).toString())
       // A server that does not know `replaces` keeps the previous registration.
-      if (replaced != null && !id.second) runCatching { request("DELETE", "/v1/devices/$replaced") }
+      // Signed by the new device: revoking takes the password, or another device of the user.
+      if (replaced != null && !id.second) runCatching { request("DELETE", "/v1/devices/$replaced", signed = true) }
       // The licenses' content keys were wrapped to the previous keys.
       dir.listFiles()?.filter { it.name.startsWith("license-") && it.name.endsWith(".json") }?.forEach { it.delete() }
       runCatching { DeviceKeys.reset(previous) }
@@ -266,8 +271,9 @@ class SecureClient(private val server: String, private val filesDir: File) {
   }
 
   /** Registers the keys of [slot]: the device id, and whether the device registered before was replaced. */
-  private fun registerKeys(slot: String, mode: String, challenge: String, platformMode: String): Pair<String, Boolean> {
+  private fun registerKeys(slot: String, mode: String, challenge: String, platformMode: String, password: String): Pair<String, Boolean> {
     val body = JSONObject()
+      .put("password", password)
       .put("name", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
       .put("signKey", DeviceKeys.signPublicKey(slot))
       .put("wrapKey", DeviceKeys.wrapPublicKey(slot))
@@ -297,6 +303,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
       body.put("platform", platform)
     }
     val r = request("POST", "/v1/devices", body, signed = true, keys = slot)
+    if (r.status == 403 && r.json().optString("error") == "password_required") throw HttpError(401, "Wrong password")
     if (r.status == 403) {
       val problems = r.json().optJSONArray("problems")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
       throw HttpError(403, "This device cannot open protected books: ${problems.joinToString("; ")}")
@@ -307,6 +314,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
 
   /** Drops the stored license of a book (access ended). */
   fun forgetLicense(bookId: String) {
+    BookId.check(bookId)
     File(dir, "license-$bookId.json").delete()
     DeviceKeys.deleteBookKey(bookId)
   }
@@ -337,7 +345,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
    * One at a time: a new license revokes the previous one of this device, so
    * a cover and a reader asking together would leave one of them without.
    */
-  fun license(bookId: String): JSONObject = synchronized(licensing) { licenseLocked(bookId) }
+  fun license(bookId: String): JSONObject = synchronized(licensing) { licenseLocked(BookId.check(bookId)) }
 
   private fun licenseLocked(bookId: String): JSONObject {
     val file = File(dir, "license-$bookId.json")
@@ -370,12 +378,14 @@ class SecureClient(private val server: String, private val filesDir: File) {
       }
     }
     val body = JSONObject().put("integrity", integrity())
-    var r = request("POST", "/v1/books/$bookId/license", body, signed = true)
+    val r = request("POST", "/v1/books/$bookId/license", body, signed = true)
     if (r.status == 401 && deviceId != null) {
       // The server no longer knows this device (revoked, or its data reset):
-      // register again, with new keys, and retry once.
-      register()
-      r = request("POST", "/v1/books/$bookId/license", body, signed = true)
+      // registering again takes the password, so the reader signs in again,
+      // and then this device registers anew.
+      deviceFile.delete()
+      deviceId = null
+      throw HttpError(401, "This device is no longer registered: sign in again")
     }
     when {
       r.status == 404 -> throw HttpError(404, "Your access to this book has ended")
@@ -402,6 +412,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
    * one (the daily quota) is reported.
    */
   fun sealedChunks(bookId: String, licenseId: String, from: Int, count: Int): ByteArray {
+    BookId.check(bookId)
     repeat(3) {
       val r = request("GET", "/v1/books/$bookId/chunks?from=$from&count=$count", signed = true, licenseId = licenseId)
       val wait = r.retryAfterSeconds
@@ -413,6 +424,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
 
   /** Whether another license than `licenseId` is stored for the book. */
   fun replaced(bookId: String, licenseId: String): Boolean = synchronized(licensing) {
+    BookId.check(bookId)
     val file = File(dir, "license-$bookId.json")
     file.exists() && runCatching { JSONObject(file.readText()).getString("licenseId") != licenseId }.getOrDefault(false)
   }

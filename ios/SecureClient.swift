@@ -132,7 +132,7 @@ final class SecureClient {
     let r = try check(answer, "login")
     token.set(r.json["token"] as? String)
     let known = (Self.readJson(deviceFile)?["v"] as? NSNumber)?.intValue ?? 0
-    if deviceId == nil || known < 3 { try register() } else { try DeviceKeys.ensure() }
+    if deviceId == nil || known < 3 { try register(password) } else { try DeviceKeys.ensure() }
     let published = try check(try request("GET", "/v1/license-key"), "license key").json["publicKey"] as? String ?? ""
     let pinned = (try? String(contentsOf: keyFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
     if let p = pinned, p != published { throw PdfError("The book server presented a different license key than before") }
@@ -181,7 +181,9 @@ final class SecureClient {
     return !h.isEmpty && Data(h.utf8).count == Data(hash.utf8).count && zip(h.utf8, hash.utf8).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
   }
 
-  private func register() throws {
+  /// Registers new keys. The server asks for the password again (a session
+  /// alone must not add a device): only while signing in, never kept.
+  private func register(_ password: String) throws {
     let c = try check(try request("GET", "/v1/attestation/challenge"), "attestation challenge").json
     guard let challenge = c["challenge"] as? String else { throw PdfError("No challenge from the book server") }
     // New keys beside those in use, which stay until the server accepts the
@@ -191,7 +193,7 @@ final class SecureClient {
     try DeviceKeys.generate(next)
     do {
       // Key attestation is Android's: on iOS the proof is App Attest, over the challenge and the keys.
-      var body: [String: Any] = ["name": "Apple \(UIDevice.current.model)", "signKey": try DeviceKeys.signPublicKey(next), "wrapKey": try DeviceKeys.wrapPublicKey(next)]
+      var body: [String: Any] = ["password": password, "name": "Apple \(UIDevice.current.model)", "signKey": try DeviceKeys.signPublicKey(next), "wrapKey": try DeviceKeys.wrapPublicKey(next)]
       if let old = deviceId { body["replaces"] = old }
       if (c["platform"] as? String ?? "off") != "off" {
         var p: [String: Any] = ["kind": "appattest", "challenge": challenge]
@@ -203,6 +205,7 @@ final class SecureClient {
         body["platform"] = p
       }
       let r = try request("POST", "/v1/devices", json: body, signed: true, keys: next)
+      if r.status == 403, r.json["error"] as? String == "password_required" { throw HttpError(status: 401, message: "Wrong password") }
       if r.status == 403 { throw HttpError(status: 403, message: "This device cannot open protected books: \((r.json["problems"] as? [String] ?? []).joined(separator: "; "))") }
       let answer = try check(r, "device registration").json
       guard let id = answer["deviceId"] as? String else { throw PdfError("The book server gave no device id") }
@@ -213,7 +216,8 @@ final class SecureClient {
       device.set(id)
       try? Self.write(try JSONSerialization.data(withJSONObject: ["deviceId": id, "attested": false, "v": 3] as [String: Any]), deviceFile)
       // A server that does not know `replaces` keeps the previous registration.
-      if let old = replaced, answer["replaced"] as? Bool != true { _ = try? request("DELETE", "/v1/devices/\(old)") }
+      // Signed by the new device: revoking takes the password, or another device of the user.
+      if let old = replaced, answer["replaced"] as? Bool != true { _ = try? request("DELETE", "/v1/devices/\(old)", signed: true) }
       // The licenses' content keys were wrapped to the previous keys.
       for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("license-") && f.pathExtension == "json" {
         try? FileManager.default.removeItem(at: f)
@@ -268,6 +272,7 @@ final class SecureClient {
   }
 
   func license(_ book: String) throws -> [String: Any] {
+    guard SealedRangeSource.isBookId(book) else { throw PdfError("Not a book id") }
     licensing.lock(); defer { licensing.unlock() }
     let file = licenseFile(book)
     if let stored = Self.readJson(file) {
@@ -291,12 +296,14 @@ final class SecureClient {
     }
     guard let safe = book.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) else { throw PdfError("Not a book") }
     func ask() throws -> Response { try request("POST", "/v1/books/\(safe)/license", json: ["integrity": IntegrityCheck.collect()], signed: true) }
-    var r = try ask()
+    let r = try ask()
     if r.status == 401, deviceId != nil {
       // The server no longer knows this device (revoked, or its data reset):
-      // register again, with new keys, and retry once.
-      try register()
-      r = try ask()
+      // registering again takes the password, so the reader signs in again,
+      // and then this device registers anew.
+      try? FileManager.default.removeItem(at: deviceFile)
+      device.set(nil)
+      throw HttpError(status: 401, message: "This device is no longer registered: sign in again")
     }
     if let t = tampering(r) { throw t }
     switch r.status {
@@ -314,6 +321,7 @@ final class SecureClient {
   }
 
   func sealedChunks(_ book: String, _ licenseId: String, _ from: Int, _ count: Int) throws -> Data {
+    guard SealedRangeSource.isBookId(book) else { throw PdfError("Not a book id") }
     func get() throws -> Response { try request("GET", "/v1/books/\(book)/chunks?from=\(from)&count=\(count)", signed: true, licenseId: licenseId) }
     for _ in 0..<3 {
       let r = try get()

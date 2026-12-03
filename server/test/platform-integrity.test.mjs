@@ -20,11 +20,26 @@ import { createStore } from '../src/store.js';
 /* --- Play Integrity ------------------------------------------------------------ */
 
 describe('Play Integrity', () => {
+  test('a genuine token for other keys is refused', async () => {
+    // Fetched on a genuine phone for its own keys, sent with an emulator's.
+    const v = playIntegrityVerifier({ packageName: 'dev.example.pdfreader', serviceAccount: { client_email: 'x', private_key: '' }, fetch: async () => {} });
+    const challenge2 = crypto.randomBytes(32).toString('base64');
+    const payload = {
+      requestDetails: { requestPackageName: 'dev.example.pdfreader', nonce: v.nonceFor(`${challenge2}|GENUINE|KEYS`), timestampMillis: String(Date.now()) },
+      appIntegrity: { appRecognitionVerdict: 'PLAY_RECOGNIZED' },
+      deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] },
+    };
+    assert.deepEqual(v.check(payload, `${challenge2}|GENUINE|KEYS`).problems, []);
+    assert.deepEqual(v.check(payload, `${challenge2}|EMULATOR|KEYS`).problems, ['token for another challenge or other keys']);
+  });
+
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const serviceAccount = { client_email: 'verifier@project.iam.gserviceaccount.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
   const challenge = crypto.randomBytes(32).toString('base64');
+  // The keys the app registers with the token, as sent.
+  const clientData = `${challenge}|SIGN|WRAP`;
   const good = () => ({
-    requestDetails: { requestPackageName: 'dev.example.pdfreader', nonce: Buffer.from(challenge, 'base64').toString('base64url'), timestampMillis: String(Date.now()) },
+    requestDetails: { requestPackageName: 'dev.example.pdfreader', nonce: crypto.createHash('sha256').update(clientData).digest('base64url'), timestampMillis: String(Date.now()) },
     appIntegrity: { appRecognitionVerdict: 'PLAY_RECOGNIZED', packageName: 'dev.example.pdfreader' },
     deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] },
     accountDetails: { appLicensingVerdict: 'LICENSED' },
@@ -50,10 +65,10 @@ describe('Play Integrity', () => {
   test('a genuine app on a genuine device passes', async () => {
     const g = googleStandIn(good());
     const v = playIntegrityVerifier({ packageName: 'dev.example.pdfreader', serviceAccount, requireLicensed: true, fetch: g.fetch });
-    const r = await v.verify({ token: 'token', challenge });
+    const r = await v.verify({ token: 'token', challenge, clientData });
     assert.deepEqual(r.problems, []);
     assert.equal(r.verdict.app, 'PLAY_RECOGNIZED');
-    await v.verify({ token: 'token', challenge });
+    await v.verify({ token: 'token', challenge, clientData });
     assert.equal(g.calls.filter((u) => u.includes('oauth2')).length, 1, 'the access token is reused');
   });
 
@@ -63,9 +78,9 @@ describe('Play Integrity', () => {
     p.deviceIntegrity.deviceRecognitionVerdict = [];
     p.requestDetails.nonce = 'c29tZXRoaW5nIGVsc2U';
     const v = playIntegrityVerifier({ packageName: 'dev.example.pdfreader', serviceAccount, fetch: googleStandIn(p).fetch });
-    const r = await v.verify({ token: 'token', challenge });
+    const r = await v.verify({ token: 'token', challenge, clientData });
     assert.equal(r.ok, false);
-    assert.deepEqual(r.problems, ['token for another challenge', 'app not recognized by Play (UNRECOGNIZED_VERSION)', 'device fails Play integrity (no verdict)']);
+    assert.deepEqual(r.problems, ['token for another challenge or other keys', 'app not recognized by Play (UNRECOGNIZED_VERSION)', 'device fails Play integrity (no verdict)']);
   });
 });
 

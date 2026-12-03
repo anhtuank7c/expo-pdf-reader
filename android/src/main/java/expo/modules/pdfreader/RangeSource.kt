@@ -98,8 +98,14 @@ class HttpRangeSource(
     val end = minOf(start + chunkSize, length) - 1
     val c = open()
     c.setRequestProperty("Range", "bytes=$start-$end")
+    val status = c.responseCode
     val bytes = c.inputStream.use { it.readBytes() }
     c.disconnect()
+    // Exactly the range asked for: a short or empty answer would leave read()
+    // asking again forever, with PDFium's lock held.
+    if (status != 206 || bytes.size.toLong() != end - start + 1) {
+      throw java.io.IOException("Bad range answer: HTTP $status, ${bytes.size} bytes for $start-$end")
+    }
     requests.incrementAndGet()
     bytesRead.addAndGet(bytes.size.toLong())
     synchronized(chunks) { chunks[index] = bytes }
@@ -114,6 +120,7 @@ class HttpRangeSource(
       val data = chunk(index)
       val offset = (pos - index * chunkSize).toInt()
       val n = minOf(dst.remaining(), data.size - offset)
+      if (n <= 0) throw java.io.IOException("No data at $pos")
       dst.put(data, offset, n)
       pos += n
       total += n

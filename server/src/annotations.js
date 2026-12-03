@@ -20,6 +20,8 @@
 // clock is ahead does not win over what was read or written later elsewhere.
 import express from 'express';
 
+import { map } from './store.js';
+
 const KINDS = new Set(['highlight', 'note', 'ink', 'bookmark']);
 const MAX_BATCH = 500;
 const MAX_ITEM_BYTES = 256 * 1024;
@@ -91,7 +93,7 @@ const sizeOf = (x) => (x ? Buffer.byteLength(JSON.stringify(x)) : 0);
 
 export function mountAnnotations(app, { store, requireSession, now, maxBytesPerUser = MAX_BYTES_PER_USER }) {
   const db = store.db;
-  db.annotations ??= {};
+  db.annotations ??= map();
   // Bytes kept per user, counted once per process, then kept up to date.
   const bytes = new Map();
   const bytesOf = (userId, mine) => {
@@ -124,7 +126,7 @@ export function mountAnnotations(app, { store, requireSession, now, maxBytesPerU
     const skew = Math.abs(ahead) < MIN_SKEW ? 0 : ahead;
     const onServersClock = (t) => Math.min(t - skew, now() + MAX_AHEAD);
 
-    const mine = (db.annotations[req.userId] ??= { items: {}, progress: {} });
+    const mine = (db.annotations[req.userId] ??= { items: map(), progress: map() });
     const touched = new Set();
     let accepted = 0;
     const refused = [];

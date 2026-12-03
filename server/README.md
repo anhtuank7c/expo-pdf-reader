@@ -151,7 +151,7 @@ The platform's own verdict at registration, with the same challenge (`src/platfo
 3. The app: add `implementation "com.google.android.play:integrity:<version>"` and pass the project number: `secureLogin(server, email, password, { cloudProjectNumber })`. The module calls the library by reflection, so apps that do not want it carry nothing.
 4. The server: `PLAY_INTEGRITY_PACKAGE=<package>`, `PLAY_INTEGRITY_SERVICE_ACCOUNT=<path of the JSON key>`, optionally `PLAY_INTEGRITY_LICENSED=1` (the user got the app from Play).
 
-The server has Google decrypt the token and checks the package, the nonce, its age (5 minutes), `PLAY_RECOGNIZED` and `MEETS_DEVICE_INTEGRITY`.
+The server has Google decrypt the token and checks the package, the nonce (base64url of `SHA256(challenge + "|" + signKey + "|" + wrapKey)`, the keys as sent: a token is worth nothing for other keys), its age (5 minutes), `PLAY_RECOGNIZED` and `MEETS_DEVICE_INTEGRITY`.
 
 **iOS, App Attest.** The module does it when the server asks for platform integrity. With `ATTESTATION=require`, an attestation that passes takes the place of Android's key attestation; it vouches for the app, not for where the keys are kept.
 
@@ -177,7 +177,7 @@ Tested: Play Integrity against a stand-in for Google's API (the OAuth assertion 
 | Access is taken back | Revoked at once online, the cached book is wiped; offline until the license period ends |
 | A chunk is modified, swapped or taken from another book | GCM's tag, with `"<bookId>:<chunkIndex>"` as additional data |
 | One account shared by many people | At most 3 devices per account, a device limit per book, device revocation |
-| A client scrapes a whole book | Per-device token bucket (128 chunks at once, then 16 per second, about 4 MB/s; the app waits out a short 429) and a daily quota per device and book (1.5 times the book), answered with 429 and `Retry-After` |
+| A client scrapes a whole book | Per-user token bucket, all their devices together (128 chunks at once, then 16 per second, about 4 MB/s; the app waits out a short 429) and a daily quota per user and book (3 times the book, once per device), answered with 429 and `Retry-After` |
 | A reader leaks pages (screenshots, screen recordings) | Blocked by `FLAG_SECURE`; when a policy allows them, traced by the invisible mark (`/admin/trace`) |
 | A reader photographs the screen | Not prevented; traced by the visible watermark |
 | A patched app, a debugger or Frida grabs decrypted pages | Tampering signals (refused in `INTEGRITY=require`), R8 obfuscation, and the content key held by the Keystore (Android 9+) |

@@ -887,15 +887,24 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   /**
    * FLAG_SECURE: the system refuses screenshots and screen recording of the
    * window, and shows it blank in the recent apps. Set while a book whose
-   * license forbids screenshots is open, cleared when the reader goes away.
+   * license forbids screenshots is open, cleared when the last such reader
+   * of the window goes away: a reader opened over another (or closed under
+   * it) does not lift it while a protected book is still on screen.
    */
-  private var securedWindow = false
+  private var securedWindow: android.view.Window? = null
   private fun secureWindow(on: Boolean) {
-    if (on == securedWindow) return
-    val window = appContext.currentActivity?.window ?: return
-    if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-    securedWindow = on
+    if (on == (securedWindow != null)) return
+    val window = securedWindow ?: appContext.currentActivity?.window ?: return
+    synchronized(securing) {
+      val holders = securing.getOrPut(window) { mutableSetOf() }
+      if (on) holders += this else holders -= this
+      if (holders.isNotEmpty()) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+      else {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        securing -= window
+      }
+    }
+    securedWindow = if (on) window else null
   }
 
   private val storeListener: (String) -> Unit = { key ->
@@ -2905,6 +2914,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   companion object {
+    /** The readers that hold FLAG_SECURE on each window (secureWindow). */
+    private val securing = java.util.WeakHashMap<android.view.Window, MutableSet<PdfReaderView>>()
     /** The reader's own words, in English; `labels` from JS replaces any of them. */
     val LABELS = mapOf(
       "railBubble" to "{page} · {percent}%",

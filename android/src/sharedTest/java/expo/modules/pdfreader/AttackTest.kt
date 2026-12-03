@@ -332,6 +332,13 @@ class AttackTest {
   @Test fun linksThatHideAnAddress() {
     for (u in listOf("https://3232235777", "https://0xC0A80101/a", "https://192.168.1.1")) assertEquals(u, "caution", LinkSafety.analyze(u).level)
     assertEquals("danger", LinkSafety.analyze("https://@evil.example/").level)
+    // Where IDNA2003 and browsers part: not checked as some other name.
+    for (u in listOf("https://faß.de/", "https://xς.example/", "https://user@faß.de/")) assertEquals(u, "danger", LinkSafety.analyze(u).level)
+    // A mail link that attaches a file of the phone: said, and left out when opened.
+    assertEquals("danger", LinkSafety.analyze("mailto:a@example.com?subject=x&attach=/sdcard/key.p12").level)
+    assertEquals("safe", LinkSafety.analyze("mailto:a@example.com?subject=x").level)
+    assertEquals("mailto:a@example.com?subject=x", LinkSafety.forOpening("mailto:a@example.com?subject=x&Attachment=file:///data/a"))
+    assertEquals("mailto:a@example.com", LinkSafety.forOpening("mailto:a@example.com?attach=/x"))
     for (u in listOf("https://example.com", "https://3232235777.example.com", "https://example.com/a@b", "https://0x.example.vn")) assertEquals(u, "safe", LinkSafety.analyze(u).level)
   }
 

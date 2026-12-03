@@ -16,6 +16,7 @@
 import express from 'express';
 
 import { grantActive } from './licenses.js';
+import { map } from './store.js';
 
 export const AI_MODEL = 'claude-opus-5-5';
 const MAX_PAGES = 40;
@@ -138,14 +139,14 @@ function buildContent(body) {
 
 export function mountAI(app, { store, requireSession, now, ai, log = console.log }) {
   const db = store.db;
-  db.aiUsage ??= {};
+  db.aiUsage ??= map();
   const limit = ai?.dailyLimit ?? 100;
   const budget = ai?.dailyBudgetUsd ?? AI_DAILY_BUDGET_USD;
   const serverBudget = ai?.serverDailyBudgetUsd ?? AI_SERVER_DAILY_BUDGET_USD;
   const asking = new Set(); // users with a question in progress
 
   const day = () => new Date(now()).toISOString().slice(0, 10);
-  const usageOf = (userId) => ((db.aiUsage[userId] ??= {})[day()] ??= { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 });
+  const usageOf = (userId) => ((db.aiUsage[userId] ??= map())[day()] ??= { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 });
   const spentToday = () => Object.values(db.aiUsage).reduce((sum, days) => sum + (days[day()]?.costUsd ?? 0), 0);
 
   app.post('/v1/ai/ask', requireSession, express.json({ limit: '40mb' }), async (req, res) => {

@@ -85,6 +85,25 @@ enum LinkSafety {
     var shownHost: String?
   }
 
+  private static func hasDeviation(_ host: String) -> Bool { host.unicodeScalars.contains { [0xDF, 0x3C2, 0x200C, 0x200D].contains($0.value) } }
+  private static let deviation = Reason("deviation", "The name has letters (ß, ς) that browsers read differently from this check")
+
+  private static func isAttach(_ param: Substring) -> Bool {
+    let name = param.split(separator: "=", maxSplits: 1).first.map { $0.lowercased() } ?? ""
+    return ["attach", "attachment", "attachments"].contains(name)
+  }
+  private static func mailAttachments(_ url: String) -> Bool {
+    guard let q = url.split(separator: "?", maxSplits: 1).dropFirst().first else { return false }
+    return q.split(separator: "&").contains(where: isAttach)
+  }
+
+  /// The URL as it is opened: a mailto: without parameters that attach files.
+  static func forOpening(_ url: String) -> String {
+    guard url.lowercased().hasPrefix("mailto:"), let i = url.firstIndex(of: "?") else { return url }
+    let kept = url[url.index(after: i)...].split(separator: "&").filter { !isAttach($0) }
+    return String(url[..<i]) + (kept.isEmpty ? "" : "?" + kept.joined(separator: "&"))
+  }
+
   static func analyze(_ raw: String, _ shownText: String? = nil) -> Verdict {
     var reasons: [Reason] = []
     var danger = false
@@ -98,8 +117,18 @@ enum LinkSafety {
     if scheme == "mailto" {
       let domain = url.after("@", else: []).before("?").string.lowercased()
       let v = hostChecks(domain)
+      // Some mail apps attach a file of the phone that the link names: it is
+      // left out when the link is opened (forOpening), and said here.
+      if mailAttachments(url.string) {
+        return Verdict(level: "danger", reasons: v.reasons + [Reason("attach", "The email would attach a file from this phone")], scheme: scheme, host: domain)
+      }
       return Verdict(level: v.level, reasons: v.reasons, scheme: scheme, host: domain)
     }
+    // Before the host becomes ASCII: that is where ß turns into "ss".
+    let written = url.string.components(separatedBy: "://").dropFirst().first.map { a in
+      String(a.prefix { !"/?#".contains($0) }.split(separator: "@").last ?? "")
+    } ?? ""
+    if hasDeviation(written) { return Verdict(level: "danger", reasons: [deviation], scheme: scheme, host: written.lowercased()) }
     guard let uri = JavaUri(asciiHost(url)) else {
       return Verdict(level: "danger", reasons: [Reason("malformed", "The address is malformed")], scheme: scheme)
     }
@@ -148,6 +177,10 @@ enum LinkSafety {
     var danger = false
     var caution = false
     if host.isEmpty { return ("danger", [Reason("noAddress", "No address")]) }
+    // ß, ς and the zero-width joiners are where IDNA2003 (Idn, here) and
+    // browsers (UTS 46) part: "faß.de" is checked as fass.de but opens
+    // xn--fa-hia.de. Such a name is not checked as anything: danger.
+    if hasDeviation(host) { return ("danger", [deviation]) }
     guard let encoded = Idn.toAscii(host) else { return ("danger", [Reason("malformed", "The address is malformed")]) }
     let ascii = encoded.lowercased()
     let units = Array(ascii.utf16)

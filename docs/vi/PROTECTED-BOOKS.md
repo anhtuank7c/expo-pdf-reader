@@ -34,8 +34,9 @@ Link tới một file PDF, hay một token phiên, rất dễ bị chia sẻ. Th
 | Sửa một chunk hoặc chuyển nó sang vị trí hay sách khác | AES-GCM với sách và số thứ tự chunk trong dữ liệu xác thực |
 | Lộ token phiên | Thêm thiết bị phải nhập lại mật khẩu, xoá thiết bị phải có mật khẩu hoặc chữ ký của một thiết bị khác của người dùng: chỉ có token thì không đăng ký được khoá của kẻ trộm |
 | Dò mật khẩu | Sai 5 lần với một email (30 lần từ một địa chỉ) trong 15 phút thì phải chờ; email có tài khoản hay không đều tốn cùng thời gian và nhận cùng câu trả lời |
+| Máy dùng chung, bản sao lưu | Giấy phép lưu trên máy được tách theo người dùng, nên người đăng nhập sau không đọc offline bằng giấy phép của người trước; mật khẩu kiểm khi offline dùng PBKDF2-HMAC-SHA-256 (310 000 vòng); trên iOS dữ liệu của thiết bị không đi vào bản sao lưu, và app mẫu tắt sao lưu trên Android (`allowBackup: false`) |
 | Chia sẻ tài khoản | Tối đa 3 thiết bị mỗi tài khoản; mỗi thiết bị và sách chỉ một giấy phép còn hiệu lực |
-| Cào cả cuốn sách | Giới hạn tốc độ theo thiết bị, và hạn mức mỗi ngày bằng 1.5 × số chunk của sách |
+| Cào cả cuốn sách | Giới hạn tốc độ theo người dùng (gộp mọi thiết bị, nên đăng ký lại không được hạn mức mới), và hạn mức mỗi ngày bằng 3 × số chunk của sách cho mỗi người |
 | Chụp và quay màn hình | `FLAG_SECURE` trên Android, secure container trên iOS (bao cả trang lẫn các view của reader: Text view, sheet, câu trả lời), khi giấy phép không cho phép |
 | Ảnh chụp màn hình bị lộ | Một dấu vết ẩn truy ngược được về giấy phép |
 | Root, giả lập, framework hook, app bị ký lại | Key attestation và Play Integrity / App Attest khi đăng ký; tín hiệu toàn vẹn gửi kèm mỗi lần kiểm giấy phép |

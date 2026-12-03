@@ -161,7 +161,7 @@ public class PdfReaderModule: Module {
         // What will really be opened, as iOS reads it, must be what was checked.
         guard ["http", "https", "mailto", "tel"].contains(v.scheme), URL(string: url)?.scheme?.lowercased() == v.scheme else { return p.reject("ERR_UNSAFE_LINK", "“\(v.scheme):” links are never opened") }
         if v.level == "danger", force != true { return p.reject("ERR_UNSAFE_LINK", v.reasons.map(\.text).joined(separator: "; ")) }
-        open(url)
+        open(LinkSafety.forOpening(url))
       case "phone": open("tel:" + value.filter { $0.isASCII && $0.isNumber || $0 == "+" })
       case "address": open("https://maps.apple.com/?q=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
       case "date":
@@ -211,7 +211,8 @@ public class PdfReaderModule: Module {
     AsyncFunction("setNavigationBar") { (_: String, _: Bool) in }  // iOS has none
     Function("getPreferences") { () -> String? in UserDefaults.standard.string(forKey: "expo-pdf-reader.preferences") }
     Function("setPreferences") { (json: String) in UserDefaults.standard.set(json, forKey: "expo-pdf-reader.preferences") }
-    Function("copyText") { (text: String) in UIPasteboard.general.string = text }
+    // On this device only: not handed to the user's other devices (Universal Clipboard).
+    Function("copyText") { (text: String) in UIPasteboard.general.setItems([[UTType.plainText.identifier: text]], options: [.localOnly: true]) }
     AsyncFunction("localPdfs") { () -> [[String: Any]] in
       let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
       let own = docs.appendingPathComponent("documents")
@@ -244,6 +245,7 @@ public class PdfReaderModule: Module {
     AsyncFunction("writeInkToPdf") { (input: String, output: String, doc: String, ids: [String]?, p: Promise) in
       self.run(self.heavyQueue, p, "ERR_FILE") {
         let i = plainPath(input), o = plainPath(output)
+        try requireNewFile(i, o)
         let inks = self.store.list(doc).filter { a in a.kind == "ink" && (ids.map { $0.contains(a.id) } ?? true) }
         guard !inks.isEmpty else { throw PdfError("Nothing written by hand on this document") }
         try PdfSigner.burnInk(input: i, output: o, inks: inks.map { PdfSigner.Ink(page: $0.page, color: $0.color, width: $0.inkWidth, strokes: $0.strokes) }, progress: self.progress(output))
@@ -256,6 +258,7 @@ public class PdfReaderModule: Module {
     AsyncFunction("signPdf") { (input: String, output: String, options: [String: Any], p: Promise) in
       self.run(self.heavyQueue, p, "ERR_FILE") {
         let i = plainPath(input), o = plainPath(output)
+        try requireNewFile(i, o)
         let identity: PdfSigner.Identity
         if let a = options["alias"] as? String { identity = try PdfSigner.fromKeychain(label: a) } else if let k = options["pkcs12"] as? String {
           identity = try PdfSigner.fromPkcs12(path: plainPath(k), password: options["password"] as? String ?? "")
@@ -437,4 +440,11 @@ private final class CalendarDelegate: NSObject, EKEventEditViewDelegate {
   private let done: () -> Void
   init(_ done: @escaping () -> Void) { self.done = done }
   func eventEditViewController(_ c: EKEventEditViewController, didCompleteWith a: EKEventEditViewAction) { c.dismiss(animated: true, completion: done) }
+}
+
+/// The copy is written next to the document and the document stays as it was:
+/// writing over it (or a link to it) would lose it when undone.
+func requireNewFile(_ input: String, _ output: String) throws {
+  let same = { (p: String) in URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
+  if same(input) == same(output) { throw PdfError("The output must be a new file, not the document itself") }
 }

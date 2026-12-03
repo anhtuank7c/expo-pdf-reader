@@ -151,7 +151,7 @@ Bộ giải mã (`src/watermark.js`, có sẵn phần đọc PNG) lấy trung b�
 3. App: thêm `implementation "com.google.android.play:integrity:<version>"` và truyền số project: `secureLogin(server, email, password, { cloudProjectNumber })`. Module gọi thư viện qua reflection, nên app nào không cần thì không phải mang theo gì.
 4. Server: `PLAY_INTEGRITY_PACKAGE=<package>`, `PLAY_INTEGRITY_SERVICE_ACCOUNT=<đường dẫn khoá JSON>`, tuỳ chọn `PLAY_INTEGRITY_LICENSED=1` (người dùng có app từ Play).
 
-Server nhờ Google giải mã token rồi kiểm tra package, nonce, tuổi của token (5 phút), `PLAY_RECOGNIZED` và `MEETS_DEVICE_INTEGRITY`.
+Server nhờ Google giải mã token rồi kiểm tra package, nonce (base64url của `SHA256(challenge + "|" + signKey + "|" + wrapKey)`, các khoá đúng như được gửi: token không dùng được cho khoá khác), tuổi của token (5 phút), `PLAY_RECOGNIZED` và `MEETS_DEVICE_INTEGRITY`.
 
 **iOS, App Attest.** Module tự làm khi server yêu cầu toàn vẹn nền tảng. Với `ATTESTATION=require`, một chứng thực App Attest hợp lệ thay cho xác thực khoá của Android; nó bảo đảm cho app, không bảo đảm nơi cất khoá.
 
@@ -177,7 +177,7 @@ Server xác minh offline: chuỗi chứng chỉ lên tới root của Apple, non
 | Thu hồi quyền đọc | Có hiệu lực ngay khi có mạng, sách trong cache bị xoá; khi offline thì tới hết thời gian của license |
 | Sửa, tráo một đoạn, hoặc lấy đoạn của sách khác | Tag của GCM, với dữ liệu xác thực kèm theo là `"<bookId>:<chunkIndex>"` |
 | Một tài khoản đem chia cho nhiều người | Tối đa 3 thiết bị mỗi tài khoản, giới hạn thiết bị theo từng cuốn, thu hồi được thiết bị |
-| Client cào cả cuốn sách | Token bucket theo thiết bị (tối đa 128 đoạn một lúc, sau đó 16 đoạn mỗi giây, khoảng 4 MB/s; app tự chờ khi gặp 429 ngắn) và hạn mức mỗi ngày theo thiết bị và sách (1,5 lần cuốn sách), trả về 429 kèm `Retry-After` |
+| Client cào cả cuốn sách | Token bucket theo người dùng, gộp mọi thiết bị (tối đa 128 đoạn một lúc, sau đó 16 đoạn mỗi giây, khoảng 4 MB/s; app tự chờ khi gặp 429 ngắn) và hạn mức mỗi ngày theo người dùng và sách (3 lần cuốn sách, mỗi thiết bị một lần), trả về 429 kèm `Retry-After` |
 | Người đọc làm lộ trang (chụp màn hình, quay màn hình) | Chặn bằng `FLAG_SECURE`; khi chính sách cho phép chụp thì truy được nhờ dấu ẩn (`/admin/trace`) |
 | Người đọc chụp màn hình bằng máy ảnh | Không chặn được; truy được nhờ watermark nhìn thấy được |
 | App bị sửa, debugger hay Frida lấy trang đã giải mã | Dấu hiệu can thiệp (bị từ chối khi `INTEGRITY=require`), làm rối mã bằng R8, và khoá nội dung do Keystore giữ (Android 9+) |

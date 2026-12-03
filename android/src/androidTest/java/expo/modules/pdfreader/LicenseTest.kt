@@ -144,7 +144,7 @@ class LicenseTest {
     forgetKeys()
   }
 
-  private fun stored() = files.walk().any { it.name == "license-b.json" }
+  private fun stored() = files.walk().any { it.name.startsWith("license-u") && it.name.endsWith("-b.json") }
   private fun asksForOne() = asked.count { it.endsWith("/license") }
 
   /** Down, behind a proxy that is, or behind a page to sign in to the Wi-Fi: as without a network. */
@@ -158,6 +158,13 @@ class LicenseTest {
     assertEquals(1, asksForOne())
     onCheck = 200 to """{"status":"active"}"""
     assertEquals("l1", client.license("b").getString("licenseId"))
+  }
+
+  /** On a shared phone: the next person to sign in does not read with the first one's license. */
+  @Test fun anotherUserDoesNotReadWithTheLicenseOfTheFirst() {
+    client.login("b@example.test", "p")
+    socket.close()
+    assertTrue(runCatching { client.license("b") }.isFailure)
   }
 
   @Test fun withoutTheServerTheLicenseIsGood() {

@@ -28,7 +28,9 @@ export type Annotation = {
  * One reason a link looks suspicious, for the app's own words. `params`:
  * scheme {scheme}, hiddenHost {host}, port {port}, download {ext},
  * shownMismatch {shown, host}, international {name}, riskyTld {tld},
- * lookalike {brand, site}; the others have none.
+ * lookalike {brand, site}; the others have none. `deviation`: ß or ς in the
+ * name, which browsers read differently; `attach`: a mailto: that attaches a
+ * file of the phone (left out when opened).
  */
 export type LinkReason = {
   code:
@@ -48,7 +50,9 @@ export type LinkReason = {
     | 'riskyTld'
     | 'long'
     | 'lookalike'
-    | 'opensProgram';
+    | 'opensProgram'
+    | 'deviation'
+    | 'attach';
   params: Record<string, string>;
 };
 

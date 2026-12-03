@@ -10,6 +10,14 @@ final class SecurityTests: XCTestCase {
     }
   }
 
+  func testLinksWhereBrowsersReadOtherwise() {
+    for u in ["https://faß.de/", "https://xς.example/", "https://user@faß.de/"] { XCTAssertEqual(LinkSafety.analyze(u).level, "danger", u) }
+    XCTAssertEqual(LinkSafety.analyze("mailto:a@example.com?subject=x&attach=/var/key.p12").level, "danger")
+    XCTAssertEqual(LinkSafety.analyze("mailto:a@example.com?subject=x").level, "safe")
+    XCTAssertEqual(LinkSafety.forOpening("mailto:a@example.com?subject=x&Attachment=file:///a"), "mailto:a@example.com?subject=x")
+    XCTAssertEqual(LinkSafety.forOpening("mailto:a@example.com?attach=/x"), "mailto:a@example.com")
+  }
+
   func testOpeningAPathAsABookIsRefused() {
     XCTAssertThrowsError(try ReaderDocument.open(["bookId": "../../../Library"]))
   }

@@ -7,6 +7,13 @@ import path from 'node:path';
 
 import { DEFAULT_GRANT } from './licenses.js';
 
+/**
+ * A map of records by id: no prototype, so an id such as "__proto__" (from a
+ * URL) is a key like any other, never Object.prototype, and writing it
+ * pollutes nothing.
+ */
+export const map = (entries = {}) => Object.assign(Object.create(null), entries);
+
 const SAVE_DELAY_MS = 200;
 /** Stores with changes not yet written: written when the process exits. */
 const unsaved = new Set();
@@ -33,6 +40,12 @@ export function createStore(dir) {
     if (Array.isArray(value)) {
       db.entitlements[userId] = Object.fromEntries(value.map((bookId) => [bookId, { ...DEFAULT_GRANT, grantedAt: 0 }]));
     }
+  }
+  for (const k of ['users', 'devices', 'books', 'keys', 'entitlements', 'licenses', 'annotations', 'aiUsage']) if (db[k]) db[k] = map(db[k]);
+  for (const k of ['entitlements', 'aiUsage']) for (const id of Object.keys(db[k] ?? {})) db[k][id] = map(db[k][id]);
+  for (const mine of Object.values(db.annotations ?? {})) {
+    mine.items = map(mine.items);
+    mine.progress = map(mine.progress);
   }
   // Every change asks for a save, and the whole file is rewritten: calls in
   // the same moment share one write, a fraction of a second later, so a burst
@@ -68,7 +81,7 @@ export function createStore(dir) {
 
     userByEmail: (email) => Object.values(db.users).find((u) => u.email === email.toLowerCase()),
     devicesOf: (userId) => Object.values(db.devices).filter((d) => d.userId === userId && !d.revokedAt),
-    grantOf: (userId, bookId) => db.entitlements[userId]?.[bookId] ?? null,
+    grantOf: (userId, bookId) => (Object.hasOwn(db.entitlements, userId) && Object.hasOwn(db.entitlements[userId], bookId) ? db.entitlements[userId][bookId] : null),
     /**
      * Something that looks wrong (failed attestation, hooking tools, the
      * daily quota): appended to alerts.jsonl, listed by GET /admin/alerts.

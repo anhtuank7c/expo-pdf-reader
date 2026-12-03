@@ -34,8 +34,9 @@ A link to a PDF, or a session token, is easy to share. The design makes the book
 | A chunk changed or moved to another place or book | AES-GCM with the book and the chunk index in the authenticated data |
 | A stolen session token | Adding a device takes the password again, and removing one takes the password or a signature by another of the user's devices: a token alone cannot register the thief's keys |
 | Guessing passwords | 5 wrong passwords per email (30 per address) in 15 minutes, then a wait; the same work and answer whether the email has an account or not |
+| A shared phone, a backup | Stored licenses are kept per user, so the next person to sign in does not read offline with them; the offline password check is PBKDF2-HMAC-SHA-256 (310 000 rounds); on iOS the device's records are left out of backups, and the example app turns Android backups off (`allowBackup: false`) |
 | Account sharing | At most 3 devices per account; one live license per device and book |
-| Scraping a whole book | A rate limit per device, and a daily quota of 1.5 × the book's chunks |
+| Scraping a whole book | A rate limit per user (all their devices together, so a new registration starts nothing afresh), and a daily quota of 3 × the book's chunks per user |
 | Screenshots and screen recording | `FLAG_SECURE` on Android, a secure container on iOS (around the page and the reader's own views: text view, sheets, answers), when the license does not allow them |
 | A leaked screenshot | An invisible mark that traces it back to the license |
 | Root, emulators, hooking frameworks, a re-signed app | Key attestation and Play Integrity / App Attest at registration; integrity signals with every license check |

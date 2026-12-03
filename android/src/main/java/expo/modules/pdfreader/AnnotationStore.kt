@@ -407,12 +407,16 @@ class AnnotationStore private constructor(context: Context) :
       fallback
     }
 
-    /** The shape JS and the server see. */
-    fun toMap(a: Annotation): Map<String, Any?> = mapOf(
+    /**
+     * The shape JS and the server see. Without `strokes`, handwriting comes
+     * without its points (a signature keeps them): a list of thousands of
+     * strokes is megabytes over the bridge, for a row that shows none.
+     */
+    fun toMap(a: Annotation, strokes: Boolean = true): Map<String, Any?> = mapOf(
       "id" to a.id, "doc" to a.doc, "page" to a.page, "kind" to a.kind, "color" to colorHex(a.color),
       "rects" to a.rects.map { listOf(it.left.toDouble(), it.top.toDouble(), it.right.toDouble(), it.bottom.toDouble()) },
       "text" to a.text, "note" to a.note,
-      "ink" to if (a.kind == "ink") mapOf("width" to a.inkWidth.toDouble(), "strokes" to a.strokes.map { s -> s.map { it.toDouble() } }) else null,
+      "ink" to if (a.kind == "ink") mapOf<String, Any>("width" to a.inkWidth.toDouble(), "strokes" to if (strokes || a.text == "signature") a.strokes.map { s -> s.map { it.toDouble() } } else emptyList()) else null,
       "x" to a.x.toDouble(), "y" to a.y.toDouble(),
       "createdAt" to a.createdAt.toDouble(), "updatedAt" to a.updatedAt.toDouble(), "deleted" to a.deleted,
     )

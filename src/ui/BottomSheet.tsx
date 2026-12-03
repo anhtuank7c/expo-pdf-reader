@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
-import { GestureDetector, GestureHandlerRootView, ScrollView, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
+import { FlatList as RNFlatList, Modal, Platform, Pressable, ScrollView as RNScrollView, StyleSheet, View, type FlatListProps, type ScrollViewProps } from 'react-native';
+import { FlatList, GestureDetector, GestureHandlerRootView, ScrollView, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   Extrapolation,
@@ -452,6 +452,34 @@ export function SheetScroll({ children, ...props }: ScrollViewProps & { children
     <ScrollView {...props} ref={ctx.ref} simultaneousWith={ctx.pan} bounces={false} overScrollMode="never" scrollEventThrottle={16}>
       {children}
     </ScrollView>
+  );
+}
+
+/**
+ * A long list in a bottom sheet, as SheetScroll, but only the rows near the
+ * screen are drawn: a table of contents of thousands of entries opens at
+ * once, and scrolls without building what is not seen.
+ */
+export function SheetList<T>(props: Omit<FlatListProps<T>, 'ref'>) {
+  const ctx = useContext(SheetContext);
+  useEffect(() => {
+    if (!ctx) return;
+    ctx.lists.value += 1;
+    return () => {
+      ctx.lists.value -= 1;
+    };
+  }, [ctx]);
+  if (!ctx) return <RNFlatList {...props} />;
+  return (
+    <FlatList
+      {...(props as Omit<FlatListProps<T>, 'ref' | 'renderScrollComponent'>)}
+      // The sheet reads the offset of this list and scrolls it (useScrollOffset, scrollTo).
+      ref={ctx.ref as never}
+      simultaneousWith={ctx.pan}
+      bounces={false}
+      overScrollMode="never"
+      scrollEventThrottle={16}
+    />
   );
 }
 

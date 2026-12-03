@@ -88,10 +88,11 @@ public class PdfReaderModule: Module {
     Function("secureClearCache") { SealedRangeSource.clearCache() }
 
     // --- annotations
-    AsyncFunction("annotationsList") { (doc: String) -> [[String: Any]] in self.store.list(doc).map(AnnotationStore.toMap) }
+    // light: handwriting without its strokes (signatures keep theirs), for lists.
+    AsyncFunction("annotationsList") { (doc: String, light: Bool?) -> [[String: Any]] in self.store.list(doc).map { AnnotationStore.toMap($0, strokes: light != true) } }
     AsyncFunction("annotationsPut") { (a: [String: Any]) -> [String: Any] in AnnotationStore.toMap(try self.store.put(try AnnotationStore.fromMap(a))) }
-    AsyncFunction("annotationsDeleted") { (doc: String) -> [[String: Any]] in
-      self.store.list(doc, includeDeleted: true).filter(\.deleted).sorted { $0.updatedAt > $1.updatedAt }.map(AnnotationStore.toMap)
+    AsyncFunction("annotationsDeleted") { (doc: String, light: Bool?) -> [[String: Any]] in
+      self.store.list(doc, includeDeleted: true).filter(\.deleted).sorted { $0.updatedAt > $1.updatedAt }.map { AnnotationStore.toMap($0, strokes: light != true) }
     }
     AsyncFunction("annotationsRestore") { (id: String) -> [String: Any]? in
       guard var a = self.store.get(id), a.deleted else { return nil }

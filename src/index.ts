@@ -63,8 +63,8 @@ type NativeModule = {
   secureBooks(): Promise<SecureBook[]>;
   secureBenchmark(bookId: string, options: { width?: number }): Promise<SecureBenchmarkResult>;
   secureClearCache(): void;
-  annotationsList(doc: string): Promise<Annotation[]>;
-  annotationsDeleted(doc: string): Promise<Annotation[]>;
+  annotationsList(doc: string, light: boolean): Promise<Annotation[]>;
+  annotationsDeleted(doc: string, light: boolean): Promise<Annotation[]>;
   annotationsRestore(id: string): Promise<Annotation | null>;
   detectText(text: string): { kind: 'uri' | 'email' | 'phone' | 'address' | 'date'; value: string; start: number; end: number }[];
   annotationsPut(a: Partial<Annotation> & Pick<Annotation, 'doc' | 'page' | 'kind'>): Promise<Annotation>;
@@ -183,9 +183,13 @@ export const secureClearCache = () => native.secureClearCache();
  * from onLoad), kept on the phone in SQLite. The reader shows changes at once.
  */
 export const Annotations = {
-  list: (doc: string) => native.annotationsList(doc),
+  /**
+   * `strokes: false`: handwriting without its points (`ink.strokes` empty;
+   * signatures keep theirs), much less to carry for a list of what is there.
+   */
+  list: (doc: string, options: { strokes?: boolean } = {}) => native.annotationsList(doc, options.strokes === false),
   /** What was deleted, most recent first: `restore` gives one back. */
-  deleted: (doc: string) => native.annotationsDeleted(doc),
+  deleted: (doc: string, options: { strokes?: boolean } = {}) => native.annotationsDeleted(doc, options.strokes === false),
   restore: (id: string) => native.annotationsRestore(id),
   /** Adds (no id) or changes an annotation. A note: `{ doc, page, kind: "note", x, y, note }`. */
   put: (a: Partial<Annotation> & Pick<Annotation, 'doc' | 'page' | 'kind'>) => native.annotationsPut(a),

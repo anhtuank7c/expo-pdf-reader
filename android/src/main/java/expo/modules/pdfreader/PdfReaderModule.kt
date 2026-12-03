@@ -87,11 +87,12 @@ class PdfReaderModule : Module() {
     Function("secureClearCache") { SealedRangeSource.clearCache(cacheDir()) }
 
     // --- annotations (AnnotationStore) -------------------------------------------
-    AsyncFunction("annotationsList") { doc: String -> store().list(doc).map(AnnotationStore::toMap) }
+    // light: handwriting without its strokes (signatures keep theirs), for lists.
+    AsyncFunction("annotationsList") { doc: String, light: Boolean? -> store().list(doc).map { AnnotationStore.toMap(it, strokes = light != true) } }
     AsyncFunction("annotationsPut") { a: Map<String, Any?> -> AnnotationStore.toMap(store().put(AnnotationStore.fromMap(a))) }
     // What was deleted and can still be given back (deletions are versions, see AnnotationHistory).
-    AsyncFunction("annotationsDeleted") { doc: String ->
-      store().list(doc, includeDeleted = true).filter { it.deleted }.sortedByDescending { it.updatedAt }.map(AnnotationStore::toMap)
+    AsyncFunction("annotationsDeleted") { doc: String, light: Boolean? ->
+      store().list(doc, includeDeleted = true).filter { it.deleted }.sortedByDescending { it.updatedAt }.map { AnnotationStore.toMap(it, strokes = light != true) }
     }
     AsyncFunction("annotationsRestore") { id: String ->
       val s = store()

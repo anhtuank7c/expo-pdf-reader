@@ -47,7 +47,8 @@ import {
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 
-import { BottomSheet, SheetScroll } from './BottomSheet';
+import { BottomSheet, SheetList, SheetScroll } from './BottomSheet';
+import { entryAt, indexOutline, knownOutline, loadOutline } from './outline';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
 import { READER_STRINGS, StringsProvider, useStrings, type ReaderStrings } from './strings';
@@ -391,8 +392,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [toast, setToast] = useState<Toast | null>(null);
   const [history, setHistory] = useState<HistoryState | null>(null);
   const path = 'uri' in source ? source.uri.replace(/^file:\/\//, '') : null;
-  const marked = list.some((a) => a.kind === 'bookmark' && a.page === page);
-  const bookmarks = list.filter((a) => a.kind === 'bookmark').sort((a, b) => a.page - b.page);
+  // Sorted once per change of the list, not at every render (each page turned).
+  const bookmarks = useMemo(() => list.filter((a) => a.kind === 'bookmark').sort((a, b) => a.page - b.page), [list]);
+  const notes = useMemo(() => list.filter((a) => a.kind !== 'bookmark').sort((a, b) => a.page - b.page), [list]);
+  const marked = bookmarks.some((a) => a.page === page);
   /** This document's reading direction: chosen for it, or the app's. */
   const direction: 'ltr' | 'rtl' = doc && prefs.rtlDocs.includes(doc.key) ? 'rtl' : doc && prefs.ltrDocs.includes(doc.key) ? 'ltr' : I18nManager.isRTL ? 'rtl' : 'ltr';
   const setDirection = (d: 'ltr' | 'rtl') => {
@@ -406,6 +409,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [search, setSearch] = useState<Search | null>(null);
   const searchAbort = useRef<AbortController | null>(null);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [outlineLoading, setOutlineLoading] = useState(false);
+  const outlineIndex = useMemo(() => indexOutline(outline), [outline]);
   /** A file being written (a signed copy): nothing else is done meanwhile. */
   const [working, setWorking] = useState<{ text: string; done: number } | null>(null);
   useEffect(() => {
@@ -519,11 +524,34 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   }, [c.bar, look]);
   useEffect(() => () => void setNavigationBar('#ffffff', true), []);
 
-  // The table of contents, once the document is open.
-  useEffect(() => {
+  // The table of contents: read once per document (and kept for when it opens
+  // again), after the first pages, which it would otherwise hold up: PDFium
+  // reads it under the lock that renders them. Opening the contents reads it
+  // at once.
+  const readOutline = useCallback(() => {
     if (!doc) return;
-    void ref.current?.getOutline().then(setOutline).catch(() => setOutline([]));
+    const key = doc.key;
+    if (knownOutline(key)) return setOutline(knownOutline(key)!);
+    setOutlineLoading(true);
+    void loadOutline(key, () => ref.current?.getOutline() ?? Promise.resolve([])).then((o) => {
+      if (docKeyNow.current !== key) return;
+      setOutline(o);
+      setOutlineLoading(false);
+    });
   }, [doc]);
+  const docKeyNow = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    docKeyNow.current = doc?.key;
+    if (!doc) return;
+    const had = knownOutline(doc.key);
+    setOutline(had ?? []);
+    if (had) return;
+    const t = setTimeout(readOutline, 1200);
+    return () => clearTimeout(t);
+  }, [doc, readOutline]);
+  useEffect(() => {
+    if (sheet?.kind === 'contents') readOutline();
+  }, [sheet?.kind, readOutline]);
 
   /* --- search ----------------------------------------------------------------------------- */
 
@@ -598,7 +626,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     });
   };
   /** The outline entry the reader is in. */
-  const section_ = outline.reduce<number>((at, o, i) => (o.page != null && o.page <= page ? i : at), -1);
+  const section_ = entryAt(outlineIndex, page);
 
   // Without the bars: the page number for a moment after each page.
   useEffect(() => {
@@ -610,8 +638,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
 
   const refreshList = useCallback(async () => {
     if (!doc) return;
-    setList(await Annotations.list(doc.key));
-    setDeleted(await Annotations.deleted(doc.key));
+    // Without the points of handwriting: the lists show none, and a page of
+    // writing is thousands of them.
+    const [now, gone] = await Promise.all([Annotations.list(doc.key, { strokes: false }), Annotations.deleted(doc.key, { strokes: false })]);
+    setList(now);
+    setDeleted(gone);
   }, [doc]);
 
   useEffect(() => {
@@ -666,6 +697,17 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   /* --- signatures ------------------------------------------------------------------------- */
 
   const signed = list.filter(isSignature);
+  // The handwriting with its strokes, for the pictures of the Signed sheet, only while it is open.
+  const [inks, setInks] = useState<Annotation[] | null>(null);
+  const signedOpen = sheet?.kind === 'signed';
+  useEffect(() => {
+    if (!signedOpen || !doc) return setInks(null);
+    let on = true;
+    void Annotations.list(doc.key).then((all) => on && setInks(all.filter((a) => a.kind === 'ink')));
+    return () => {
+      on = false;
+    };
+  }, [signedOpen, list, doc]);
   useEffect(() => {
     if (path) void fileOrigin(path).then(setOrigin).catch(() => setOrigin([]));
   }, [path, history]);
@@ -1774,7 +1816,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           {sheet?.kind === 'signed' && (
             <SignedList
               c={c}
-              list={list}
+              list={inks ?? list}
               origin={origin}
               page={page}
               signatures={doc?.signatures ?? 0}
@@ -1935,50 +1977,60 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 {(['outline', 'bookmarks', 'notes'] as const).map((t) => (
                   <Pressable key={t} onPress={() => setSheet({ kind: 'contents', tab: t })} style={[styles.segmentItem, styles.segmentWideItem, sheet.tab === t && styles.segmentOn]}>
                     <Text style={[styles.segmentText, sheet.tab === t && styles.segmentTextOn]}>
-                      {t === 'outline' ? T.contents : t === 'bookmarks' ? T.bookmarksTab(list.filter((a) => a.kind === 'bookmark').length) : T.notesTab(list.filter((a) => a.kind !== 'bookmark').length)}
+                      {t === 'outline' ? T.contents : t === 'bookmarks' ? T.bookmarksTab(bookmarks.length) : T.notesTab(notes.length)}
                     </Text>
                   </Pressable>
                 ))}
               </View>
-              <SheetScroll style={styles.fill}>
-                {sheet.tab === 'outline' &&
-                  (outline.length === 0 ? (
-                    <Text style={[styles.dim, { paddingVertical: 16 }]}>{T.noOutline}</Text>
-                  ) : (
-                    outline.map((o, i) => (
-                      <Pressable
-                        key={i}
-                        disabled={o.page == null}
-                        style={[styles.outlineItem, { paddingStart: 4 + Math.min(o.level, 5) * 16 }, i === section_ && styles.outlineOn]}
-                        onPress={() => {
-                          setSheet(null);
-                          if (o.page != null) jumpTo(o.page);
-                        }}
-                      >
-                        <Text style={[o.level === 0 ? styles.itemTitle : styles.fg, styles.itemText, o.page == null && styles.off]} numberOfLines={2}>
-                          {o.title || T.untitled}
-                        </Text>
-                        {o.page != null && <Text style={styles.dim}>{o.page + 1}</Text>}
-                      </Pressable>
-                    ))
-                  ))}
-                {sheet.tab === 'bookmarks' && (
-                  <View style={styles.bookmarkHead}>
-                    <Pressable onPress={toggleBookmark} style={[styles.chip, marked && styles.chipOn]}>
-                      <View style={styles.chipRow}>
-                        {icon('bookmark', 18, marked ? c.onAccent : c.fg, marked)}
-                        <Text style={[styles.chipText, marked && { color: c.onAccent }]}>{marked ? T.pageBookmarked(page + 1) : T.bookmarkPage(page + 1)}</Text>
-                      </View>
+              {/* Lists of thousands of entries: only the rows near the screen are drawn. */}
+              {sheet.tab === 'outline' && (
+                <SheetList
+                  style={styles.fill}
+                  data={outline}
+                  keyExtractor={(_, i) => String(i)}
+                  initialNumToRender={20}
+                  windowSize={7}
+                  ListEmptyComponent={<Text style={[styles.dim, { paddingVertical: 16 }]}>{outlineLoading ? T.opening : T.noOutline}</Text>}
+                  renderItem={({ item: o, index: i }) => (
+                    <Pressable
+                      disabled={o.page == null}
+                      style={[styles.outlineItem, { paddingStart: 4 + Math.min(o.level, 5) * 16 }, i === section_ && styles.outlineOn]}
+                      onPress={() => {
+                        setSheet(null);
+                        if (o.page != null) jumpTo(o.page);
+                      }}
+                    >
+                      <Text style={[o.level === 0 ? styles.itemTitle : styles.fg, styles.itemText, o.page == null && styles.off]} numberOfLines={2}>
+                        {o.title || T.untitled}
+                      </Text>
+                      {o.page != null && <Text style={styles.dim}>{o.page + 1}</Text>}
                     </Pressable>
-                    <Text style={styles.dim}>{T.bookmarkHint}</Text>
-                  </View>
-                )}
-                {sheet.tab === 'bookmarks' &&
-                  bookmarks.map((a) => {
-                    const chapter = outline.reduce<string | null>((t, o) => (o.page != null && o.page <= a.page ? o.title : t), null);
+                  )}
+                />
+              )}
+              {sheet.tab === 'bookmarks' && (
+                <SheetList
+                  style={styles.fill}
+                  data={bookmarks}
+                  keyExtractor={(a) => a.id}
+                  initialNumToRender={20}
+                  windowSize={7}
+                  ListHeaderComponent={
+                    <View style={styles.bookmarkHead}>
+                      <Pressable onPress={toggleBookmark} style={[styles.chip, marked && styles.chipOn]}>
+                        <View style={styles.chipRow}>
+                          {icon('bookmark', 18, marked ? c.onAccent : c.fg, marked)}
+                          <Text style={[styles.chipText, marked && { color: c.onAccent }]}>{marked ? T.pageBookmarked(page + 1) : T.bookmarkPage(page + 1)}</Text>
+                        </View>
+                      </Pressable>
+                      <Text style={styles.dim}>{T.bookmarkHint}</Text>
+                    </View>
+                  }
+                  ListEmptyComponent={<Text style={[styles.dim, { paddingVertical: 12 }]}>{T.noBookmarks}</Text>}
+                  renderItem={({ item: a }) => {
+                    const chapter = outline[entryAt(outlineIndex, a.page)]?.title ?? null;
                     return (
                       <Pressable
-                        key={a.id}
                         style={[styles.item, a.page === page && styles.outlineOn]}
                         onPress={() => {
                           setSheet(null);
@@ -2010,45 +2062,52 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                         </Pressable>
                       </Pressable>
                     );
-                  })}
-                {sheet.tab === 'bookmarks' && bookmarks.length === 0 && <Text style={[styles.dim, { paddingVertical: 12 }]}>{T.noBookmarks}</Text>}
-                {sheet.tab === 'notes' && deleted.length > 0 && (
-                  <Pressable onPress={() => setShowDeleted(!showDeleted)} style={styles.item}>
-                    <Text style={styles.link}>{showDeleted ? T.hideDeleted : T.recentlyDeleted(deleted.length)}</Text>
-                  </Pressable>
-                )}
-                {sheet.tab === 'notes' &&
-                  showDeleted &&
-                  deleted.map((a) => (
-                    <View key={a.id} style={styles.item}>
-                      <View style={[styles.dot, { backgroundColor: a.color, opacity: 0.5 }]} />
-                      <View style={styles.itemText}>
-                        <Text style={styles.fg} numberOfLines={2}>
-                          {a.kind === 'bookmark' ? T.kinds.bookmark : a.kind === 'ink' ? T.kinds.ink : a.note || a.text}
-                        </Text>
-                        <Text style={styles.dim}>{T.deletedAt(a.page + 1, new Date(a.updatedAt).toLocaleString())}</Text>
-                      </View>
-                      <Pressable
-                        hitSlop={10}
-                        onPress={async () => {
-                          await act(T.actions.restore, async () => {
-                            if (!(await Annotations.restore(a.id))) throw new Error(T.noLongerThere);
-                            void refreshList();
-                            return { text: T.restoredOn(a.page + 1) };
-                          });
-                        }}
-                      >
-                        <Text style={styles.link}>{T.restore}</Text>
-                      </Pressable>
-                    </View>
-                  ))}
-                {sheet.tab === 'notes' && (() => {
-                  const items = list.filter((a) => a.kind !== 'bookmark').sort((a, b) => a.page - b.page);
-                  if (!items.length)
-                    return <Text style={[styles.dim, { paddingVertical: 16 }]}>{T.noNotes}</Text>;
-                  return items.map((a) => (
+                  }}
+                />
+              )}
+              {sheet.tab === 'notes' && (
+                <SheetList
+                  style={styles.fill}
+                  data={notes}
+                  keyExtractor={(a) => a.id}
+                  initialNumToRender={20}
+                  windowSize={7}
+                  ListHeaderComponent={
+                    deleted.length > 0 ? (
+                      <>
+                        <Pressable onPress={() => setShowDeleted(!showDeleted)} style={styles.item}>
+                          <Text style={styles.link}>{showDeleted ? T.hideDeleted : T.recentlyDeleted(deleted.length)}</Text>
+                        </Pressable>
+                        {showDeleted &&
+                          deleted.map((a) => (
+                            <View key={a.id} style={styles.item}>
+                              <View style={[styles.dot, { backgroundColor: a.color, opacity: 0.5 }]} />
+                              <View style={styles.itemText}>
+                                <Text style={styles.fg} numberOfLines={2}>
+                                  {a.kind === 'bookmark' ? T.kinds.bookmark : a.kind === 'ink' ? T.kinds.ink : a.note || a.text}
+                                </Text>
+                                <Text style={styles.dim}>{T.deletedAt(a.page + 1, new Date(a.updatedAt).toLocaleString())}</Text>
+                              </View>
+                              <Pressable
+                                hitSlop={10}
+                                onPress={async () => {
+                                  await act(T.actions.restore, async () => {
+                                    if (!(await Annotations.restore(a.id))) throw new Error(T.noLongerThere);
+                                    void refreshList();
+                                    return { text: T.restoredOn(a.page + 1) };
+                                  });
+                                }}
+                              >
+                                <Text style={styles.link}>{T.restore}</Text>
+                              </Pressable>
+                            </View>
+                          ))}
+                      </>
+                    ) : undefined
+                  }
+                  ListEmptyComponent={<Text style={[styles.dim, { paddingVertical: 16 }]}>{T.noNotes}</Text>}
+                  renderItem={({ item: a }) => (
                     <Pressable
-                      key={a.id}
                       style={styles.item}
                       onPress={() => {
                         setSheet(null);
@@ -2068,9 +2127,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                       </View>
                       <Text style={styles.dim}>{T.pageShort(a.page + 1)}</Text>
                     </Pressable>
-                  ));
-                })()}
-              </SheetScroll>
+                  )}
+                />
+              )}
             </>
           )}
           {sheet?.kind === 'more' && (

@@ -17,6 +17,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "fpdf_doc.h"
@@ -345,10 +346,10 @@ JNIEXPORT jbyteArray JNICALL Java_expo_modules_pdfreader_Pdfium_fileId(JNIEnv* e
 // document) \t title. A crafted file may loop its bookmarks: entries are
 // visited once, at most 5000 of them, at most 16 levels deep.
 static void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<jchar>& out,
-                        std::vector<FPDF_BOOKMARK>& seen) {
+                        std::unordered_set<FPDF_BOOKMARK>& seen) {
   for (FPDF_BOOKMARK b = first; b && seen.size() < 5000 && level < 16; b = FPDFBookmark_GetNextSibling(doc, b)) {
-    if (std::find(seen.begin(), seen.end(), b) != seen.end()) return;
-    seen.push_back(b);
+    // A hash set: a list searched for each entry made 5000 entries 12.5 million comparisons.
+    if (!seen.insert(b).second) return;
     FPDF_DEST dest = FPDFBookmark_GetDest(doc, b);
     if (!dest) {
       FPDF_ACTION action = FPDFBookmark_GetAction(b);
@@ -375,7 +376,7 @@ JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_outline(JNIEnv* e, 
   std::lock_guard<std::recursive_mutex> g(gLock);
   FPDF_DOCUMENT doc = reinterpret_cast<Document*>(handle)->doc;
   std::vector<jchar> out;
-  std::vector<FPDF_BOOKMARK> seen;
+  std::unordered_set<FPDF_BOOKMARK> seen;
   outlineWalk(doc, FPDFBookmark_GetFirstChild(doc, nullptr), 0, out, seen);
   return e->NewString(out.data(), static_cast<jsize>(out.size()));
 }

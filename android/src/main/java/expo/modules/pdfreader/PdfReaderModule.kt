@@ -182,7 +182,7 @@ class PdfReaderModule : Module() {
             throw expo.modules.kotlin.exception.CodedException("ERR_UNSAFE_LINK", "“${v.scheme}:” links are never opened", null)
           }
           if (v.level == "danger" && force != true) {
-            throw expo.modules.kotlin.exception.CodedException("ERR_UNSAFE_LINK", v.reasons.joinToString("; "), null)
+            throw expo.modules.kotlin.exception.CodedException("ERR_UNSAFE_LINK", v.reasons.joinToString("; ") { it.text }, null)
           }
           android.content.Intent(if (v.scheme == "mailto") android.content.Intent.ACTION_SENDTO else android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
             .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
@@ -377,6 +377,7 @@ class PdfReaderModule : Module() {
           page = (options["page"] as? Number)?.toInt() ?: 0, rect = rect,
           reason = options["reason"] as? String ?: "", location = options["location"] as? String ?: "",
           contact = options["contact"] as? String ?: "",
+          stamp = (options["stampLabels"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
         ),
       ) { fileProgress(output, it) }
       store().setOrigin(output.removePrefix("file://"), "sign", input.removePrefix("file://"), emptyList(), name, (options["page"] as? Number)?.toInt() ?: 0)
@@ -427,6 +428,7 @@ class PdfReaderModule : Module() {
       Prop("minimapAutoHide") { view: PdfReaderView, on: Boolean? -> view.setMinimapAutoHide(on) }
       Prop("pageTheme") { view: PdfReaderView, theme: String? -> view.setPageTheme(theme) }
       Prop("colors") { view: PdfReaderView, colors: Map<String, Any?>? -> view.setColors(colors) }
+      Prop("labels") { view: PdfReaderView, labels: Map<String, Any?>? -> view.setLabels(labels) }
       Prop("keepAwake") { view: PdfReaderView, on: Boolean? -> view.setKeepAwake(on) }
       Prop("contentInset") { view: PdfReaderView, inset: Map<String, Any?>? -> view.setContentInset(inset) }
       Prop("autoScroll") { view: PdfReaderView, on: Boolean? -> view.setAutoScroll(on) }

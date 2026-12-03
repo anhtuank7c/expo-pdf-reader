@@ -73,16 +73,21 @@ object LinkSafety {
 
   private val DOWNLOAD_DANGER = setOf("apk", "exe", "msi", "bat", "cmd", "scr", "com", "jar", "vbs", "ps1", "dmg", "pkg")
 
-  data class Verdict(val level: String, val reasons: List<String>, val scheme: String, val host: String?, val shownHost: String?)
+  /** Why a link is suspicious: a stable `code` and its `params` for the app's own words, and the English `text`. */
+  data class Reason(val code: String, val text: String, val params: Map<String, String>) {
+    constructor(code: String, text: String, vararg params: Pair<String, String>) : this(code, text, params.toMap())
+  }
+
+  data class Verdict(val level: String, val reasons: List<Reason>, val scheme: String, val host: String?, val shownHost: String?)
 
   fun analyze(raw: String, shownText: String? = null): Verdict {
-    val reasons = ArrayList<String>()
+    val reasons = ArrayList<Reason>()
     var danger = false
     var caution = false
     val url = normalize(raw)
     val scheme = url.substringBefore(':', "").lowercase(Locale.ROOT)
     if (scheme !in OPENABLE) {
-      return Verdict("danger", listOf("“$scheme:” links can run code or open apps and files"), scheme, null, null)
+      return Verdict("danger", listOf(Reason("scheme", "“$scheme:” links can run code or open apps and files", "scheme" to scheme)), scheme, null, null)
     }
     if (scheme == "tel") return Verdict("safe", emptyList(), scheme, null, null)
     if (scheme == "mailto") {
@@ -93,21 +98,21 @@ object LinkSafety {
     val uri = try {
       URI(asciiHost(url))
     } catch (_: Exception) {
-      return Verdict("danger", listOf("The address is malformed"), scheme, null, null)
+      return Verdict("danger", listOf(Reason("malformed", "The address is malformed")), scheme, null, null)
     }
     // http://bank.vn@evil.example goes to evil.example.
     if (uri.rawUserInfo != null || url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').contains('@')) {
       danger = true
-      reasons += "The address hides where it really goes (“…@${uri.host}”)"
+      reasons += Reason("hiddenHost", "The address hides where it really goes (“…@${uri.host}”)", "host" to "${uri.host}")
     }
-    val host = (uri.host ?: return Verdict("danger", listOf("The address has no host"), scheme, null, null)).lowercase(Locale.ROOT).trimEnd('.')
+    val host = (uri.host ?: return Verdict("danger", listOf(Reason("noHost", "The address has no host")), scheme, null, null)).lowercase(Locale.ROOT).trimEnd('.')
     if (scheme == "http") {
       caution = true
-      reasons += "Not encrypted (http)"
+      reasons += Reason("http", "Not encrypted (http)")
     }
     if (uri.port != -1 && uri.port != 80 && uri.port != 443) {
       caution = true
-      reasons += "Unusual port ${uri.port}"
+      reasons += Reason("port", "Unusual port ${uri.port}", "port" to "${uri.port}")
     }
     val (hostLevel, hostReasons) = hostChecks(host)
     reasons += hostReasons
@@ -116,7 +121,7 @@ object LinkSafety {
     val ext = (uri.path ?: "").substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
     if (ext in DOWNLOAD_DANGER) {
       danger = true
-      reasons += "Downloads a program or an app (.$ext)"
+      reasons += Reason("download", "Downloads a program or an app (.$ext)", "ext" to ext)
     }
     // The text on the page says one domain, the link goes to another.
     var shownHost: String? = null
@@ -124,22 +129,22 @@ object LinkSafety {
       shownHost = hostIn(shownText)
       if (shownHost != null && registered(shownHost) != registered(host)) {
         danger = true
-        reasons += "The page shows “$shownHost” but the link goes to “$host”"
+        reasons += Reason("shownMismatch", "The page shows “$shownHost” but the link goes to “$host”", "shown" to shownHost, "host" to host)
       }
     }
     val level = if (danger) "danger" else if (caution) "caution" else "safe"
     return Verdict(level, reasons, scheme, host, shownHost)
   }
 
-  private fun hostChecks(host: String): Pair<String, List<String>> {
-    val reasons = ArrayList<String>()
+  private fun hostChecks(host: String): Pair<String, List<Reason>> {
+    val reasons = ArrayList<Reason>()
     var danger = false
     var caution = false
-    if (host.isEmpty()) return "danger" to listOf("No address")
+    if (host.isEmpty()) return "danger" to listOf(Reason("noAddress", "No address"))
     val ascii = try {
       IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).lowercase(Locale.ROOT)
     } catch (_: Exception) {
-      return "danger" to listOf("The address is malformed")
+      return "danger" to listOf(Reason("malformed", "The address is malformed"))
     }
     val unicode = try {
       IDN.toUnicode(ascii)
@@ -149,29 +154,29 @@ object LinkSafety {
     // Browsers read a last part that is a number (3232235777, 0xC0A80101, 192.168.257) as an IP address.
     if (NUMBER.matches(ascii.trimEnd('.').substringAfterLast('.')) || ascii.startsWith("[") || ascii.contains(':')) {
       caution = true
-      reasons += "A bare IP address instead of a name"
+      reasons += Reason("ipAddress", "A bare IP address instead of a name")
     }
     if (ascii.split('.').any { it.startsWith("xn--") }) {
       caution = true
-      reasons += "International characters in the name (shown as “$unicode”)"
+      reasons += Reason("international", "International characters in the name (shown as “$unicode”)", "name" to unicode)
       if (mixedScripts(unicode)) {
         danger = true
-        reasons += "The name mixes alphabets, a common way to imitate a known site"
+        reasons += Reason("mixedScripts", "The name mixes alphabets, a common way to imitate a known site")
       }
     }
     val reg = registered(ascii)
     if (reg in SHORTENERS || ascii in SHORTENERS) {
       caution = true
-      reasons += "A shortened link: where it leads is hidden"
+      reasons += Reason("shortener", "A shortened link: where it leads is hidden")
     }
     val tld = ascii.substringAfterLast('.')
     if (tld in RISKY_TLDS) {
       caution = true
-      reasons += "“.$tld” addresses are often used for scams"
+      reasons += Reason("riskyTld", "“.$tld” addresses are often used for scams", "tld" to tld)
     }
     if (ascii.length > 60 || ascii.count { it == '.' } > 4) {
       caution = true
-      reasons += "An unusually long address"
+      reasons += Reason("long", "An unusually long address")
     }
     // A bank, wallet or public service name outside its own domains.
     // Every word of the name: vietcornbank-xacthuc.top has "vietcornbank".
@@ -184,7 +189,7 @@ object LinkSafety {
       val looksLike = words.any { w -> w.length >= 5 && w != brand && distance(w, brand) <= (if (brand.length >= 8) 2 else 1) }
       if (mentions || looksLike) {
         caution = true
-        reasons += "Looks like ${brand.replaceFirstChar { it.uppercase() }} but is not its site (${domains.first()})"
+        reasons += Reason("lookalike", "Looks like ${brand.replaceFirstChar { it.uppercase() }} but is not its site (${domains.first()})", "brand" to brand.replaceFirstChar { it.uppercase() }, "site" to domains.first())
         break
       }
     }
@@ -250,5 +255,5 @@ object LinkSafety {
     return d[a.length][b.length]
   }
 
-  fun toMap(v: Verdict) = mapOf("level" to v.level, "reasons" to v.reasons, "scheme" to v.scheme, "host" to v.host, "shownHost" to v.shownHost)
+  fun toMap(v: Verdict) = mapOf("level" to v.level, "reasons" to v.reasons.map { it.text }, "details" to v.reasons.map { mapOf("code" to it.code, "params" to it.params) }, "scheme" to v.scheme, "host" to v.host, "shownHost" to v.shownHost)
 }

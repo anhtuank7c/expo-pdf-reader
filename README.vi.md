@@ -118,6 +118,40 @@ const { colors } = resolveConfig(config).theme;
 
 `Reader` của app mẫu nhận `palettes`. Với mỗi chế độ màu (`day`, `sepia`, `night`), bạn truyền màu nào cũng được: thanh, sheet, chữ, màu nhấn, minimap. App mẫu dựng các bộ màu này từ `theme.ts`, tức màu của tủ sách (`READER_PALETTES`). Nhờ vậy reader, menu và tủ sách dùng chung một theme.
 
+## Ngôn ngữ khác
+
+Module chỉ tự vẽ vài dòng chữ; mọi thứ khác (thanh, menu, sheet) là của app. Những dòng đó có thể truyền vào bằng ngôn ngữ của app:
+
+- **Reader** (`labels`): bong bóng và thẻ của minimap, và thông báo trên trang không tải được. Mỗi nhãn là một mẫu; nhãn nào không truyền thì dùng tiếng Anh.
+
+  ```tsx
+  <PdfReaderView
+    labels={{
+      railBubble: '{page} · {percent}%',
+      cardPage: 'Trang {page}/{count}',
+      cardRead: 'Đã đọc {percent}% · {read}/{count} trang',
+      scrubHalf: 'Kéo chậm ½',
+      scrubQuarter: 'Kéo chậm ¼',
+      pageRetrying: 'Không tải được trang, đang thử lại…',
+      pageError: '', // ẩn dòng thông báo kỹ thuật bên dưới
+    }}
+  />
+  ```
+
+- **An toàn link**: `analyzeLink` và `safety` của một target trả về `details` bên cạnh `reasons` (tiếng Anh): mỗi lý do có một `code` (`http`, `port`, `download`, `lookalike`, `shownMismatch`…, xem `LinkReason`) và `params` (`{ port: '8080' }`, `{ brand, site }`…), để app tự diễn đạt.
+- **Con dấu chữ ký số**: `signPdf(…, { stampLabels: { signedBy: 'Signed by: {name}', date: 'Date: {date}', reason: 'Reason: {reason}', dateFormat: 'yyyy-MM-dd HH:mm' } })`. Mặc định là tiếng Việt.
+
+Lỗi vẫn có thông báo tiếng Anh; hãy dịch dựa vào `code` của lỗi (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`…).
+
+## Xoay màn hình và toàn màn hình
+
+Cả hai là việc của app: reader giữ đúng trang khi xoay và tự dàn trang theo mọi kích thước.
+
+- Khoá xoay bằng `expo-screen-orientation` (`ScreenOrientation.lockAsync(OrientationLock.PORTRAIT_UP)`), hoặc `orientation` trong `app.json` cho cả app.
+- Để đọc toàn màn hình, ẩn các thanh của app và truyền `contentInset={{ top: 0, bottom: 0 }}`, `minimapAutoHide`, `setImmersive(true)` (thanh hệ thống của Android). Khi xoay ngang, các thanh chiếm nhiều chỗ trên màn hình thấp: app mẫu ẩn chúng khi xoay ngang (`useWindowDimensions`: rộng hơn cao) và hiện lại khi xoay dọc; trong lúc đó, chạm một lần để hiện thanh.
+
+Sheet View của app mẫu có cả hai: Rotation (Auto, Portrait, Landscape) và Full screen when sideways.
+
 ## File lớn
 
 Ký số và ký tay chạy được trên file hàng trăm MB: PDF được đọc từng khối, chỉ phần thay đổi và bảng xref được ghi thêm vào cuối (phần gốc giữ nguyên từng byte), bản sao được ghi ra file tạm, kiểm tra rồi mới đổi tên. `onFileProgress` báo tiến độ. Tối đa 2 GB; dung lượng trống được kiểm tra trước. File mã hoá không cần mật khẩu để mở (RC4, AES-128) được ký bằng chính khoá của file, nếu chủ file cho phép sửa; AES-256 và file cần mật khẩu thì từ chối.
@@ -156,7 +190,7 @@ Khoá API nằm trên server: app đi qua `POST /v1/ai/ask` của server mẫu, 
 **Ký.** Cả hai cách đều ghi một bản cập nhật incremental vào một bản sao, nên các chữ ký có sẵn trong file vẫn hợp lệ:
 
 - ký tay: `tool="ink"`, rồi `writeInkToPdf(input, output, docKey)` biến các nét thành đường vector trong nội dung trang;
-- ký số (PAdES, `ETSI.CAdES.detached`, SHA-256, có signingCertificateV2): `signPdf(input, output, { page, rect, reason, alias })` kèm con dấu hiển thị viết bằng tiếng Việt. Chứng thư là chứng thư đã cài trong Android (`chooseCertificate()` mở hộp chọn của hệ thống; khoá không bao giờ rời khỏi hệ thống) hoặc một file .p12 cùng mật khẩu. Android đọc được file .p12 mã hoá 3DES (loại các CA phát hành); OpenSSL 3 mặc định dùng AES, mà Android đời cũ không đọc được: hãy xuất với `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
+- ký số (PAdES, `ETSI.CAdES.detached`, SHA-256, có signingCertificateV2): `signPdf(input, output, { page, rect, reason, alias })` kèm con dấu hiển thị viết bằng tiếng Việt, hoặc bằng chữ khác qua `stampLabels`. Chứng thư là chứng thư đã cài trong Android (`chooseCertificate()` mở hộp chọn của hệ thống; khoá không bao giờ rời khỏi hệ thống) hoặc một file .p12 cùng mật khẩu. Android đọc được file .p12 mã hoá 3DES (loại các CA phát hành); OpenSSL 3 mặc định dùng AES, mà Android đời cũ không đọc được: hãy xuất với `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
 
 **Hoàn tác chữ ký.** Bản đã ký chỉ là bản nháp cho tới khi app báo là đã gửi (`markSent(path)`): ký mà chưa gửi thì chưa phải là đồng ý. Hoàn tác bản nháp sẽ xoá nó (ghi đè trước khi xoá, để bản nháp đã ký không còn sót lại), trả lại các nét viết tay đã ghi vào file, và cho biết file cần mở lại. Đã gửi rồi thì không hoàn tác ở đây được nữa: bên kia đã có bản ký, và việc rút lại sự đồng ý là chuyện giữa các bên (thông báo rút lại, văn bản huỷ), không phải một nút bấm. Ký lại sẽ tạo chữ ký mới với thời điểm ký mới: không thể gỡ một chữ ký ra khỏi file mà không làm hỏng nó. Truyền `doc` vào `signPdf` để bước ký có thể hoàn tác.
 

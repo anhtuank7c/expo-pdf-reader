@@ -160,7 +160,7 @@ public class PdfReaderModule: Module {
         let v = LinkSafety.analyze(url)
         // What will really be opened, as iOS reads it, must be what was checked.
         guard ["http", "https", "mailto", "tel"].contains(v.scheme), URL(string: url)?.scheme?.lowercased() == v.scheme else { return p.reject("ERR_UNSAFE_LINK", "“\(v.scheme):” links are never opened") }
-        if v.level == "danger", force != true { return p.reject("ERR_UNSAFE_LINK", v.reasons.joined(separator: "; ")) }
+        if v.level == "danger", force != true { return p.reject("ERR_UNSAFE_LINK", v.reasons.map(\.text).joined(separator: "; ")) }
         open(url)
       case "phone": open("tel:" + value.filter { $0.isASCII && $0.isNumber || $0 == "+" })
       case "address": open("https://maps.apple.com/?q=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
@@ -263,7 +263,7 @@ public class PdfReaderModule: Module {
         let r = (options["rect"] as? [Any])?.compactMap { AnnotationStore.number($0) } ?? []
         let page = AnnotationStore.int(options["page"]) ?? 0
         let rect = r.count == 4 ? CGRect(x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1]) : nil
-        let name = try PdfSigner.signDigital(input: i, output: o, identity: identity, options: PdfSigner.Options(page: page, rect: rect, reason: options["reason"] as? String ?? "", location: options["location"] as? String ?? "", contact: options["contact"] as? String ?? ""), progress: self.progress(output))
+        let name = try PdfSigner.signDigital(input: i, output: o, identity: identity, options: PdfSigner.Options(page: page, rect: rect, reason: options["reason"] as? String ?? "", location: options["location"] as? String ?? "", contact: options["contact"] as? String ?? "", stamp: (options["stampLabels"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }), progress: self.progress(output))
         try self.store.setOrigin(o, action: "sign", input: i, items: [], signer: name, page: page)
         if let doc = options["doc"] as? String { self.store.history.pushFile(doc, AnnotationHistory.FileStep(action: "sign", input: i, output: o, restore: [])) }
         return ["path": output, "signer": name]
@@ -296,6 +296,7 @@ public class PdfReaderModule: Module {
       Prop("minimapAutoHide") { (v: PdfReaderView, x: Bool?) in v.setMinimapAutoHide(x) }
       Prop("pageTheme") { (v: PdfReaderView, x: String?) in v.setPageTheme(x) }
       Prop("colors") { (v: PdfReaderView, x: [String: Any]?) in v.setColors(x) }
+      Prop("labels") { (v: PdfReaderView, x: [String: Any]?) in v.setLabels(x) }
       Prop("keepAwake") { (v: PdfReaderView, x: Bool?) in v.setKeepAwake(x) }
       Prop("contentInset") { (v: PdfReaderView, x: [String: Any]?) in v.setContentInset(x) }
       Prop("autoScroll") { (v: PdfReaderView, x: Bool?) in v.setAutoScroll(x) }

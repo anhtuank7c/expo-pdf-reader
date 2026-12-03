@@ -204,7 +204,12 @@ enum PdfSigner {
     var reason = ""
     var location = ""
     var contact = ""
+    /// The stamp's words: signedBy {name}, date {date}, reason {reason}, and dateFormat.
+    var stamp: [String: String] = [:]
   }
+
+  /// The stamp's words when the app gives none (Vietnamese, like the certificates it was made for).
+  static let stampWords = ["signedBy": "Ký bởi: {name}", "date": "Ngày ký: {date}", "reason": "Lý do: {reason}", "dateFormat": "dd/MM/yyyy HH:mm"]
 
   private static let contentsBytes = 16384
 
@@ -249,7 +254,7 @@ enum PdfSigner {
       let sideways = rotate == 90 || rotate == 270
       let (dw, dh) = sideways ? (h, w) : (w, h)
       func pixels(_ v: Float, _ low: Float, _ high: Float) -> Int { Int(v.isFinite ? min(max(v * 3, low), high) : low) }
-      let stamp = try drawStamp(name, subject["O"], subject["UID"], now, o.reason, pixels(dw, 60, 1800), pixels(dh, 30, 900))
+      let stamp = try drawStamp(name, subject["O"], subject["UID"], now, o.reason, stampWords.merging(o.stamp) { $1 }, pixels(dw, 60, 1800), pixels(dh, 30, 900))
       try addImage(up, stamp, imageNum, maskNum)
       // The appearance shows the page upright: undo the page rotation.
       let matrix: String
@@ -393,7 +398,7 @@ enum PdfSigner {
   }
 
   /// Core Graphics and Core Text only: no main thread needed.
-  private static func drawStamp(_ name: String, _ org: String?, _ uid: String?, _ at: Date, _ reason: String, _ w: Int, _ h: Int) throws -> Pixels {
+  private static func drawStamp(_ name: String, _ org: String?, _ uid: String?, _ at: Date, _ reason: String, _ words: [String: String], _ w: Int, _ h: Int) throws -> Pixels {
     var pixels = [UInt8](repeating: 0, count: w * h * 4)
     let drawn = pixels.withUnsafeMutableBytes { mem -> Bool in
       guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -408,11 +413,11 @@ enum PdfSigner {
       c.setLineWidth(stroke)
       c.addPath(CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil))
       c.strokePath()
-      var lines = ["Ký bởi: \(name)"]
+      var lines = [words["signedBy", default: ""].replacingOccurrences(of: "{name}", with: name)]
       if let org, org != name { lines.append(org) }
       if let uid { lines.append(uid) }
-      lines.append("Ngày ký: " + PdfSignatures.formatter("dd/MM/yyyy HH:mm").string(from: at))
-      if !reason.isEmpty { lines.append("Lý do: \(reason)") }
+      lines.append(words["date", default: ""].replacingOccurrences(of: "{date}", with: PdfSignatures.formatter(words["dateFormat", default: "dd/MM/yyyy HH:mm"]).string(from: at)))
+      if !reason.isEmpty { lines.append(words["reason", default: ""].replacingOccurrences(of: "{reason}", with: reason)) }
       func line(_ s: String, _ size: CGFloat) -> CTLine {
         let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
         let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: red] as [CFString: Any]

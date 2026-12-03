@@ -571,8 +571,9 @@ final class AnnotationStore {
     [r.origin.x, r.origin.y, r.origin.x + r.size.width, r.origin.y + r.size.height].map { finite(Float($0)) }
   }
 
-  private static func inkMap(_ a: Annotation) -> [String: Any] {
-    ["width": finite(a.inkWidth), "strokes": a.strokes.map { $0.map(finite) }]
+  private static func inkMap(_ a: Annotation, strokes: Bool = true) -> [String: Any] {
+    let points: [[Double]] = strokes ? a.strokes.map { $0.map(finite) } : []
+    return ["width": finite(a.inkWidth), "strokes": points]
   }
 
   /// A JSON or JS number (never a boolean, nor NaN).
@@ -656,7 +657,7 @@ final class AnnotationStore {
     [
       "id": a.id, "doc": a.doc, "page": a.page, "kind": a.kind, "color": colorHex(a.color),
       "rects": a.rects.map(edges), "text": a.text, "note": a.note,
-      "ink": a.kind == "ink" ? (strokes || a.text == "signature" ? inkMap(a) : ["width": finite(a.inkWidth), "strokes": [[Double]]()]) as Any : NSNull(),
+      "ink": a.kind == "ink" ? inkMap(a, strokes: strokes || a.text == "signature") as Any : NSNull(),
       "x": finite(a.x), "y": finite(a.y),
       "createdAt": Double(a.createdAt), "updatedAt": Double(a.updatedAt), "deleted": a.deleted,
     ]

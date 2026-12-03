@@ -353,6 +353,18 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   private var colorBubble: Int? = null
   private var colorBubbleText: Int? = null
   private var colorBackground: Int? = null
+  // The words the reader draws, from JS: templates with {page}, {count}, {percent}, {read}, {message}.
+  private var labels: Map<String, String> = emptyMap()
+  fun setLabels(value: Map<String, Any?>?) {
+    labels = value.orEmpty().mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+    invalidate()
+  }
+  private fun label(key: String, vararg values: Pair<String, Any>): String {
+    var s = labels[key] ?: LABELS.getValue(key)
+    for ((k, v) in values) s = s.replace("{$k}", v.toString())
+    return s
+  }
+
   fun setColors(value: Map<String, Any?>?) {
     fun get(k: String) = (value?.get(k) as? Number)?.toLong()?.toInt()
     colorAccent = get("accent")
@@ -584,7 +596,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     val safety = when {
       t.kind == "uri" -> LinkSafety.analyze(t.value, t.text.takeIf { t.source == "link" })
       t.kind == "email" -> LinkSafety.analyze("mailto:" + t.value)
-      t.kind == "launch" || t.kind == "remote" -> LinkSafety.Verdict("danger", listOf("This link opens a file or runs a program"), t.kind, null, null)
+      t.kind == "launch" || t.kind == "remote" -> LinkSafety.Verdict("danger", listOf(LinkSafety.Reason("opensProgram", "This link opens a file or runs a program")), t.kind, null, null)
       t.source == "code" && (t.contentType == "url" || t.contentType == "scheme" || t.contentType == "email") -> LinkSafety.analyze(t.value)
       else -> null
     }
@@ -2525,8 +2537,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     val page = if (minimapDragging && minimapPage >= 0) minimapPage else currentPage()
     if (!minimapDragging && idle < 1200 && railActiveAt > 0 && (!scroller.isFinished || idle < 1200)) {
       // While scrolling: where this is.
-      val label = "${page + 1} · ${((page + 1) * 100f / pages.size).toInt()}%"
-      val w = railLabel.measureText(label) + 16 * density
+      val where = label("railBubble", "page" to page + 1, "count" to pages.size, "percent" to ((page + 1) * 100f / pages.size).toInt())
+      val w = railLabel.measureText(where) + 16 * density
       val h = 24 * density
       // Next to the thumb, a small gap away from it.
       val gap = 8 * density
@@ -2539,7 +2551,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
         RectF(cx - w / 2, t.top - h - gap, cx + w / 2, t.top - gap)
       }
       canvas.drawRoundRect(box, h / 2, h / 2, bubblePaint)
-      canvas.drawText(label, box.centerX(), box.centerY() + 4.3f * density, railLabel)
+      canvas.drawText(where, box.centerX(), box.centerY() + 4.3f * density, railLabel)
     }
     canvas.restoreToCount(layer)
 
@@ -2579,11 +2591,11 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       canvas.drawText(c, left, y + 15 * density, cardTitle)
       y += 22 * density
     }
-    canvas.drawText("Page ${page + 1} of ${pages.size}", left, y + 13 * density, if (chapter == null) cardTitle else cardText)
+    canvas.drawText(label("cardPage", "page" to page + 1, "count" to pages.size), left, y + 13 * density, if (chapter == null) cardTitle else cardText)
     y += 20 * density
     val done = read.cardinality()
     val pct = (done * 100f / pages.size).toInt()
-    canvas.drawText("Read $pct% · $done of ${pages.size} pages", left, y + 13 * density, cardText)
+    canvas.drawText(label("cardRead", "percent" to pct, "read" to done, "count" to pages.size), left, y + 13 * density, cardText)
     y += 22 * density
     // The book as a bar: what is read, and where this page is.
     val bar = RectF(left, y, card.right - 10 * density, y + 5 * density)
@@ -2595,7 +2607,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     val at = bar.left + bar.width() * (page + 0.5f) / pages.size
     canvas.drawRect(at - density, bar.top - 3 * density, at + density, bar.bottom + 3 * density, cardBar)
     y += 16 * density
-    if (railSpeed < 1f) canvas.drawText(if (railSpeed <= 0.25f) "Quarter-speed scrubbing" else "Half-speed scrubbing", left, y + 13 * density, cardText)
+    if (railSpeed < 1f) canvas.drawText(label(if (railSpeed <= 0.25f) "scrubQuarter" else "scrubHalf"), left, y + 13 * density, cardText)
   }
 
   private fun handleMinimapTouch(e: MotionEvent): Boolean {
@@ -2726,8 +2738,10 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
         }
         // Could not load it (offline, server down, quota): say so, it retries.
         r.failures[i]?.let { f ->
-          canvas.drawText("Can't load this page, retrying…", dst.centerX(), dst.centerY() + 24 * density, labelPaint)
-          canvas.drawText(f.message.take(60), dst.centerX(), dst.centerY() + 44 * density, labelPaint)
+          canvas.drawText(label("pageRetrying", "page" to i + 1), dst.centerX(), dst.centerY() + 24 * density, labelPaint)
+          label("pageError", "page" to i + 1, "message" to f.message).take(60).takeIf { it.isNotEmpty() }?.let {
+            canvas.drawText(it, dst.centerX(), dst.centerY() + 44 * density, labelPaint)
+          }
         }
       }
       // Zoomed and at rest: sharp tiles over the stretched page.
@@ -2889,6 +2903,16 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   companion object {
+    /** The reader's own words, in English; `labels` from JS replaces any of them. */
+    val LABELS = mapOf(
+      "railBubble" to "{page} · {percent}%",
+      "cardPage" to "Page {page} of {count}",
+      "cardRead" to "Read {percent}% · {read} of {count} pages",
+      "scrubHalf" to "Half-speed scrubbing",
+      "scrubQuarter" to "Quarter-speed scrubbing",
+      "pageRetrying" to "Can't load this page, retrying…",
+      "pageError" to "{message}",
+    )
     /** The minimap's bubble and card, unless the app gives its own color. */
     private val BUBBLE = Color.argb(245, 32, 33, 36)
     /** The `text` of handwriting that is a signature. */

@@ -45,6 +45,7 @@ import {
   type HistoryState,
   type UndoStep,
 } from 'expo-pdf-reader';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 
 import { BottomSheet, SheetScroll } from './BottomSheet';
@@ -167,8 +168,12 @@ type Prefs = {
   /** Documents read right to left (Arabic, Hebrew…), by document key; others follow the app's direction. */
   rtlDocs: string[];
   ltrDocs: string[];
+  /** Turns with the phone, or stays upright or sideways. */
+  rotation: 'auto' | 'portrait' | 'landscape';
+  /** Sideways, the bars go away by themselves (they take too much of a short screen). */
+  landscapeFull: boolean;
 };
-const DEFAULT_PREFS: Prefs = { theme: 'day', mode: 'vertical', snap: false, fontSize: 17, serif: true, keepAwake: true, minimap: true, detect: true, noteDisplay: 'icon', rtlDocs: [], ltrDocs: [] };
+const DEFAULT_PREFS: Prefs = { theme: 'day', mode: 'vertical', snap: false, fontSize: 17, serif: true, keepAwake: true, minimap: true, detect: true, noteDisplay: 'icon', rtlDocs: [], ltrDocs: [], rotation: 'auto', landscapeFull: true };
 
 /** Auto: the phone's dark theme, or the time of day when the phone follows it too. */
 function resolveLook(theme: Prefs['theme']): Look {
@@ -241,8 +246,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     const i = systemInsets();
     return { top: i.top || RNStatusBar.currentHeight || 24, bottom: i.bottom };
   }, []);
+  const screen = useWindowDimensions();
   // A small phone: the bar shows its icons without names.
-  const narrow = useWindowDimensions().width < 360;
+  const narrow = screen.width < 360;
+  const landscape = screen.width > screen.height;
   const topH = insets.top + TITLE_ROW + TABS_ROW;
   const bottomH = BOTTOM_ROW + insets.bottom;
 
@@ -252,7 +259,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [info, setInfo] = useState<string[]>([]);
   const [doc, setDoc] = useState<{ key: string; isFile: boolean; signatures: number; allowAI: boolean; canCopy: boolean } | null>(null);
   const [section, setSection] = useState<Section>('read');
-  const [chrome, setChrome] = useState(true);
+  // Opened sideways: straight to full screen.
+  const [chrome, setChrome] = useState(() => !(landscape && prefs.landscapeFull));
   const shown = useRef(new Animated.Value(1)).current;
   const [pill, setPill] = useState(false);
   const [auto, setAuto] = useState(false);
@@ -401,6 +409,21 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     void setImmersive(!chrome);
   }, [chrome, shown]);
   useEffect(() => () => void setImmersive(false), []);
+  // Turning the phone sideways hides the bars, and upright again brings them
+  // back; a tap still shows them while sideways.
+  const wasLandscape = useRef(landscape);
+  useEffect(() => {
+    if (landscape === wasLandscape.current) return;
+    wasLandscape.current = landscape;
+    if (prefs.landscapeFull) setChrome(!landscape);
+  }, [landscape, prefs.landscapeFull]);
+
+  // The rotation lock holds while the reader is open; the app turns freely again after.
+  useEffect(() => {
+    const lock = { auto: ScreenOrientation.OrientationLock.DEFAULT, portrait: ScreenOrientation.OrientationLock.PORTRAIT_UP, landscape: ScreenOrientation.OrientationLock.LANDSCAPE }[prefs.rotation];
+    void ScreenOrientation.lockAsync(lock).catch(() => {});
+  }, [prefs.rotation]);
+  useEffect(() => () => void ScreenOrientation.unlockAsync().catch(() => {}), []);
   useReaderStatusBar(!chrome, look === 'night' ? 'light' : 'dark');
 
   // The navigation bar takes the reader's color (the library is light).
@@ -1717,6 +1740,21 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   </Pressable>
                 ))}
               </View>
+              <Text style={styles.label}>Rotation</Text>
+              <View style={styles.segmentWide}>
+                {(
+                  [
+                    ['auto', 'Auto'],
+                    ['portrait', 'Portrait'],
+                    ['landscape', 'Landscape'],
+                  ] as const
+                ).map(([r, name]) => (
+                  <Pressable key={r} onPress={() => setPref({ rotation: r })} style={[styles.segmentItem, styles.segmentWideItem, prefs.rotation === r && styles.segmentOn]}>
+                    <Text style={[styles.segmentText, prefs.rotation === r && styles.segmentTextOn]}>{name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <SettingRow styles={styles} c={c} label="Full screen when sideways" detail="Turning the phone hides the bars; a tap brings them back" value={prefs.landscapeFull} onChange={(v) => setPref({ landscapeFull: v })} />
               <SettingRow styles={styles} c={c} label="Links, numbers and codes" detail="Underline them and read QR codes on the pages" value={prefs.detect} onChange={(v) => setPref({ detect: v })} />
               <MenuItem
                 styles={styles}

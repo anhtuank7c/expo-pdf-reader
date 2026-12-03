@@ -42,6 +42,28 @@ export type PdfReaderColors = {
   background?: ColorValue;
 };
 
+/**
+ * The words the reader draws itself, for another language. Each is a
+ * template: `{page}` (1-based), `{count}` (pages), `{percent}`, `{read}`
+ * (pages read), `{message}` (the error). English is used for any not given.
+ */
+export type PdfReaderLabels = {
+  /** The bubble by the minimap while scrolling. Default `{page} · {percent}%`. */
+  railBubble?: string;
+  /** The card shown while dragging the minimap. Default `Page {page} of {count}`. */
+  cardPage?: string;
+  /** Default `Read {percent}% · {read} of {count} pages`. */
+  cardRead?: string;
+  /** Dragging away from the minimap slows it down. Default `Half-speed scrubbing`. */
+  scrubHalf?: string;
+  /** Default `Quarter-speed scrubbing`. */
+  scrubQuarter?: string;
+  /** On a page that could not be loaded. Default `Can't load this page, retrying…`. */
+  pageRetrying?: string;
+  /** The line under it. Default `{message}` (in English, from the phone or the server); empty hides it. */
+  pageError?: string;
+};
+
 export type PdfReaderViewProps = ViewProps & {
   source: PdfSource;
   /** `vertical`: continuous scroll. `horizontal`: one page at a time, swiped. */
@@ -97,6 +119,8 @@ export type PdfReaderViewProps = ViewProps & {
   pageTheme?: 'day' | 'sepia' | 'night';
   /** The reader's own colors (minimap, its bubble, the background), over those of `pageTheme`. */
   colors?: PdfReaderColors;
+  /** The reader's own words (minimap, page errors), for another language. */
+  labels?: PdfReaderLabels;
   /**
    * How notes written on a page show: `icon` (default) a small sticky note
    * where it was placed, the page stays readable, a tap opens it

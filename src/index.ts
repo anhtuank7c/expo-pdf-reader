@@ -383,7 +383,7 @@ export const onFileProgress = (listener: (p: { output: string; done: number }) =
 /** Checks the digital signatures of a PDF file. `trustedRoots`: PEM roots to trust besides Android's. */
 export const verifyPdf = (path: string, trustedRoots?: string[]) => native.verifyPdf(path, trustedRoots ?? null);
 
-export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PageTarget, PdfSignature, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
+export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
 export { searchDocument, type SearchProgress } from './search';
 export { ReaderIconsProvider, ReaderIconView, renderReaderIcon, useReaderIcons, DEFAULT_READER_ICONS, type ReaderIcon, type ReaderIconName, type ReaderIcons, type ReaderIconRenderProps } from './icons';
 export { ReflowReader, type ReflowReaderProps, type ReflowTheme } from './ReflowReader';
@@ -404,6 +404,7 @@ export {
   type PdfLoadEvent,
   type PdfReaderViewProps,
   type PdfReaderColors,
+  type PdfReaderLabels,
   type PdfReaderViewRef,
   type PdfRights,
   type PdfSource,

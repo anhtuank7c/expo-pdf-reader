@@ -170,7 +170,12 @@ object PdfSigner {
     val reason: String = "",
     val location: String = "",
     val contact: String = "",
+    /** The stamp's words: signedBy {name}, date {date}, reason {reason}, and dateFormat. */
+    val stamp: Map<String, String> = emptyMap(),
   )
+
+  /** The stamp's words when the app gives none (Vietnamese, like the certificates it was made for). */
+  val STAMP = mapOf("signedBy" to "Ký bởi: {name}", "date" to "Ngày ký: {date}", "reason" to "Lý do: {reason}", "dateFormat" to "dd/MM/yyyy HH:mm")
 
   private const val CONTENTS_BYTES = 16384
 
@@ -214,7 +219,7 @@ object PdfSigner {
         val h = rect.height()
         // As seen on the displayed (rotated) page.
         val (dw, dh) = if (rotate == 90 || rotate == 270) h to w else w to h
-        val stamp = drawStamp(name, subject["O"], subject["UID"], now, o.reason, (dw * 3).toInt().coerceIn(60, 1800), (dh * 3).toInt().coerceIn(30, 900))
+        val stamp = drawStamp(name, subject["O"], subject["UID"], now, o.reason, STAMP + o.stamp, (dw * 3).toInt().coerceIn(60, 1800), (dh * 3).toInt().coerceIn(30, 900))
         addImage(up, stamp, imageNum, maskNum)
         // The appearance shows the page upright: undo the page rotation.
         val matrix = when (rotate) {
@@ -332,7 +337,7 @@ object PdfSigner {
 
   /* --- stamp -------------------------------------------------------------------------------- */
 
-  private fun drawStamp(name: String, org: String?, uid: String?, at: Date, reason: String, w: Int, h: Int): Bitmap {
+  private fun drawStamp(name: String, org: String?, uid: String?, at: Date, reason: String, words: Map<String, String>, w: Int, h: Int): Bitmap {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -342,11 +347,11 @@ object PdfSigner {
     }
     c.drawRoundRect(RectF(border.strokeWidth, border.strokeWidth, w - border.strokeWidth, h - border.strokeWidth), h / 14f, h / 14f, border)
     val lines = listOfNotNull(
-      "Ký bởi: $name",
+      words.getValue("signedBy").replace("{name}", name),
       org?.takeIf { it != name },
       uid,
-      "Ngày ký: " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(at),
-      reason.takeIf { it.isNotEmpty() }?.let { "Lý do: $it" },
+      words.getValue("date").replace("{date}", SimpleDateFormat(words.getValue("dateFormat"), Locale.US).format(at)),
+      reason.takeIf { it.isNotEmpty() }?.let { words.getValue("reason").replace("{reason}", it) },
     )
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = Color.rgb(200, 30, 30)

@@ -24,12 +24,42 @@ export type Annotation = {
   deleted: boolean;
 };
 
+/**
+ * One reason a link looks suspicious, for the app's own words. `params`:
+ * scheme {scheme}, hiddenHost {host}, port {port}, download {ext},
+ * shownMismatch {shown, host}, international {name}, riskyTld {tld},
+ * lookalike {brand, site}; the others have none.
+ */
+export type LinkReason = {
+  code:
+    | 'scheme'
+    | 'malformed'
+    | 'hiddenHost'
+    | 'noHost'
+    | 'noAddress'
+    | 'http'
+    | 'port'
+    | 'download'
+    | 'shownMismatch'
+    | 'ipAddress'
+    | 'international'
+    | 'mixedScripts'
+    | 'shortener'
+    | 'riskyTld'
+    | 'long'
+    | 'lookalike'
+    | 'opensProgram';
+  params: Record<string, string>;
+};
+
 /** What the phone makes of a link, from its form alone (LinkSafety). */
 export type LinkSafety = {
   /** `danger`: not opened unless the reader insists; `caution`: worth a look; `safe`: nothing suspicious in its form. */
   level: 'safe' | 'caution' | 'danger';
-  /** Why, in plain words (empty when safe). */
+  /** Why, in plain words (English; empty when safe). */
   reasons: string[];
+  /** The same reasons, in order, as codes to put in the app's own words. */
+  details: LinkReason[];
   scheme: string;
   /** Where the link really goes. */
   host?: string;
@@ -160,6 +190,11 @@ export type SignOptions = {
   contact?: string;
   /** The document's `docKey`: signing becomes an undo step on it (until `markSent`). */
   doc?: string;
+  /**
+   * The words on the visible stamp. Defaults (Vietnamese): `Ký bởi: {name}`,
+   * `Ngày ký: {date}`, `Lý do: {reason}`, and `dd/MM/yyyy HH:mm` for the date.
+   */
+  stampLabels?: { signedBy?: string; date?: string; reason?: string; dateFormat?: string };
 } & (
   /** A certificate installed in Android, from `chooseCertificate()`. */
   | { alias: string }

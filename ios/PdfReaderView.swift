@@ -263,6 +263,27 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     pagesView.backgroundColor = colors.background ?? t.around
     redraw()
   }
+  /// The reader's own words, in English; `labels` from JS replaces any of them.
+  static let defaultLabels: [String: String] = [
+    "railBubble": "{page} · {percent}%",
+    "cardPage": "Page {page} of {count}",
+    "cardRead": "Read {percent}% · {read} of {count} pages",
+    "scrubHalf": "Half-speed scrubbing",
+    "scrubQuarter": "Quarter-speed scrubbing",
+    "pageRetrying": "Can't load this page, retrying…",
+    "pageError": "{message}",
+  ]
+  /// The words the reader draws, from JS: templates with {page}, {count}, {percent}, {read}, {message}.
+  var labels: [String: String] = [:]
+  func setLabels(_ v: [String: Any]?) {
+    labels = (v ?? [:]).compactMapValues { $0 as? String }
+    redraw()
+  }
+  func label(_ key: String, _ values: [String: Any] = [:]) -> String {
+    var s = labels[key] ?? Self.defaultLabels[key] ?? key
+    for (k, v) in values { s = s.replacingOccurrences(of: "{\(k)}", with: "\(v)") }
+    return s
+  }
   /// The app's own colors (0xAARRGGBB from JS), over those of the page theme.
   struct Colors { var accent, track, bubble, bubbleText, background: UIColor? }
   var colors = Colors()
@@ -1046,7 +1067,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     }
     var v = safety(t)
     if t.kind == "email" { v = LinkSafety.analyze("mailto:" + t.value) }
-    if t.kind == "launch" || t.kind == "remote" { v = LinkSafety.Verdict(level: "danger", reasons: ["This link opens a file or runs a program"], scheme: t.kind) }
+    if t.kind == "launch" || t.kind == "remote" { v = LinkSafety.Verdict(level: "danger", reasons: [LinkSafety.Reason("opensProgram", "This link opens a file or runs a program")], scheme: t.kind) }
     if t.source == "code", ["scheme", "email"].contains(t.contentType) { v = LinkSafety.analyze(t.value) }
     let r = place(t.rects.first ?? .zero, screenRect(page))
     onLinkPress(noNulls(PageTargets.toMap(t, v).merging(["page": page, "anchor": anchor(r)]) { $1 }))

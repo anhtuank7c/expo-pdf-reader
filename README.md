@@ -120,6 +120,40 @@ const { colors } = resolveConfig(config).theme;
 
 The example's `Reader` takes `palettes`: for each look (`day`, `sepia`, `night`), any of its colors (bars, sheets, text, accent, the minimap). The example builds them from `theme.ts`, the colors of the library, so the reader, the menus and the library share one theme (`READER_PALETTES`).
 
+## Other languages
+
+The module draws only a few words itself; everything else (bars, menus, sheets) is the app's. Those few can be given in the app's language:
+
+- **The reader** (`labels`): the minimap's bubble and card, and the message on a page that could not be loaded. Each is a template; English is used for any left out.
+
+  ```tsx
+  <PdfReaderView
+    labels={{
+      railBubble: '{page} · {percent}%',
+      cardPage: 'Trang {page}/{count}',
+      cardRead: 'Đã đọc {percent}% · {read}/{count} trang',
+      scrubHalf: 'Kéo chậm ½',
+      scrubQuarter: 'Kéo chậm ¼',
+      pageRetrying: 'Không tải được trang, đang thử lại…',
+      pageError: '', // hides the technical message under it
+    }}
+  />
+  ```
+
+- **Link safety**: `analyzeLink` and a target's `safety` give `details` beside `reasons` (English): a `code` per reason (`http`, `port`, `download`, `lookalike`, `shownMismatch`…, see `LinkReason`) and its `params` (`{ port: '8080' }`, `{ brand, site }`…), to put in the app's own words.
+- **The signature stamp**: `signPdf(…, { stampLabels: { signedBy: 'Signed by: {name}', date: 'Date: {date}', reason: 'Reason: {reason}', dateFormat: 'yyyy-MM-dd HH:mm' } })`. Vietnamese by default.
+
+Errors keep an English message; their `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`…) is what to translate from.
+
+## Rotation and full screen
+
+Both belong to the app: the reader keeps the page when the screen turns and lays the pages out for any size.
+
+- Lock the rotation with `expo-screen-orientation` (`ScreenOrientation.lockAsync(OrientationLock.PORTRAIT_UP)`), or `orientation` in `app.json` for the whole app.
+- For full screen, hide your bars and pass `contentInset={{ top: 0, bottom: 0 }}`, `minimapAutoHide`, and `setImmersive(true)` (Android's system bars). Sideways, bars take much of a short screen: the example hides them when the phone turns (`useWindowDimensions`: width over height) and brings them back upright; a tap shows them meanwhile.
+
+The example's View sheet has both: Rotation (Auto, Portrait, Landscape) and Full screen when sideways.
+
 ## Large files
 
 Signing and writing by hand work on files of hundreds of MB: the PDF is read a block at a time, only the new objects and a cross reference are appended (the original bytes are kept as they are), and the copy is written to a side file, checked, then renamed. `onFileProgress` follows it. Files up to 2 GB; free space for the copy is checked first. Encrypted files that open without a password (RC4, AES-128) are signed with their own key, if their owner allows changes; AES-256, and files that need a password, are refused.
@@ -158,7 +192,7 @@ Measured on a tax notice signed 9 times (CAdES, by three signers): all 9 valid, 
 **Signing.** Both write an incremental update to a copy, so the signatures already in the file stay valid:
 
 - by hand: `tool="ink"`, then `writeInkToPdf(input, output, docKey)` turns the strokes into vector paths in the page;
-- digitally (PAdES, `ETSI.CAdES.detached`, SHA-256, with signingCertificateV2): `signPdf(input, output, { page, rect, reason, alias })` with a visible stamp drawn in Vietnamese. The certificate is one installed in Android (`chooseCertificate()` opens the system picker; the key never leaves the system) or a .p12 file and its password. Android reads .p12 files protected with 3DES (what CAs issue); OpenSSL 3 defaults to AES, which older Android versions reject: export with `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
+- digitally (PAdES, `ETSI.CAdES.detached`, SHA-256, with signingCertificateV2): `signPdf(input, output, { page, rect, reason, alias })` with a visible stamp, in Vietnamese unless `stampLabels` gives other words. The certificate is one installed in Android (`chooseCertificate()` opens the system picker; the key never leaves the system) or a .p12 file and its password. Android reads .p12 files protected with 3DES (what CAs issue); OpenSSL 3 defaults to AES, which older Android versions reject: export with `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
 
 **Undoing a signature.** A signed copy is a draft until the app says it was sent (`markSent(path)`): signing and not sending is not consenting yet. Undoing it deletes the copy (overwritten first, so the signed draft does not linger), gives back the handwriting written into it, and returns the file to reopen. Once sent, it cannot be undone here: the other side has the signed copy, and withdrawing consent is a matter for the parties (a notice of withdrawal, a cancelling document), not for a button. Signing again makes a new signature with its own time: a signature cannot be taken out of a file without breaking it. Pass `doc` to `signPdf` to make signing an undo step.
 

@@ -27,8 +27,9 @@ extension PdfReaderView {
         let gray = PageTheme.rgb(150, 150, 150)
         if r.thumb(i) == nil { center(text("\(i + 1)", 14, gray), CGPoint(x: p.midX, y: p.midY)) }
         if let f = r.failure(i) {
-          center(text("Can't load this page, retrying…", 14, gray), CGPoint(x: p.midX, y: p.midY + 24))
-          center(text(String(f.message.prefix(60)), 14, gray), CGPoint(x: p.midX, y: p.midY + 44))
+          center(text(label("pageRetrying", ["page": i + 1]), 14, gray), CGPoint(x: p.midX, y: p.midY + 24))
+          let detail = String(label("pageError", ["page": i + 1, "message": f.message]).prefix(60))
+          if !detail.isEmpty { center(text(detail, 14, gray), CGPoint(x: p.midX, y: p.midY + 44)) }
         }
       }
       drawSearchHits(c, i, p)
@@ -418,7 +419,7 @@ extension PdfReaderView {
     let page = currentPage()
     let labelGap: CGFloat = 8
     if !minimapDragging, idle < 1.2, railActiveAt > 0 {
-      let s = text("\(page + 1) · \((page + 1) * 100 / pages.count)%", 12, colors.bubbleText ?? .white)
+      let s = text(label("railBubble", ["page": page + 1, "count": pages.count, "percent": (page + 1) * 100 / pages.count]), 12, colors.bubbleText ?? .white)
       let bw = s.size().width + 16
       // Next to the thumb, a small gap away from it.
       let box = horizontal ? CGRect(x: clamp(thumb.midX, bw / 2, w - bw / 2) - bw / 2, y: t.minY - 24 - labelGap, width: bw, height: 24)
@@ -455,15 +456,15 @@ extension PdfReaderView {
       (n as NSString).draw(in: CGRect(x: left, y: y, width: inner, height: 20), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 14), .foregroundColor: ink, .paragraphStyle: style])
       y += 22
     }
-    text("Page \(page + 1) of \(pages.count)", named ? 12.5 : 14, named ? soft : ink, bold: !named).draw(at: CGPoint(x: left, y: y))
+    text(label("cardPage", ["page": page + 1, "count": pages.count]), named ? 12.5 : 14, named ? soft : ink, bold: !named).draw(at: CGPoint(x: left, y: y))
     y += 20
     let done = read.cardinality
-    text("Read \(done * 100 / pages.count)% · \(done) of \(pages.count) pages", 12.5, soft).draw(at: CGPoint(x: left, y: y))
+    text(label("cardRead", ["percent": done * 100 / pages.count, "read": done, "count": pages.count]), 12.5, soft).draw(at: CGPoint(x: left, y: y))
     y += 22
     round(c, CGRect(x: left, y: y, width: inner, height: 5), 2.5, ink.withAlphaComponent(70 / 255))
     round(c, CGRect(x: left, y: y, width: inner * CGFloat(done) / CGFloat(pages.count), height: 5), 2.5, accent)
     fill(c, CGRect(x: left + inner * (CGFloat(page) + 0.5) / CGFloat(pages.count) - 1, y: y - 3, width: 2, height: 11), ink)
     y += 16
-    if railSpeed < 1 { text(railSpeed <= 0.25 ? "Quarter-speed scrubbing" : "Half-speed scrubbing", 12.5, soft).draw(at: CGPoint(x: left, y: y)) }
+    if railSpeed < 1 { text(label(railSpeed <= 0.25 ? "scrubQuarter" : "scrubHalf"), 12.5, soft).draw(at: CGPoint(x: left, y: y)) }
   }
 }

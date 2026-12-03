@@ -69,22 +69,30 @@ enum LinkSafety {
     "apk", "exe", "msi", "bat", "cmd", "scr", "com", "jar", "vbs", "ps1", "dmg", "pkg"
   ]
 
+  /// Why a link is suspicious: a stable `code` and its `params` for the app's own words, and the English `text`.
+  struct Reason: Equatable {
+    let code: String
+    let text: String
+    var params: [String: String] = [:]
+    init(_ code: String, _ text: String, _ params: [String: String] = [:]) { self.code = code; self.text = text; self.params = params }
+  }
+
   struct Verdict: Equatable {
     let level: String
-    let reasons: [String]
+    let reasons: [Reason]
     let scheme: String
     var host: String?
     var shownHost: String?
   }
 
   static func analyze(_ raw: String, _ shownText: String? = nil) -> Verdict {
-    var reasons: [String] = []
+    var reasons: [Reason] = []
     var danger = false
     var caution = false
     let url = normalize(Array(raw.utf16))
     let scheme = url.before(":", else: []).string.lowercased()
     if !openable.contains(scheme) {
-      return Verdict(level: "danger", reasons: ["“\(scheme):” links can run code or open apps and files"], scheme: scheme)
+      return Verdict(level: "danger", reasons: [Reason("scheme", "“\(scheme):” links can run code or open apps and files", ["scheme": scheme])], scheme: scheme)
     }
     if scheme == "tel" { return Verdict(level: "safe", reasons: [], scheme: scheme) }
     if scheme == "mailto" {
@@ -93,24 +101,24 @@ enum LinkSafety {
       return Verdict(level: v.level, reasons: v.reasons, scheme: scheme, host: domain)
     }
     guard let uri = JavaUri(asciiHost(url)) else {
-      return Verdict(level: "danger", reasons: ["The address is malformed"], scheme: scheme)
+      return Verdict(level: "danger", reasons: [Reason("malformed", "The address is malformed")], scheme: scheme)
     }
     // http://bank.vn@evil.example goes to evil.example.
     if uri.userInfo != nil || withAuthority.first(url)?.groups[2].has("@") == true {
       danger = true
-      reasons.append("The address hides where it really goes (“…@\(uri.host ?? "null")”)")
+      reasons.append(Reason("hiddenHost", "The address hides where it really goes (“…@\(uri.host ?? "null")”)", ["host": uri.host ?? "null"]))
     }
     guard let found = uri.host else {
-      return Verdict(level: "danger", reasons: ["The address has no host"], scheme: scheme)
+      return Verdict(level: "danger", reasons: [Reason("noHost", "The address has no host")], scheme: scheme)
     }
     let host = Array(found.lowercased().utf16).dropLastWhile { $0 == 0x2E }.string
     if scheme == "http" {
       caution = true
-      reasons.append("Not encrypted (http)")
+      reasons.append(Reason("http", "Not encrypted (http)"))
     }
     if let port = uri.port, port != 80, port != 443 {
       caution = true
-      reasons.append("Unusual port \(port)")
+      reasons.append(Reason("port", "Unusual port \(port)", ["port": "\(port)"]))
     }
     let checked = hostChecks(host)
     reasons += checked.reasons
@@ -119,7 +127,7 @@ enum LinkSafety {
     let ext = uri.path.afterLast("/").afterLast(".", else: []).string.lowercased()
     if downloadDanger.contains(ext) {
       danger = true
-      reasons.append("Downloads a program or an app (.\(ext))")
+      reasons.append(Reason("download", "Downloads a program or an app (.\(ext))", ["ext": ext]))
     }
     // The text on the page says one domain, the link goes to another.
     var shownHost: String?
@@ -127,7 +135,7 @@ enum LinkSafety {
       shownHost = hostIn(shownText)
       if let shown = shownHost, registered(shown) != registered(host) {
         danger = true
-        reasons.append("The page shows “\(shown)” but the link goes to “\(host)”")
+        reasons.append(Reason("shownMismatch", "The page shows “\(shown)” but the link goes to “\(host)”", ["shown": shown, "host": host]))
       }
     }
     return Verdict(level: danger ? "danger" : caution ? "caution" : "safe", reasons: reasons, scheme: scheme, host: host, shownHost: shownHost)
@@ -135,40 +143,40 @@ enum LinkSafety {
 
   private static let number = Rx("^([0-9]+|0x[0-9a-f]*)$")
 
-  private static func hostChecks(_ host: String) -> (level: String, reasons: [String]) {
-    var reasons: [String] = []
+  private static func hostChecks(_ host: String) -> (level: String, reasons: [Reason]) {
+    var reasons: [Reason] = []
     var danger = false
     var caution = false
-    if host.isEmpty { return ("danger", ["No address"]) }
-    guard let encoded = Idn.toAscii(host) else { return ("danger", ["The address is malformed"]) }
+    if host.isEmpty { return ("danger", [Reason("noAddress", "No address")]) }
+    guard let encoded = Idn.toAscii(host) else { return ("danger", [Reason("malformed", "The address is malformed")]) }
     let ascii = encoded.lowercased()
     let units = Array(ascii.utf16)
     let unicode = Idn.toUnicode(ascii)
     // Browsers read a last part that is a number (3232235777, 0xC0A80101, 192.168.1.1) as an IP address.
     if number.matches(units.dropLastWhile { $0 == 0x2E }.afterLast(".")) || units.starts(with: "[") || units.has(":") {
       caution = true
-      reasons.append("A bare IP address instead of a name")
+      reasons.append(Reason("ipAddress", "A bare IP address instead of a name"))
     }
     if units.parts(".").contains(where: { $0.starts(with: "xn--") }) {
       caution = true
-      reasons.append("International characters in the name (shown as “\(unicode)”)")
+      reasons.append(Reason("international", "International characters in the name (shown as “\(unicode)”)", ["name": unicode]))
       if mixedScripts(unicode) {
         danger = true
-        reasons.append("The name mixes alphabets, a common way to imitate a known site")
+        reasons.append(Reason("mixedScripts", "The name mixes alphabets, a common way to imitate a known site"))
       }
     }
     if shorteners.contains(registered(ascii)) || shorteners.contains(ascii) {
       caution = true
-      reasons.append("A shortened link: where it leads is hidden")
+      reasons.append(Reason("shortener", "A shortened link: where it leads is hidden"))
     }
     let tld = units.afterLast(".").string
     if riskyTlds.contains(tld) {
       caution = true
-      reasons.append("“.\(tld)” addresses are often used for scams")
+      reasons.append(Reason("riskyTld", "“.\(tld)” addresses are often used for scams", ["tld": tld]))
     }
     if units.count > 60 || units.filter({ $0 == 0x2E }).count > 4 {
       caution = true
-      reasons.append("An unusually long address")
+      reasons.append(Reason("long", "An unusually long address"))
     }
     // A bank, wallet or public service name outside its own domains.
     // Every word of the name: vietcornbank-xacthuc.top has "vietcornbank".
@@ -181,7 +189,7 @@ enum LinkSafety {
       let looksLike = words.contains { $0.count >= 5 && $0 != name && distance($0, name) <= (name.count >= 8 ? 2 : 1) }
       if mentions || looksLike {
         caution = true
-        reasons.append("Looks like \(brand.prefix(1).uppercased() + brand.dropFirst()) but is not its site (\(domains[0]))")
+        reasons.append(Reason("lookalike", "Looks like \(brand.prefix(1).uppercased() + brand.dropFirst()) but is not its site (\(domains[0]))", ["brand": brand.prefix(1).uppercased() + brand.dropFirst(), "site": domains[0]]))
         break
       }
     }
@@ -262,7 +270,7 @@ enum LinkSafety {
 
   /// The shape JS sees (NSNull where there is no host).
   static func toMap(_ v: Verdict) -> [String: Any] {
-    ["level": v.level, "reasons": v.reasons, "scheme": v.scheme, "host": v.host.map { $0 as Any } ?? NSNull(), "shownHost": v.shownHost.map { $0 as Any } ?? NSNull()]
+    ["level": v.level, "reasons": v.reasons.map(\.text), "details": v.reasons.map { ["code": $0.code, "params": $0.params] as [String: Any] }, "scheme": v.scheme, "host": v.host.map { $0 as Any } ?? NSNull(), "shownHost": v.shownHost.map { $0 as Any } ?? NSNull()]
   }
 }
 

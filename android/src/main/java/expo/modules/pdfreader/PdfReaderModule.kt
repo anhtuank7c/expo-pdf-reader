@@ -184,7 +184,7 @@ class PdfReaderModule : Module() {
           if (v.level == "danger" && force != true) {
             throw expo.modules.kotlin.exception.CodedException("ERR_UNSAFE_LINK", v.reasons.joinToString("; ") { it.text }, null)
           }
-          android.content.Intent(if (v.scheme == "mailto") android.content.Intent.ACTION_SENDTO else android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+          android.content.Intent(if (v.scheme == "mailto") android.content.Intent.ACTION_SENDTO else android.content.Intent.ACTION_VIEW, android.net.Uri.parse(LinkSafety.forOpening(url)))
             .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
         }
         "phone" -> android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + value.filter { it.isDigit() || it == '+' }))
@@ -332,7 +332,10 @@ class PdfReaderModule : Module() {
     Function("copyText") { text: String ->
       val ctx = appContext.reactContext ?: throw IllegalStateException("The app is closing")
       val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-      cm.setPrimaryClip(android.content.ClipData.newPlainText("PDF", text))
+      // Text from a document: not shown in the clipboard preview (Android 13+).
+      val clip = android.content.ClipData.newPlainText("PDF", text)
+      clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+      cm.setPrimaryClip(clip)
     }
 
     /** PDFs in the app's own folders (external files: adb push, a file manager; and files/signed). */
@@ -352,6 +355,7 @@ class PdfReaderModule : Module() {
     }
     /** Handwriting into the PDF: the document's ink annotations (or those listed) become page content. */
     AsyncFunction("writeInkToPdf") { input: String, output: String, doc: String, ids: List<String>?, promise: Promise -> heavy(promise) {
+      requireNewFile(input, output)
       val s = store()
       val inks = s.list(doc).filter { it.kind == "ink" && (ids == null || it.id in ids) }
       require(inks.isNotEmpty()) { "Nothing written by hand on this document" }
@@ -364,6 +368,7 @@ class PdfReaderModule : Module() {
       mapOf("path" to output, "strokes" to inks.sumOf { it.strokes.size })
     } }
     AsyncFunction("signPdf") { input: String, output: String, options: Map<String, Any?>, promise: Promise -> heavy(promise) {
+      requireNewFile(input, output)
       val ctx = appContext.reactContext ?: throw IllegalStateException("No context")
       val identity = when {
         options["alias"] is String -> PdfSigner.fromKeyChain(ctx, options["alias"] as String)
@@ -673,6 +678,16 @@ class PdfReaderModule : Module() {
     }
     if (!sealed) Log.i("ExpoPdfReader", "benchmark $source: $result")
     return result
+  }
+
+  /**
+   * The copy is written next to the document and the document stays as it
+   * was: writing over it (or a link to it) would lose it when undone.
+   */
+  private fun requireNewFile(input: String, output: String) {
+    val i = File(input.removePrefix("file://")).canonicalPath
+    val o = File(output.removePrefix("file://")).canonicalPath
+    require(i != o) { "The output must be a new file, not the document itself" }
   }
 
   private fun savePng(bitmap: Bitmap, name: String): String? {

@@ -97,12 +97,14 @@ console.log(`link checks: block list${safeBrowsingKey ? ' + Google Safe Browsing
 // TRUST_PROXY: behind a proxy, how many hops (or "loopback") to trust for the
 // client's address, which the login limits count per address.
 const trustProxy = /^\d+$/.test(process.env.TRUST_PROXY ?? '') ? Number(process.env.TRUST_PROXY) : (process.env.TRUST_PROXY ?? false);
-const app = createApp({ store, keys, signer, adminTokens, attestation, integrityMode, platformIntegrity, ai, safeBrowsingKey, trustProxy });
-if (process.env.BENCH_LOG || process.env.PLAIN_BOOKS_DIR) mountBenchLog(app);
-if (process.env.PLAIN_BOOKS_DIR) {
-  mountPlainBooks(app, path.resolve(process.env.PLAIN_BOOKS_DIR));
-  console.warn(`WARNING: serving ${process.env.PLAIN_BOOKS_DIR} unencrypted under /books (benchmark only)`);
-}
+const extraRoutes = (app) => {
+  if (process.env.BENCH_LOG || process.env.PLAIN_BOOKS_DIR) mountBenchLog(app);
+  if (process.env.PLAIN_BOOKS_DIR) {
+    mountPlainBooks(app, path.resolve(process.env.PLAIN_BOOKS_DIR));
+    console.warn(`WARNING: serving ${process.env.PLAIN_BOOKS_DIR} unencrypted under /books (benchmark only)`);
+  }
+};
+const app = createApp({ store, keys, signer, adminTokens, attestation, integrityMode, platformIntegrity, ai, safeBrowsingKey, trustProxy, extraRoutes });
 
 // Localhost only. In production put it behind HTTPS (and pin the certificate
 // in the app); this sample has no TLS of its own.

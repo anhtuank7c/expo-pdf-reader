@@ -59,8 +59,15 @@ export function playIntegrityVerifier({ packageName, serviceAccount, requireLice
     return access.token;
   }
 
-  /** Checks a decoded token payload (tokenPayloadExternal) against our challenge. */
-  function check(payload, challenge) {
+  /**
+   * The nonce the app asks Play for: base64url(SHA-256(challenge|signKey|wrapKey)),
+   * the keys as sent. A token is then worth nothing for other keys: a verdict
+   * relayed from a genuine phone does not register an emulator's keys.
+   */
+  const nonceFor = (clientData) => crypto.createHash('sha256').update(String(clientData)).digest('base64url');
+
+  /** Checks a decoded token payload (tokenPayloadExternal) against the nonce of our challenge and the keys. */
+  function check(payload, clientData) {
     const problems = [];
     const req = payload.requestDetails ?? {};
     const app = payload.appIntegrity ?? {};
@@ -68,7 +75,7 @@ export function playIntegrityVerifier({ packageName, serviceAccount, requireLice
     const account = payload.accountDetails ?? {};
     const strip = (s) => String(s ?? '').replace(/=+$/, '');
     if (req.requestPackageName !== packageName) problems.push(`token for another package (${req.requestPackageName})`);
-    if (strip(req.nonce) !== strip(Buffer.from(challenge, 'base64').toString('base64url'))) problems.push('token for another challenge');
+    if (strip(req.nonce) !== nonceFor(clientData)) problems.push('token for another challenge or other keys');
     if (!(Math.abs(now() - Number(req.timestampMillis)) <= maxAgeMs)) problems.push('token too old');
     if (app.appRecognitionVerdict !== 'PLAY_RECOGNIZED') problems.push(`app not recognized by Play (${app.appRecognitionVerdict ?? 'no verdict'})`);
     if (app.packageName && app.packageName !== packageName) problems.push(`app integrity for another package (${app.packageName})`);
@@ -87,7 +94,9 @@ export function playIntegrityVerifier({ packageName, serviceAccount, requireLice
   return {
     kind: 'play',
     check,
-    async verify({ token, challenge }) {
+    nonceFor,
+    // clientData: the server's `${challenge}|${signKey}|${wrapKey}`, never the client's.
+    async verify({ token, challenge, clientData = challenge }) {
       if (typeof token !== 'string' || !token) return { ok: false, problems: ['no Play Integrity token'] };
       const res = await fetch(`https://playintegrity.googleapis.com/v1/${encodeURIComponent(packageName)}:decodeIntegrityToken`, {
         method: 'POST',
@@ -95,7 +104,7 @@ export function playIntegrityVerifier({ packageName, serviceAccount, requireLice
         body: JSON.stringify({ integrity_token: token }),
       });
       if (!res.ok) return { ok: false, problems: [`Play Integrity: HTTP ${res.status}`] };
-      return check((await res.json()).tokenPayloadExternal ?? {}, challenge);
+      return check((await res.json()).tokenPayloadExternal ?? {}, clientData);
     },
   };
 }

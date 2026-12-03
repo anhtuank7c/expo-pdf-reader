@@ -215,7 +215,7 @@ describe('attacks', () => {
   });
 
   test('downloading a book many times in a day: 429 daily_quota until tomorrow', async () => {
-    const app = createApp({ store, keys, signer, log: () => {}, limits: { maxDevices: 100 } }); // default 1.5 books a day
+    const app = createApp({ store, keys, signer, log: () => {}, limits: { maxDevices: 100 } }); // default 3 books a day
     const second = await new Promise((r) => {
       const s = app.listen(0, '127.0.0.1', () => r(s));
     });
@@ -226,15 +226,22 @@ describe('attacks', () => {
       const l = await c.license(book.id);
       const statuses = [];
       let last;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 5; i++) {
         last = await c.request('GET', `/v1/books/${book.id}/chunks?from=0&count=3`, { signed: true, licenseId: l.licenseId });
         statuses.push(last.status);
         if (last.ok) await last.arrayBuffer();
       }
-      // 3 chunks a book, 1.5 books a day = 5 chunks: the second full read is refused.
-      assert.deepEqual(statuses, [200, 429, 429]);
+      // 3 chunks a book, 3 books a day = 9 chunks: the fourth full read is refused.
+      assert.deepEqual(statuses, [200, 200, 200, 429, 429]);
       assert.equal((await last.json()).error, 'daily_quota');
       assert.ok(Number(last.headers.get('retry-after')) > 0);
+      // Registering again (or another device) does not start a new quota: it is the user's.
+      const again = new BookClient(`http://127.0.0.1:${second.address().port}`);
+      await again.login('reader@example.test', PASSWORD);
+      await again.register();
+      const l2 = await again.license(book.id);
+      const r = await again.request('GET', `/v1/books/${book.id}/chunks?from=0&count=1`, { signed: true, licenseId: l2.licenseId });
+      assert.equal(r.status, 429);
     } finally {
       second.close();
     }

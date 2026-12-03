@@ -26,6 +26,16 @@ enum Folders {
   }
   static func cache(_ name: String) -> URL { make(.cachesDirectory, name) }
   static func support(_ name: String) -> URL { make(.applicationSupportDirectory, name) }
+  /// Application Support, but never in a backup: what is of use on this
+  /// device only (its registration, licenses wrapped to its keys) and the
+  /// offline password hash, which a backup would hand to anyone guessing.
+  static func deviceOnly(_ name: String) -> URL {
+    var u = make(.applicationSupportDirectory, name)
+    var v = URLResourceValues()
+    v.isExcludedFromBackup = true
+    try? u.setResourceValues(v)
+    return u
+  }
 }
 
 /// A lock around a value.

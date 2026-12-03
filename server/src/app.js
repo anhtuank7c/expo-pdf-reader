@@ -22,6 +22,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { pipeline } from 'node:stream';
 
 import {
   CHUNK_SIZE,
@@ -51,14 +52,15 @@ export const DEFAULT_LIMITS = {
   maxDevices: 3,
   maxChunksPerRequest: 8,
   /**
-   * Token bucket per device, in chunks (256 KiB): 32 MB at once, 4 MB/s
+   * Token bucket per user (all their devices), in chunks (256 KiB): 32 MB at once, 4 MB/s
    * after that. A scanned page is about 1 MB, so fast scrolling fits; the
    * daily quota below is what stops scraping.
    */
   burstChunks: 128,
   chunksPerSecond: 16,
-  /** Chunks per device and book per day, as a multiple of the book's size. */
-  dailyBookFraction: 1.5,
+  /** Chunks per user and book per day, as a multiple of the book's size: each of
+   *  the 3 devices may fetch the whole book once (their caches are separate). */
+  dailyBookFraction: 3,
   /**
    * Wrong passwords before a wait, per email (and per user for the password
    * asked again) and per address, in this window. Locking an email out is
@@ -110,6 +112,8 @@ export function createApp({
    * and the per-address login limit would hold them all up together.
    */
   trustProxy = false,
+  /** More routes, mounted before the final 404 and error handlers. */
+  extraRoutes = () => {},
   now = () => Date.now(),
   limits = {},
   log = console.log,
@@ -119,8 +123,10 @@ export function createApp({
   const { db } = store;
   const sessions = new Map(); // sha256(token) → { userId, expiresAt }
   const seenNonces = new Map(); // `${deviceId}:${nonce}` → expiry
-  const buckets = new Map(); // deviceId → { tokens, at }
-  const daily = new Map(); // `${day}:${deviceId}:${bookId}` → chunks
+  // Per user, not per device: a new registration (or another of the user's
+  // devices) does not start a fresh bucket or quota.
+  const buckets = new Map(); // userId → { tokens, at }
+  const daily = new Map(); // `${day}:${userId}:${bookId}` → chunks
   const challenges = new Map(); // challenge → { userId, expiresAt }
   const failures = new Map(); // `email:…` | `user:…` | `ip:…` → { count, resetAt }
   // Per user, oldest first: no one fills the server's memory by logging in in a loop.
@@ -184,11 +190,14 @@ export function createApp({
   // `keyFrom(req)` returns the ECDSA key to check with: the registered
   // device's, or for registration the key being registered (proof that the
   // caller holds its private half).
+  const keyId = (key) => crypto.createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('base64url').slice(0, 22);
   const verifyRequest = (req, signKey) => {
     const timestamp = Number(req.get('x-timestamp'));
     const nonce = req.get('x-nonce') ?? '';
     const signature = req.get('x-signature') ?? '';
-    const deviceRef = req.get('x-device-id') ?? 'new';
+    // Nonces are remembered per key, not per X-Device-Id (which is not signed):
+    // a registration replayed under another device id is still a replay.
+    const deviceRef = keyId(signKey);
     if (!Number.isFinite(timestamp) || Math.abs(now() - timestamp) > L.clockSkewMs) return 'timestamp outside the window';
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return 'bad nonce';
     const seenKey = `${deviceRef}:${nonce}`;
@@ -272,12 +281,12 @@ export function createApp({
   };
 
   /* --- rate limits --------------------------------------------------------- */
-  const take = (deviceId, chunks) => {
+  const take = (userId, chunks) => {
     const t = now();
-    const b = buckets.get(deviceId) ?? { tokens: L.burstChunks, at: t };
+    const b = buckets.get(userId) ?? { tokens: L.burstChunks, at: t };
     b.tokens = Math.min(L.burstChunks, b.tokens + ((t - b.at) / 1000) * L.chunksPerSecond);
     b.at = t;
-    buckets.set(deviceId, b);
+    buckets.set(userId, b);
     if (b.tokens < chunks) return Math.ceil(((chunks - b.tokens) / L.chunksPerSecond) * 1000);
     b.tokens -= chunks;
     return 0;
@@ -590,12 +599,12 @@ export function createApp({
       return res.status(400).json({ error: 'bad_range' });
     }
 
-    const wait = take(req.device.id, count);
+    const wait = take(req.userId, count);
     if (wait > 0) {
       res.set('Retry-After', String(Math.ceil(wait / 1000)));
       return deny(res, `rate limit for device ${req.device.id}`, 429);
     }
-    const dayKey = `${new Date(now()).toISOString().slice(0, 10)}:${req.device.id}:${book.id}`;
+    const dayKey = `${new Date(now()).toISOString().slice(0, 10)}:${req.userId}:${book.id}`;
     const used = (daily.get(dayKey) ?? 0) + count;
     if (used > Math.ceil(book.chunkCount * L.dailyBookFraction)) {
       const tomorrow = new Date(now());
@@ -619,12 +628,29 @@ export function createApp({
       'X-Chunk-From': String(from),
       'X-Chunk-Count': String(count),
     });
-    fs.createReadStream(store.sealedPath(book.id), { start, end: start + length - 1 }).pipe(res);
+    // A file that cannot be read (deleted meanwhile, a disk error) ends the
+    // response instead of throwing where nothing catches it.
+    pipeline(fs.createReadStream(store.sealedPath(book.id), { start, end: start + length - 1 }), res, (e) => {
+      if (e && e.code !== 'ERR_STREAM_PREMATURE_CLOSE') log(`chunks of ${book.id}: ${e.message}`);
+    });
   });
 
   mountAnnotations(app, { store, requireSession, now, maxBytesPerUser: L.annotationBytesPerUser });
   mountAI(app, { store, requireSession, now, ai, log });
   mountLinks(app, { store, requireSession, now, safeBrowsingKey, fetch: linksFetch, log, adminRouterHook: (f) => admin && f(admin) });
+
+  extraRoutes(app);
+
+  // Last: what went wrong stays in the server log. Express would otherwise
+  // answer with the stack trace outside production.
+  app.use((req, res) => res.status(404).json({ error: 'not_found' }));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, _next) => {
+    const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+    if (status === 500) log(`error on ${req.method} ${req.path}: ${err?.stack ?? err}`);
+    if (res.headersSent) return res.end();
+    res.status(status).json({ error: status === 500 ? 'server_error' : status === 413 ? 'too_large' : 'bad_request' });
+  });
 
   return app;
 }

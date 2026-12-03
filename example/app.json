@@ -6,7 +6,9 @@
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "android": {
-      "package": "dev.example.pdfreader"
+      "package": "dev.example.pdfreader",
+      "allowBackup": false,
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.WRITE_EXTERNAL_STORAGE"]
     },
     "ios": {
       "bundleIdentifier": "dev.example.pdfreader",

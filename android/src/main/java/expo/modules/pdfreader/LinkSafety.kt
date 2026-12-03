@@ -93,8 +93,16 @@ object LinkSafety {
     if (scheme == "mailto") {
       val domain = url.substringAfter('@', "").substringBefore('?').lowercase(Locale.ROOT)
       val v = hostChecks(domain)
+      // Some mail apps attach a file of the phone that the link names: it is
+      // left out when the link is opened (forOpening), and said here.
+      if (mailAttachments(url)) {
+        return Verdict("danger", v.second + Reason("attach", "The email would attach a file from this phone"), scheme, domain, null)
+      }
       return Verdict(v.first, v.second, scheme, domain, null)
     }
+    // Before the host becomes ASCII: that is where ß turns into "ss".
+    val written = url.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
+    if (hasDeviation(written)) return Verdict("danger", listOf(DEVIATION), scheme, written.lowercase(Locale.ROOT), null)
     val uri = try {
       URI(asciiHost(url))
     } catch (_: Exception) {
@@ -141,6 +149,10 @@ object LinkSafety {
     var danger = false
     var caution = false
     if (host.isEmpty()) return "danger" to listOf(Reason("noAddress", "No address"))
+    // ß, ς and the zero-width joiners are where IDNA2003 (java.net.IDN, used
+    // here) and browsers (UTS 46) part: "faß.de" is checked as fass.de but
+    // opens xn--fa-hia.de. Such a name is not checked as anything: danger.
+    if (hasDeviation(host)) return "danger" to listOf(DEVIATION)
     val ascii = try {
       IDN.toASCII(host, IDN.ALLOW_UNASSIGNED).lowercase(Locale.ROOT)
     } catch (_: Exception) {
@@ -218,6 +230,19 @@ object LinkSafety {
       return url
     }
     return scheme + (if (user.isNotEmpty()) "$user@" else "") + ascii + port + rest
+  }
+
+  private fun hasDeviation(host: String) = host.any { it == '\u00DF' || it == '\u03C2' || it == '\u200C' || it == '\u200D' }
+  private val DEVIATION = Reason("deviation", "The name has letters (ß, ς) that browsers read differently from this check")
+
+  private val ATTACH = Regex("(?i)(^|[?&])(attach|attachment|attachments)=")
+  private fun mailAttachments(url: String) = ATTACH.containsMatchIn(url.substringAfter('?', ""))
+
+  /** The URL as it is opened: a mailto: without parameters that attach files. */
+  fun forOpening(url: String): String {
+    if (!url.startsWith("mailto:", ignoreCase = true) || !url.contains('?')) return url
+    val kept = url.substringAfter('?').split('&').filterNot { ATTACH.containsMatchIn("?$it") }
+    return url.substringBefore('?') + if (kept.isEmpty()) "" else "?" + kept.joinToString("&")
   }
 
   /** "https://…" or "www.…" or a bare domain: an openable URL. */

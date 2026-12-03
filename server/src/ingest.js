@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { CHUNK_SIZE, SEALED_CHUNK_SIZE, TAG_SIZE, randomId, sealChunk } from './crypto.js';
 import { normalizeGrant } from './licenses.js';
+import { map } from './store.js';
 
 /** Throws unless the file looks like a PDF: a header at the start, %%EOF near the end. */
 export function checkPdf(file) {
@@ -76,7 +77,7 @@ export async function ingest(store, keys, pdfPath, { title, sha256 } = {}) {
 
 /** Gives `userId` the right to read `bookId`, with its policy (licenses.js). */
 export function grant(store, userId, bookId, policy = {}) {
-  const grants = (store.db.entitlements[userId] ??= {});
+  const grants = (store.db.entitlements[userId] ??= map());
   grants[bookId] = { ...normalizeGrant(policy), grantedAt: Date.now() };
   store.save();
   return grants[bookId];

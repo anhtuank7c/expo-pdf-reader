@@ -42,6 +42,8 @@ const bit = (bytes, i) => (bytes[i >> 3] >> (7 - (i & 7))) & 1;
 
 /* --- PNG ---------------------------------------------------------------------- */
 
+const MAX_PIXELS = 12000 * 12000;
+
 /** RGBA pixels of an 8-bit, non-interlaced PNG (RGB, RGBA, gray, gray+alpha). */
 export function decodePng(buf) {
   if (!buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('not a PNG');
@@ -64,8 +66,11 @@ export function decodePng(buf) {
   }
   const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[colorType];
   if (bitDepth !== 8 || !channels || interlace) throw new Error('only 8-bit non-interlaced PNGs are supported');
-  const raw = zlib.inflateSync(Buffer.concat(idat));
+  // A small file can claim, or inflate to, gigabytes: both are bounded
+  // before any memory is taken (a 12000 × 12000 screenshot is far beyond any screen).
+  if (!(width > 0 && height > 0 && width * height <= MAX_PIXELS)) throw new Error(`image too large (${width} × ${height})`);
   const stride = width * channels;
+  const raw = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: (stride + 1) * height });
   const out = Buffer.alloc(width * height * 4);
   let prev = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {

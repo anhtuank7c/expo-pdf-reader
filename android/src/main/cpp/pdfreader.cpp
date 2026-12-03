@@ -510,7 +510,15 @@ JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_signatureField(JNIE
   } else {
     FPDFSignatureObj_GetTime(sig, buf.data(), n);
   }
-  return e->NewStringUTF(buf.data());
+  // Bytes as written in the file: both are ASCII by the spec, but a crafted
+  // PDF can put anything there, and NewStringUTF aborts the app on bytes that
+  // are not (modified) UTF-8. Printable ASCII only, the rest as '?'.
+  std::string text;
+  for (unsigned long k = 0; k < n && buf[k] != 0; k++) {
+    unsigned char ch = static_cast<unsigned char>(buf[k]);
+    text += ch >= 0x20 && ch < 0x7f ? static_cast<char>(ch) : '?';
+  }
+  return e->NewStringUTF(text.c_str());
 }
 
 // --- editing ------------------------------------------------------------------------

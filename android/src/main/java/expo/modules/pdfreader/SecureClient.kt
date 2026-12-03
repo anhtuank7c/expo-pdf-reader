@@ -187,19 +187,22 @@ class SecureClient(private val server: String, private val filesDir: File) {
      password. */
   private val loginFile = File(dir, "login.json")
 
-  // "p:" first: PBKDF2 of Android refuses an empty password.
-  private fun passwordHash(password: String, salt: ByteArray, rounds: Int): String =
+  // "p:" first: PBKDF2 of Android refuses an empty password. HMAC-SHA-256
+  // from Android 8 (API 26); a file written before, or on Android 7, says sha1.
+  private fun passwordHash(password: String, salt: ByteArray, rounds: Int, prf: String): String =
     Base64.encodeToString(
-      javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
+      javax.crypto.SecretKeyFactory.getInstance(if (prf == "sha256") "PBKDF2WithHmacSHA256" else "PBKDF2WithHmacSHA1")
         .generateSecret(javax.crypto.spec.PBEKeySpec("p:$password".toCharArray(), salt, rounds, 256)).encoded,
       Base64.NO_WRAP,
     )
 
   private fun remember(user: String, password: String) {
     val salt = ByteArray(16).also { random.nextBytes(it) }
+    val prf = if (android.os.Build.VERSION.SDK_INT >= 26) "sha256" else "sha1"
+    val rounds = if (prf == "sha256") ROUNDS else ROUNDS_SHA1
     loginFile.writeText(
-      JSONObject().put("user", user).put("salt", Base64.encodeToString(salt, Base64.NO_WRAP)).put("rounds", ROUNDS)
-        .put("hash", passwordHash(password, salt, ROUNDS)).toString(),
+      JSONObject().put("user", user).put("salt", Base64.encodeToString(salt, Base64.NO_WRAP)).put("rounds", rounds).put("prf", prf)
+        .put("hash", passwordHash(password, salt, rounds, prf)).toString(),
     )
   }
 
@@ -210,7 +213,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
     val l = loginFile.takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() } ?: return false
     if (!known || l.optString("user") != user) return false
     return runCatching {
-      val hash = passwordHash(password, Base64.decode(l.getString("salt"), Base64.NO_WRAP), l.getInt("rounds"))
+      val hash = passwordHash(password, Base64.decode(l.getString("salt"), Base64.NO_WRAP), l.getInt("rounds"), l.optString("prf", "sha1"))
       MessageDigest.isEqual(hash.toByteArray(), l.getString("hash").toByteArray())
     }.getOrDefault(false)
   }
@@ -295,9 +298,14 @@ class SecureClient(private val server: String, private val filesDir: File) {
       )
     }
     if (platformMode != "off") {
-      // Play Integrity with the same challenge; without it (no library, no
+      // Play Integrity over the challenge and the keys being registered (so
+      // that a token is no use for other keys); without it (no library, no
       // project number, Play unavailable) the server hears why.
-      val nonce = Base64.encodeToString(Base64.decode(challenge, Base64.DEFAULT), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+      val bound = "$challenge|${body.getString("signKey")}|${body.getString("wrapKey")}"
+      val nonce = Base64.encodeToString(
+        java.security.MessageDigest.getInstance("SHA-256").digest(bound.toByteArray()),
+        Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+      )
       val platform = JSONObject().put("kind", "play").put("challenge", challenge)
       try {
         val get = playIntegrity ?: throw IllegalStateException("Play Integrity not set up in this app")
@@ -317,10 +325,17 @@ class SecureClient(private val server: String, private val filesDir: File) {
     return answer.getString("deviceId") to answer.optBoolean("replaced")
   }
 
+  /**
+   * The stored license of a book, per user (a hash of the email): on a shared
+   * phone, the next person to sign in does not read offline with the
+   * previous one's license.
+   */
+  private fun licenseFile(bookId: String) = File(dir, "license-u$userKey-$bookId.json")
+
   /** Drops the stored license of a book (access ended). */
   fun forgetLicense(bookId: String) {
     BookId.check(bookId)
-    File(dir, "license-$bookId.json").delete()
+    licenseFile(bookId).delete()
     DeviceKeys.deleteBookKey(bookId)
   }
 
@@ -353,7 +368,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
   fun license(bookId: String): JSONObject = synchronized(licensing) { licenseLocked(BookId.check(bookId)) }
 
   private fun licenseLocked(bookId: String): JSONObject {
-    val file = File(dir, "license-$bookId.json")
+    val file = licenseFile(bookId)
     if (file.exists()) {
       val stored = JSONObject(file.readText())
       if (signed(stored) && stored.getLong("expiresAt") - System.currentTimeMillis() > 60 * 60 * 1000) {
@@ -430,7 +445,7 @@ class SecureClient(private val server: String, private val filesDir: File) {
   /** Whether another license than `licenseId` is stored for the book. */
   fun replaced(bookId: String, licenseId: String): Boolean = synchronized(licensing) {
     BookId.check(bookId)
-    val file = File(dir, "license-$bookId.json")
+    val file = licenseFile(bookId)
     file.exists() && runCatching { JSONObject(file.readText()).getString("licenseId") != licenseId }.getOrDefault(false)
   }
 
@@ -438,8 +453,10 @@ class SecureClient(private val server: String, private val filesDir: File) {
     /** Of all clients: they share the device and the stored licenses. */
     private val licensing = Any()
     private val random = SecureRandom()
-    /** PBKDF2 rounds of the password kept for offline sign-in. */
-    private const val ROUNDS = 120_000
+    /** PBKDF2-HMAC-SHA-256 rounds of the password kept for offline sign-in (OWASP: 310 000 or more). */
+    private const val ROUNDS = 310_000
+    /** Android 7 only: no HMAC-SHA-256 for PBKDF2 there. */
+    private const val ROUNDS_SHA1 = 720_000
     fun sha256Hex(data: ByteArray): String =
       MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
   }

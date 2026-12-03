@@ -21,7 +21,9 @@ final class LicenseTests: XCTestCase {
   private let onDevices = Locked<(Int, String)?>(nil)
   private let knowsReplaces = Locked(true)
   private var dir: URL { Folders.support(String(sha256Hex(client.server).prefix(16))) }
-  private var stored: Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent("license-b.json").path) }
+  private var stored: Bool {
+    ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).contains { $0.hasPrefix("license-u") && $0.hasSuffix("-b.json") }
+  }
 
   private func license() throws -> String {
     made.set(made.get + 1)
@@ -108,6 +110,13 @@ final class LicenseTests: XCTestCase {
     XCTAssertEqual(licenses.get, 1)
     onCheck.set((200, #"{"status":"active"}"#))
     XCTAssertEqual(try? id(), "l1")
+  }
+
+  /// On a shared phone: the next person to sign in does not read with the first one's license.
+  func testAnotherUserDoesNotReadWithTheLicenseOfTheFirst() throws {
+    try client.login("b@example.test", "p")
+    server.stop()
+    XCTAssertThrowsError(try id())
   }
 
   func testWithoutTheServerTheLicenseIsGood() throws {

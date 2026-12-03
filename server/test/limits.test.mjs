@@ -10,6 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import { BookClient } from '../client/device.js';
 import { createApp } from '../src/app.js';
 import { hashPassword, randomId } from '../src/crypto.js';
+import { ingest } from '../src/ingest.js';
 import { localKeyProvider } from '../src/keys.js';
 import { licenseSigner } from '../src/licenses.js';
 import { createStore } from '../src/store.js';
@@ -140,5 +141,46 @@ describe('key import', () => {
     const device = store.db.devices[(await res.json()).deviceId];
     assert.equal(device.attestation.ok, false);
     assert.ok(device.attestation.problems.includes('import key: missing: content keys would be unwrapped in app memory'));
+  });
+});
+
+describe('ids that are not ids, errors, replays', () => {
+  test('"__proto__" from a URL is a key like any other: no grant for everyone', async () => {
+    const ADMIN = randomId(24);
+    const base = await serve({ adminTokens: [ADMIN] });
+    const admin = (method, p, body) =>
+      fetch(`${base}/admin${p}`, { method, headers: { Authorization: `Bearer ${ADMIN}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    fs.writeFileSync(path.join(dir, 'b.pdf'), Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(5000, 7), Buffer.from('\n%%EOF\n')]));
+    const book = (await ingest(store, keys, path.join(dir, 'b.pdf'), { title: 'B' })).id;
+    // The book exists: before null-prototype maps, db.users.__proto__ was Object.prototype, and this granted it to every user.
+    assert.equal((await admin('PUT', `/users/b/books/${book}`, { kind: 'purchase' })).status, 200);
+    assert.equal((await admin('PUT', `/users/__proto__/books/${book}`, { kind: 'purchase' })).status, 404);
+    assert.equal(({}).kind, undefined);
+    assert.equal(store.grantOf('a', book), null);
+    const { token } = await (await login(base, 'a@example.test', PASSWORD)).json();
+    const r = await fetch(`${base}/v1/books/__proto__/license`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    assert.ok(r.status >= 400 && r.status < 500, String(r.status));
+  });
+
+  test('a body that cannot be read: an error code, no stack trace', async () => {
+    const base = await serve();
+    const r = await fetch(`${base}/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"email":' });
+    const text = await r.text();
+    assert.equal(r.status, 400);
+    assert.deepEqual(JSON.parse(text), { error: 'bad_request' });
+    assert.doesNotMatch(text, /at |node_modules/);
+    assert.deepEqual(await (await fetch(`${base}/nothing-here`)).json(), { error: 'not_found' });
+  });
+
+  test('a registration replayed under another device id is still a replay', async () => {
+    const base = await serve();
+    const c = new BookClient(base);
+    await c.login('a@example.test', PASSWORD);
+    const json = { name: 'phone', signKey: c.keys.signPublic, wrapKey: c.keys.wrapPublic, password: PASSWORD };
+    const body = JSON.stringify(json);
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${c.token}`, ...c.sign('POST', '/v1/devices', { body }) };
+    assert.equal((await fetch(`${base}/v1/devices`, { method: 'POST', headers, body })).status, 201);
+    const again = await fetch(`${base}/v1/devices`, { method: 'POST', headers: { ...headers, 'X-Device-Id': 'another-device-id' }, body });
+    assert.equal(again.status, 401);
   });
 });

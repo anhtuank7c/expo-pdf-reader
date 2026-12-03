@@ -42,12 +42,12 @@ final class SecureClient {
   var userHash: String { user.get }
 
   /// Which of DeviceKeys' two sets is in use: one for every server, as the keys are.
-  private static var keysFile: URL { Folders.support("keys").appendingPathComponent("slot.txt") }
+  private static var keysFile: URL { Folders.deviceOnly("keys").appendingPathComponent("slot.txt") }
 
   init(server: String) {
     self.server = server
     DeviceKeys.slot = (try? String(contentsOf: Self.keysFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    dir = Folders.support(String(sha256Hex(server).prefix(16)))
+    dir = Folders.deviceOnly(String(sha256Hex(server).prefix(16)))
     device.set(Self.readJson(deviceFile)?["deviceId"] as? String)
     if let k = try? String(contentsOf: keyFile, encoding: .utf8) { verifier.set(try? LicenseVerifier(k.trimmingCharacters(in: .whitespacesAndNewlines))) }
   }
@@ -155,16 +155,18 @@ final class SecureClient {
      slow hash of the password (PBKDF2), checked when the server cannot be
      reached. Not the password. */
 
-  private static let rounds = 120_000
+  /// PBKDF2-HMAC-SHA-256 (OWASP: 310 000 rounds or more). A file written
+  /// before says no prf: SHA-1, as then.
+  private static let rounds = 310_000
   private var loginFile: URL { dir.appendingPathComponent("login.json") }
 
   /// "p:" first, as on Android, whose PBKDF2 refuses an empty password.
-  private static func passwordHash(_ password: String, _ salt: Data, _ rounds: Int) -> String {
+  private static func passwordHash(_ password: String, _ salt: Data, _ rounds: Int, _ prf: String) -> String {
     var out = [UInt8](repeating: 0, count: 32)
     let text = "p:" + password
     let p = Array(text.utf8)
     let ok = salt.withUnsafeBytes { s in
-      CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), text, p.count, s.bindMemory(to: UInt8.self).baseAddress, salt.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA1), UInt32(rounds), &out, out.count)
+      CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), text, p.count, s.bindMemory(to: UInt8.self).baseAddress, salt.count, CCPseudoRandomAlgorithm(prf == "sha256" ? kCCPRFHmacAlgSHA256 : kCCPRFHmacAlgSHA1), UInt32(rounds), &out, out.count)
     }
     return ok == kCCSuccess ? Data(out).base64EncodedString() : ""
   }
@@ -172,7 +174,7 @@ final class SecureClient {
   private func remember(_ u: String, _ password: String) throws {
     var salt = [UInt8](repeating: 0, count: 16)
     guard SecRandomCopyBytes(kSecRandomDefault, salt.count, &salt) == errSecSuccess else { throw PdfError("No randomness") }
-    let l: [String: Any] = ["user": u, "salt": Data(salt).base64EncodedString(), "rounds": Self.rounds, "hash": Self.passwordHash(password, Data(salt), Self.rounds)]
+    let l: [String: Any] = ["user": u, "salt": Data(salt).base64EncodedString(), "rounds": Self.rounds, "prf": "sha256", "hash": Self.passwordHash(password, Data(salt), Self.rounds, "sha256")]
     try Self.write(try JSONSerialization.data(withJSONObject: l), loginFile)
   }
 
@@ -181,7 +183,7 @@ final class SecureClient {
     guard deviceId != nil, verifier.get != nil, ((Self.readJson(deviceFile)?["v"] as? NSNumber)?.intValue ?? 0) >= 3,
           let l = Self.readJson(loginFile), l["user"] as? String == u, let salt = (l["salt"] as? String).flatMap({ Data(base64Encoded: $0) }),
           let rounds = (l["rounds"] as? NSNumber)?.intValue, let hash = l["hash"] as? String else { return false }
-    let h = Self.passwordHash(password, salt, rounds)
+    let h = Self.passwordHash(password, salt, rounds, l["prf"] as? String ?? "sha1")
     return !h.isEmpty && Data(h.utf8).count == Data(hash.utf8).count && zip(h.utf8, hash.utf8).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
   }
 
@@ -252,7 +254,10 @@ final class SecureClient {
 
   /* --- licenses */
 
-  private func licenseFile(_ book: String) -> URL { dir.appendingPathComponent("license-\(SealedRangeSource.safe(book)).json") }
+  /// The stored license of a book, per user (a hash of the email): on a shared
+  /// phone, the next person to sign in does not read offline with the
+  /// previous one's license.
+  private func licenseFile(_ book: String) -> URL { dir.appendingPathComponent("license-u\(userHash)-\(SealedRangeSource.safe(book)).json") }
   func forgetLicense(_ book: String) { try? FileManager.default.removeItem(at: licenseFile(book)) }
 
   /// The user's books; without the server, those of the last time (of this user).

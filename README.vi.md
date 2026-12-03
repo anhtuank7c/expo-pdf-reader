@@ -6,6 +6,20 @@
 
 Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản scan vài trăm MB): PDFium chạy native, render theo tile, tải từng phần từ server của bạn kèm cache phía client, và các công cụ đọc (lật trang, zoom, highlight, bookmark).
 
+![expo-pdf-reader trong một hình](docs/diagrams/svg/vi/0-overview.svg)
+
+## Tài liệu
+
+| Tài liệu | Nội dung |
+| --- | --- |
+| [Hướng dẫn tích hợp](docs/vi/INTEGRATION.md) | Yêu cầu, cài đặt, màn hình có sẵn hoặc chỉ view trang, API, kiểm thử, xử lý sự cố |
+| [Tuỳ biến UI](docs/vi/CUSTOM-UI.md) | Tính năng, chữ và ngôn ngữ, màu, icon, nút riêng, màn hình riêng |
+| [Kiến trúc](docs/vi/ARCHITECTURE.md) | Các tầng, luồng render, nguồn byte, lớp phủ, chữ, ghi chú, ký, link, Android và iOS |
+| [Sách bảo vệ](docs/vi/PROTECTED-BOOKS.md) | Khoá thiết bị, yêu cầu có chữ ký, giấy phép, chunk niêm phong, đọc offline, rò rỉ, server mẫu |
+| [Hiệu năng](docs/vi/PERFORMANCE.md) | Các tối ưu, số đo, bộ nhớ, cách đo |
+
+Sơ đồ và cách sửa: [docs/README.vi.md](docs/README.vi.md).
+
 ## Giai đoạn hiện tại: thử nghiệm
 
 - `android/`: PDFium (bản dựng sẵn, `npm run fetch-pdfium`) sau một lớp JNI nhỏ, cùng client của server an toàn:
@@ -20,7 +34,7 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
 
 ```bash
 npm install
-npm run fetch-pdfium                                   # PDFium cho Android, kiểm tra SHA-256
+npm run fetch-pdfium                                   # PDFium cho Android và iOS, kiểm tra SHA-256
 npm run setup-demo --workspace server -- book.pdf      # user demo, sách đã mã hoá, example/.env.local
 npm run server                                         # http://127.0.0.1:3100
 adb reverse tcp:3100 tcp:3100

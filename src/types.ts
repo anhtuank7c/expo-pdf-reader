@@ -196,7 +196,7 @@ export type SignOptions = {
    */
   stampLabels?: { signedBy?: string; date?: string; reason?: string; dateFormat?: string };
 } & (
-  /** A certificate installed in Android, from `chooseCertificate()`. */
+  /** A certificate of the system (Android) or the app's Keychain (iOS), from `chooseCertificate()`. */
   | { alias: string }
   /** A .p12 / .pfx file and its password. */
   | { pkcs12: string; password: string }

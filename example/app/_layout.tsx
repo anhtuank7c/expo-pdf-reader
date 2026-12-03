@@ -8,7 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Details } from '../components/Details';
 import { OpenBook } from '../components/OpenBook';
 import { LibraryProvider, useLibrary } from '../library';
-import { useStatusBarOptions } from '../statusBar';
+import { useStatusBarOptions } from 'expo-pdf-reader/ui';
 import { useTheme } from '../theme';
 
 /** A deep link into a sheet keeps the library below it. */

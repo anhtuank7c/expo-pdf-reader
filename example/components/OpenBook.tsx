@@ -1,11 +1,18 @@
+import { detectText } from 'expo-pdf-reader';
+import { Reader, type ReaderFeatures, type ReaderStrings } from 'expo-pdf-reader/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, FadeIn, interpolate, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { useLibrary, report, type Reading } from '../library';
-import { Reader } from '../Reader';
 import { READER_PALETTES } from '../theme';
+import { PATTERN_CASES } from '../patternCases';
 import { CoverArt } from './BookCover';
+
+/** The example shows everything, the assistant and the backup too (the sample server has them). */
+const FEATURES: ReaderFeatures = { assistant: true, backup: true };
+/** What goes into a certificate signature. */
+const STRINGS: Partial<ReaderStrings> = { signReason: 'Xác nhận nội dung', signLocation: 'Việt Nam' };
 
 const OPEN_MS = 560;
 const CLOSE_MS = 420;
@@ -87,9 +94,15 @@ function Opened({ reading }: { reading: Reading }) {
           <Reader
             {...props}
             palettes={READER_PALETTES}
+            features={FEATURES}
+            strings={STRINGS}
             report={(body) => void report({ book: reading.title, ...body })}
             signIn={() => login()}
-            onReady={reveal}
+            onReady={() => {
+              reveal();
+              // The patterns of links, numbers and codes: no page needed.
+              if (reading.demo === 'detect') void report({ book: reading.title, demo: 'detect', results: PATTERN_CASES.map(([text, want]) => ({ text, want, got: detectText(text).map((f) => `${f.kind}:${f.value}`) })) });
+            }}
             onOpenFile={(path, title) => {
               void refresh();
               // The demo goes on with the new copy: check its signatures.

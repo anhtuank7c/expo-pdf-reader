@@ -1,6 +1,7 @@
-import { isSignature, SignaturePad, useReaderIcons, type Annotation, type FileOrigin, type SavedSignature, type SignaturePadRef } from 'expo-pdf-reader';
+import { isSignature, SignaturePad, useReaderIcons, type Annotation, type FileOrigin, type SavedSignature, type SignaturePadRef } from '../index';
 import { useRef, useState } from 'react';
 import { SheetScroll } from './BottomSheet';
+import { useStrings } from './strings';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 type Colors = { fg: string; dim: string; accent: string; onAccent: string; line: string; chip: string; sheet: string; danger: string };
@@ -11,6 +12,7 @@ const PEN_COLORS = ['#0D47A1', '#212121', '#C62828'];
 /** A page to draw a signature on: nothing else moves, so the pen follows the finger. */
 export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; insets: { top: number; bottom: number }; onCancel: () => void; onDone: (s: SavedSignature, keep: boolean) => void }) {
   const { icon } = useReaderIcons();
+  const T = useStrings();
   const pad = useRef<SignaturePadRef>(null);
   const [color, setColor] = useState(PEN_COLORS[0]);
   const [pen, setPen] = useState(PENS[1]);
@@ -23,9 +25,9 @@ export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; 
       <View style={[styles.screen, { backgroundColor: c.sheet, paddingTop: insets.top, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.head}>
           <Pressable onPress={onCancel} hitSlop={10} style={styles.headSide}>
-            <Text style={{ color: c.accent, fontSize: 16 }}>Cancel</Text>
+            <Text style={{ color: c.accent, fontSize: 16 }}>{T.cancel}</Text>
           </Pressable>
-          <Text style={[styles.title, { color: c.fg }]}>New signature</Text>
+          <Text style={[styles.title, { color: c.fg }]}>{T.newSignature}</Text>
           <Pressable
             hitSlop={10}
             disabled={!count}
@@ -35,7 +37,7 @@ export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; 
               if (s) onDone(s, keep);
             }}
           >
-            <Text style={{ color: count ? c.accent : c.dim, fontSize: 16, fontWeight: '700', opacity: count ? 1 : 0.5 }}>Use it</Text>
+            <Text style={{ color: count ? c.accent : c.dim, fontSize: 16, fontWeight: '700', opacity: count ? 1 : 0.5 }}>{T.useIt}</Text>
           </Pressable>
         </View>
 
@@ -43,7 +45,7 @@ export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; 
           <View style={styles.baseline} pointerEvents="none" />
           {count === 0 && (
             <Text style={styles.hint} pointerEvents="none">
-              Sign here
+              {T.signHere}
             </Text>
           )}
           <SignaturePad ref={pad} style={StyleSheet.absoluteFill} color={color} pen={pen} onStrokes={(e) => setCount(e.count)} />
@@ -51,27 +53,27 @@ export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; 
 
         <View style={styles.tools}>
           {PEN_COLORS.map((col) => (
-            <Pressable key={col} accessibilityLabel={`Pen color ${col}`} onPress={() => setColor(col)} hitSlop={4} style={[styles.swatch, { backgroundColor: col, borderColor: color === col ? c.fg : c.line }]} />
+            <Pressable key={col} accessibilityLabel={T.penColor(col)} onPress={() => setColor(col)} hitSlop={4} style={[styles.swatch, { backgroundColor: col, borderColor: color === col ? c.fg : c.line }]} />
           ))}
           <View style={[styles.divider, { backgroundColor: c.line }]} />
           {PENS.map((w, i) => (
-            <Pressable key={w} accessibilityLabel={`Pen ${i + 1}`} onPress={() => setPen(w)} hitSlop={4} style={[styles.pen, pen === w && { backgroundColor: c.accent }]}>
+            <Pressable key={w} accessibilityLabel={T.penSize(i + 1)} onPress={() => setPen(w)} hitSlop={4} style={[styles.pen, pen === w && { backgroundColor: c.accent }]}>
               <View style={{ width: 18, height: 2 + i * 2, borderRadius: 3, backgroundColor: pen === w ? c.onAccent : c.fg }} />
             </Pressable>
           ))}
           <View style={{ flex: 1 }} />
-          <Pressable accessibilityLabel="Undo stroke" disabled={!count} onPress={() => void pad.current?.undo()} hitSlop={8} style={[styles.tool, !count && styles.off]}>
+          <Pressable accessibilityLabel={T.undoStroke} disabled={!count} onPress={() => void pad.current?.undo()} hitSlop={8} style={[styles.tool, !count && styles.off]}>
             {icon('undo', 24, c.fg)}
           </Pressable>
-          <Pressable accessibilityLabel="Clear" disabled={!count} onPress={() => void pad.current?.clear()} hitSlop={8} style={[styles.tool, !count && styles.off]}>
+          <Pressable accessibilityLabel={T.clear} disabled={!count} onPress={() => void pad.current?.clear()} hitSlop={8} style={[styles.tool, !count && styles.off]}>
             {icon('delete', 24, c.danger)}
           </Pressable>
         </View>
 
         <Pressable style={styles.keep} onPress={() => setKeep(!keep)}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: c.fg, fontSize: 16 }}>Save to use again</Text>
-            <Text style={{ color: c.dim, fontSize: 13 }}>On this phone only, encrypted. Never synced.</Text>
+            <Text style={{ color: c.fg, fontSize: 16 }}>{T.saveToUseAgain}</Text>
+            <Text style={{ color: c.dim, fontSize: 13 }}>{T.saveToUseAgainDetail}</Text>
           </View>
           <Switch value={keep} onValueChange={setKeep} trackColor={{ true: c.accent, false: c.line }} thumbColor="#ffffff" />
         </Pressable>
@@ -83,17 +85,18 @@ export function SignaturePadModal({ c, insets, onCancel, onDone }: { c: Colors; 
 /** The kept signatures: one tap puts one on the page. */
 export function MySignatures({ c, list, onPick, onNew, onRemove, onWrite }: { c: Colors; list: SavedSignature[]; onPick: (s: SavedSignature) => void; onNew: () => void; onRemove: (s: SavedSignature) => void; onWrite: () => void }) {
   const { icon } = useReaderIcons();
+  const T = useStrings();
   return (
     <>
-      <Text style={[styles.title, { color: c.fg }]}>Sign</Text>
-      <Text style={{ color: c.dim }}>{list.length ? 'Tap a signature to put it on this page. You can then drag it and resize it.' : 'Draw your signature once, then put it on any page with a tap.'}</Text>
+      <Text style={[styles.title, { color: c.fg }]}>{T.signTitle}</Text>
+      <Text style={{ color: c.dim }}>{list.length ? T.pickSignature : T.drawOnce}</Text>
       <SheetScroll style={{ maxHeight: 330 }}>
         {list.map((s, i) => (
           <View key={s.id} style={styles.cardRow}>
-            <Pressable accessibilityLabel={`Signature ${i + 1}`} onPress={() => onPick(s)} style={({ pressed }) => [styles.card, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
+            <Pressable accessibilityLabel={T.signatureN(i + 1)} onPress={() => onPick(s)} style={({ pressed }) => [styles.card, { borderColor: c.line }, pressed && { opacity: 0.6 }]}>
               <SignaturePad shown={s} color={s.color} style={styles.preview} pointerEvents="none" />
             </Pressable>
-            <Pressable accessibilityLabel={`Delete signature ${i + 1}`} onPress={() => onRemove(s)} hitSlop={8} style={styles.tool}>
+            <Pressable accessibilityLabel={T.deleteSignatureN(i + 1)} onPress={() => onRemove(s)} hitSlop={8} style={styles.tool}>
               {icon('delete', 22, c.dim)}
             </Pressable>
           </View>
@@ -101,11 +104,11 @@ export function MySignatures({ c, list, onPick, onNew, onRemove, onWrite }: { c:
       </SheetScroll>
       <Pressable onPress={onNew} style={[styles.primary, { backgroundColor: c.accent }]}>
         {icon('signByHand', 22, c.onAccent)}
-        <Text style={{ color: c.onAccent, fontSize: 16, fontWeight: '700' }}>{list.length ? 'Draw a new signature' : 'Draw your signature'}</Text>
+        <Text style={{ color: c.onAccent, fontSize: 16, fontWeight: '700' }}>{list.length ? T.drawNew : T.drawYours}</Text>
       </Pressable>
       <Pressable onPress={onWrite} hitSlop={6} style={styles.secondary}>
         {icon('pen', 20, c.accent)}
-        <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>Write directly on the page</Text>
+        <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>{T.writeOnPage}</Text>
       </Pressable>
     </>
   );
@@ -141,19 +144,20 @@ export function SignedList({
   onPage: (page: number) => void;
 }) {
   const { icon } = useReaderIcons();
+  const T = useStrings();
   const [confirm, setConfirm] = useState(false);
   const inks = list.filter((a) => a.kind === 'ink').sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
   const signs = inks.filter(isSignature);
   const others = inks.filter((a) => !isSignature(a));
   const row = (a: Annotation) => (
     <View key={a.id} style={[styles.row, { borderColor: c.line }, a.page === page && { backgroundColor: c.chip }]}>
-      <Pressable accessibilityLabel={`Go to the signature on page ${a.page + 1}`} style={styles.rowMain} onPress={() => onGo(a)}>
+      <Pressable accessibilityLabel={T.goToSignature(a.page + 1)} style={styles.rowMain} onPress={() => onGo(a)}>
         <View style={[styles.thumb, { borderColor: c.line }]}>
           <SignaturePad shown={preview(a)} color={a.color} style={styles.preview} pointerEvents="none" />
         </View>
-        <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>Page {a.page + 1}</Text>
+        <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>{T.page(a.page + 1)}</Text>
       </Pressable>
-      <Pressable accessibilityLabel={`Delete the signature on page ${a.page + 1}`} onPress={() => onDelete(a)} hitSlop={8} style={styles.tool}>
+      <Pressable accessibilityLabel={T.deleteSignatureOn(a.page + 1)} onPress={() => onDelete(a)} hitSlop={8} style={styles.tool}>
         {icon('delete', 22, c.danger)}
       </Pressable>
     </View>
@@ -161,14 +165,14 @@ export function SignedList({
   const last = origin[0];
   return (
     <>
-      <Text style={[styles.title, { color: c.fg }]}>Signatures in this document</Text>
+      <Text style={[styles.title, { color: c.fg }]}>{T.signaturesInDocument}</Text>
       <SheetScroll style={{ maxHeight: 460 }}>
-        {!inks.length && !origin.length && !signatures && <Text style={{ color: c.dim, paddingVertical: 12 }}>Nothing signed yet.</Text>}
-        {signs.length > 0 && <Text style={[styles.label, { color: c.dim }]}>On the pages, not in the PDF yet ({signs.length})</Text>}
+        {!inks.length && !origin.length && !signatures && <Text style={{ color: c.dim, paddingVertical: 12 }}>{T.nothingSignedYet}</Text>}
+        {signs.length > 0 && <Text style={[styles.label, { color: c.dim }]}>{T.onPagesNotInPdf(signs.length)}</Text>}
         {signs.map(row)}
-        {others.length > 0 && <Text style={[styles.label, { color: c.dim }]}>Other handwriting ({others.length})</Text>}
+        {others.length > 0 && <Text style={[styles.label, { color: c.dim }]}>{T.otherHandwriting(others.length)}</Text>}
         {others.map(row)}
-        {origin.length > 0 && <Text style={[styles.label, { color: c.dim }]}>Written into this copy</Text>}
+        {origin.length > 0 && <Text style={[styles.label, { color: c.dim }]}>{T.writtenIntoCopy}</Text>}
         {origin.map((o, i) => {
           const pages = [...new Set(o.pages)].sort((a, b) => a - b);
           return (
@@ -176,33 +180,33 @@ export function SignedList({
               <View style={styles.rowMain}>
                 {icon(o.action === 'sign' ? 'certificate' : 'signByHand', 22, c.fg)}
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: c.fg, fontWeight: '600' }}>{o.action === 'sign' ? `Certificate: ${o.signer}` : `${o.pages.length} handwritten`}</Text>
+                  <Text style={{ color: c.fg, fontWeight: '600' }}>{o.action === 'sign' ? T.certificateBy(o.signer ?? '') : T.handwrittenPages(o.pages.length)}</Text>
                   <Text style={{ color: c.dim, fontSize: 13 }}>
                     {new Date(o.at).toLocaleString()}
-                    {o.sent ? ' · sent' : ''}
+                    {o.sent ? T.sentSuffix : ''}
                   </Text>
                 </View>
               </View>
               <View style={styles.chips}>
                 {pages.map((p) => (
-                  <Pressable key={p} accessibilityLabel={`Go to page ${p + 1}`} onPress={() => onPage(p)} style={[styles.chip, { backgroundColor: c.chip }]}>
-                    <Text style={{ color: c.accent, fontWeight: '700' }}>Page {p + 1}</Text>
+                  <Pressable key={p} accessibilityLabel={T.goToPage(p + 1)} onPress={() => onPage(p)} style={[styles.chip, { backgroundColor: c.chip }]}>
+                    <Text style={{ color: c.accent, fontWeight: '700' }}>{T.page(p + 1)}</Text>
                   </Pressable>
                 ))}
               </View>
               {i === 0 &&
                 (o.sent ? (
-                  <Text style={{ color: c.dim, fontSize: 13 }}>Sent: it can no longer be taken back.</Text>
+                  <Text style={{ color: c.dim, fontSize: 13 }}>{T.sentNoUndo}</Text>
                 ) : !o.inputExists ? (
-                  <Text style={{ color: c.dim, fontSize: 13 }}>The file it was made from is gone, so it cannot be taken back.</Text>
+                  <Text style={{ color: c.dim, fontSize: 13 }}>{T.sourceGone}</Text>
                 ) : (
                   <Pressable onPress={() => (confirm ? onRevert(last) : setConfirm(true))} hitSlop={6}>
                     <Text style={{ color: c.danger, fontWeight: '700' }}>
-                      {confirm ? 'Yes: delete this copy and go back' : o.action === 'sign' ? 'Remove this signature…' : 'Move or remove these signatures…'}
+                      {confirm ? T.confirmRevert : o.action === 'sign' ? T.removeSignature : T.freeSignatures}
                     </Text>
                     {confirm && (
                       <Text style={{ color: c.dim, fontSize: 13 }}>
-                        This signed copy is deleted and the file before it opens{o.action === 'sign' ? '' : ', with the signatures free to move or delete'}.
+                        {T.revertDetail(o.action === 'sign')}
                       </Text>
                     )}
                   </Pressable>
@@ -214,19 +218,19 @@ export function SignedList({
       <View style={styles.actions}>
         {signs.length > 0 && (
           <Pressable onPress={() => onWrite(signs)} style={[styles.primary, styles.grow, { backgroundColor: c.accent }]}>
-            <Text style={{ color: c.onAccent, fontSize: 16, fontWeight: '700' }}>Write into PDF</Text>
+            <Text style={{ color: c.onAccent, fontSize: 16, fontWeight: '700' }}>{T.writeIntoPdf}</Text>
           </Pressable>
         )}
         {(signs.length > 0 || others.length > 0) && (
           <Pressable onPress={() => onClear(signs.length ? signs : others)} style={[styles.primary, styles.grow, { backgroundColor: c.chip }]}>
-            <Text style={{ color: c.danger, fontSize: 16, fontWeight: '700' }}>{signs.length ? 'Clear all signatures' : 'Clear all handwriting'}</Text>
+            <Text style={{ color: c.danger, fontSize: 16, fontWeight: '700' }}>{signs.length ? T.clearSignatures : T.clearHandwriting}</Text>
           </Pressable>
         )}
       </View>
       {signatures > 0 && (
         <Pressable onPress={onCheck} hitSlop={6} style={styles.secondary}>
           {icon('verify', 20, c.accent)}
-          <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>Check the digital signatures ({signatures})</Text>
+          <Text style={{ color: c.accent, fontSize: 15, fontWeight: '600' }}>{T.checkDigital(signatures)}</Text>
         </Pressable>
       )}
     </>

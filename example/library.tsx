@@ -22,7 +22,7 @@ import {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Linking, PixelRatio, useWindowDimensions } from 'react-native';
 
-import type { ReaderProps } from './Reader';
+import type { ReaderProps } from 'expo-pdf-reader/ui';
 
 // The sample server (npm run server) on the computer, reached through
 // `adb reverse tcp:3100 tcp:3100`.

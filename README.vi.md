@@ -74,6 +74,47 @@ Ghi chú được gắn theo tài liệu: `book:<id>` cho sách của server, `p
 
 Trên Windows, build native cần ninja 1.12 trở lên (`PDF_READER_NINJA=C:/duong/dan/ninja.exe`) và đã bật đường dẫn dài: xem `example/plugins/withShortNativePaths.js`.
 
+## Màn hình đọc có sẵn: `expo-pdf-reader/ui`
+
+`PdfReaderView` chỉ vẽ trang; thanh công cụ, sheet và các công cụ là phần của app. Nếu muốn một màn hình đọc đầy đủ dùng ngay (chính là màn hình của app mẫu), import `Reader` từ `expo-pdf-reader/ui`. Component này cần `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation` và `expo-status-bar`. Đây là các peer dependency tuỳ chọn: app chỉ dùng `PdfReaderView` thì không cần cài.
+
+```tsx
+import { Reader } from 'expo-pdf-reader/ui';
+
+<Reader title="Hợp đồng" source={{ uri }} onClose={() => router.back()} />
+```
+
+Mọi phần đều thay được:
+
+| Prop | |
+| --- | --- |
+| `features` | Tắt từng phần: `annotate`, `sign`, `search`, `contents`, `autoScroll`, `textView`, `viewSettings`. `assistant` (Ask AI) và `backup` cần server của bạn nên mặc định tắt. Nếu chỉ còn nhóm Read thì hàng tab cũng ẩn đi |
+| `strings` | Bất kỳ chữ nào của nó (`READER_STRINGS`, tiếng Anh): chuỗi thường, hoặc hàm với chữ có số (`` bookmarked: (page) => `Đã đánh dấu trang ${page}` ``). `pageLabels` chuyển sang `labels` của trang, `stamp` sang con dấu chữ ký, `linkReason(detail, english)` để tự viết cảnh báo link, `error(message, code)` cho thông báo lỗi |
+| `palettes`, `icons` | Màu cho từng chế độ, và thay icon bất kỳ (xem bên dưới) |
+| `headerActions`, `menuItems`, `tools` | Nút riêng của app: trên thanh tiêu đề, trong sheet More, cuối thanh công cụ của một tab (`tools={{ read: […] }}`). Mỗi nút nhận một `ReaderContext`: trang hiện tại, số trang, khoá tài liệu, view trang, `say(text)`, `setFullScreen(on)`, `close()` |
+| `renderOverlay` | Vẽ thêm bất cứ gì của app lên trên trang, dưới các thanh, với cùng context |
+| `viewRef` | `PdfReaderView` bên trong, để dùng toàn bộ API của nó |
+| `defaults`, `persist` | Cài đặt ban đầu của reader mới; `persist={false}` thì lựa chọn của người đọc chỉ giữ trong lần mở này |
+| `rotation`, `landscapeFullScreen` | App cố định thay người đọc (khi đó mục cài đặt tương ứng bị ẩn) |
+| `onPageChange`, `onReady`, `onClose`, `onOpenFile`, `signIn`, `p12` | Những gì xảy ra xung quanh: mở bản đã ký, đăng nhập lại trước khi gọi server… |
+
+```tsx
+<Reader
+  title={book.title}
+  source={book.source}
+  features={{ sign: false, autoScroll: false }}
+  strings={vi}
+  rotation="portrait"
+  headerActions={[{ key: 'share', icon: 'more', label: 'Chia sẻ', onPress: (r) => share(book, r.page) }]}
+  menuItems={[{ key: 'report', icon: 'error', label: 'Báo lỗi', onPress: (r) => report(r.docKey) }]}
+  onClose={close}
+/>
+```
+
+Toàn bộ màn hình nằm trong một file của module (`src/ui/Reader.tsx`). Cần đổi sâu hơn các prop trên thì chép file đó vào app.
+
+`useStatusBarOptions(dark)` trả về thanh trạng thái mà reader cần, dưới dạng screen options của Stack (react-native-screens). Trên iOS, chính các screen quyết định thanh trạng thái chứ không phải `StatusBar`.
+
 ## Icon
 
 Mỗi icon của reader có một tên (`ReaderIconName`: `bookmark`, `pen`, `search`…) và thay được, giống icon của expo-morph-menu, bằng một element, một component SVG, một ảnh (ảnh đơn sắc được tô màu), hoặc một hàm nhận `{ size, color, active }`. Mặc định là Material Community Icons của `@expo/vector-icons` (peer dependency).
@@ -91,7 +132,7 @@ Mỗi icon của reader có một tên (`ReaderIconName`: `bookmark`, `pen`, `se
 </ReaderIconsProvider>
 ```
 
-`useReaderIcons().icon(name, size, color, active)` và `<ReaderIconView name=… />` vẽ chúng trong thanh công cụ của bạn; `Reader` của app mẫu nhận thẳng prop `icons`.
+`useReaderIcons().icon(name, size, color, active)` và `<ReaderIconView name=… />` vẽ chúng trong thanh công cụ của bạn; `Reader` nhận thẳng prop `icons`.
 
 ## Màu và theme
 
@@ -116,11 +157,11 @@ const { colors } = resolveConfig(config).theme;
 <PdfReaderView colors={{ accent: colors.brand[500], background: colors.stone[200], bubble: colors.stone[800], bubbleText: colors.white }} … />
 ```
 
-`Reader` của app mẫu nhận `palettes`. Với mỗi chế độ màu (`day`, `sepia`, `night`), bạn truyền màu nào cũng được: thanh, sheet, chữ, màu nhấn, minimap. App mẫu dựng các bộ màu này từ `theme.ts`, tức màu của tủ sách (`READER_PALETTES`). Nhờ vậy reader, menu và tủ sách dùng chung một theme.
+`Reader` nhận `palettes`. Với mỗi chế độ màu (`day`, `sepia`, `night`), bạn truyền màu nào cũng được: thanh, sheet, chữ, màu nhấn, minimap. App mẫu dựng các bộ màu này từ `theme.ts`, tức màu của tủ sách (`READER_PALETTES`). Nhờ vậy reader, menu và tủ sách dùng chung một theme.
 
 ## Ngôn ngữ khác
 
-Module chỉ tự vẽ vài dòng chữ; mọi thứ khác (thanh, menu, sheet) là của app. Những dòng đó có thể truyền vào bằng ngôn ngữ của app:
+`Reader` (`expo-pdf-reader/ui`) nhận toàn bộ chữ của nó qua `strings`. `PdfReaderView` chỉ tự vẽ vài dòng chữ; mọi thứ khác (thanh, menu, sheet) là của app. Những dòng đó có thể truyền vào bằng ngôn ngữ của app:
 
 - **Reader** (`labels`): bong bóng và thẻ của minimap, và thông báo trên trang không tải được. Mỗi nhãn là một mẫu; nhãn nào không truyền thì dùng tiếng Anh.
 
@@ -150,7 +191,7 @@ Cả hai là việc của app: reader giữ đúng trang khi xoay và tự dàn 
 - Khoá xoay bằng `expo-screen-orientation` (`ScreenOrientation.lockAsync(OrientationLock.PORTRAIT_UP)`), hoặc `orientation` trong `app.json` cho cả app.
 - Để đọc toàn màn hình, ẩn các thanh của app và truyền `contentInset={{ top: 0, bottom: 0 }}`, `minimapAutoHide`, `setImmersive(true)` (thanh hệ thống của Android). Khi xoay ngang, các thanh chiếm nhiều chỗ trên màn hình thấp: app mẫu ẩn chúng khi xoay ngang (`useWindowDimensions`: rộng hơn cao) và hiện lại khi xoay dọc; trong lúc đó, chạm một lần để hiện thanh.
 
-Sheet View của app mẫu có cả hai: Rotation (Auto, Portrait, Landscape) và Full screen when sideways.
+Sheet View của `Reader` có cả hai: Rotation (Auto, Portrait, Landscape) và Full screen when sideways. Muốn app cố định thì dùng `rotation` và `landscapeFullScreen`.
 
 ## File lớn
 

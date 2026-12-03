@@ -33,9 +33,10 @@ Link tới một file PDF, hay một token phiên, rất dễ bị chia sẻ. Th
 | Sửa giấy phép trên máy | Giấy phép được server ký (ECDSA P-256) và được kiểm cả khi offline |
 | Sửa một chunk hoặc chuyển nó sang vị trí hay sách khác | AES-GCM với sách và số thứ tự chunk trong dữ liệu xác thực |
 | Lộ token phiên | Thêm thiết bị phải nhập lại mật khẩu, xoá thiết bị phải có mật khẩu hoặc chữ ký của một thiết bị khác của người dùng: chỉ có token thì không đăng ký được khoá của kẻ trộm |
+| Dò mật khẩu | Sai 5 lần với một email (30 lần từ một địa chỉ) trong 15 phút thì phải chờ; email có tài khoản hay không đều tốn cùng thời gian và nhận cùng câu trả lời |
 | Chia sẻ tài khoản | Tối đa 3 thiết bị mỗi tài khoản; mỗi thiết bị và sách chỉ một giấy phép còn hiệu lực |
 | Cào cả cuốn sách | Giới hạn tốc độ theo thiết bị, và hạn mức mỗi ngày bằng 1.5 × số chunk của sách |
-| Chụp và quay màn hình | `FLAG_SECURE` trên Android, secure container trên iOS, khi giấy phép không cho phép |
+| Chụp và quay màn hình | `FLAG_SECURE` trên Android, secure container trên iOS (bao cả trang lẫn các view của reader: Text view, sheet, câu trả lời), khi giấy phép không cho phép |
 | Ảnh chụp màn hình bị lộ | Một dấu vết ẩn truy ngược được về giấy phép |
 | Root, giả lập, framework hook, app bị ký lại | Key attestation và Play Integrity / App Attest khi đăng ký; tín hiệu toàn vẹn gửi kèm mỗi lần kiểm giấy phép |
 
@@ -126,7 +127,8 @@ Trên server, khoá nội dung của mỗi sách lại được bọc bằng m�
 
 ## 9. Chụp màn hình và rò rỉ
 
-- Khi `allowScreenshots` là false: `FLAG_SECURE` trên Android; trên iOS reader nằm trong layer của một secure text field (trống trong ảnh chụp và video quay màn hình), và bị che khi màn hình đang được quay hoặc app chạy nền.
+- Khi `allowScreenshots` là false: `FLAG_SECURE` trên Android; trên iOS reader nằm trong layer của một secure text field (trống trong ảnh chụp và video quay màn hình), và bị che khi màn hình đang được quay hoặc app chạy nền. iOS không có công tắc cho cả cửa sổ, nên chữ của sách do React Native vẽ (Text view, kết quả tìm, câu trả lời của trợ lý, các sheet) cũng được đặt trong một container như vậy: `Reader` tự làm; màn hình tự viết thì bọc các view đó trong `<SecureArea reader={e.reader}>` (`reader` lấy từ `onLoad`).
+- `secureBenchmark` không ghi ảnh trang của sách bảo vệ ra cache, và không ghi log gì về nó.
 - Watermark hiển thị, lấy từ giấy phép, lặp trên mỗi trang với độ mờ thấp.
 - Dấu vết ẩn: 32 bit của `SHA-256("wm:" + licenseId)` và CRC-32 của chúng, vẽ thành các chấm 2 × 2 với alpha 6 trong ô 48 px phủ toàn view. `POST /admin/trace` với ảnh chụp bị lộ trả về giấy phép, người dùng và thiết bị. Một ảnh chụp thật được truy ra với độ tin cậy 129; ảnh cắt nhỏ tới 250 × 330 px vẫn truy được.
 

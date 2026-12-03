@@ -161,7 +161,7 @@ Password-protected PDFs do not open yet.
 
 | Event | When |
 | --- | --- |
-| `onLoad` | The document is open: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile` |
+| `onLoad` | The document is open: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile`, `reader` (for `PdfPageImage` and `SecureArea`) |
 | `onPageChange` | The page at the centre changed |
 | `onError`, `onPageError` | The document could not open; a page failed (retried by itself) |
 | `onPagePress` | A tap or a long press on a page, with the page and the point (0..1) |
@@ -266,4 +266,4 @@ Run the Android tests on both: Android's certificate validation is not the compu
 | A URL does not open | The server does not answer `Range: bytes=0-0` with `Content-Range` |
 | The sample server is not reached from the phone | `adb reverse tcp:3100 tcp:3100`, and a build that allows cleartext to localhost |
 | A .p12 is refused on Android | It is protected with AES: export it again with 3DES ([Signing](#signing)) |
-| Signatures from a Vietnamese CA show as untrusted | Pass the national root CA to `getSignatures` / `verifyPdf` |
+| Signatures from a Vietnamese CA show as untrusted | Pass the national root CA to `getSignatures` / `verifyPdf`. `untrusted` says why: `issuer` (no trusted root; roots a user installed on Android do not count), `usage` (a certificate not meant for signing, such as a web server's), `sha1` |

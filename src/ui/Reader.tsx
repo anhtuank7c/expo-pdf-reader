@@ -33,6 +33,7 @@ import {
   isSignature,
   revertFile,
   Signatures,
+  SecureArea,
   type FileOrigin,
   type SavedSignature,
   type Anchor,
@@ -338,7 +339,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string[]>([]);
-  const [doc, setDoc] = useState<{ key: string; isFile: boolean; signatures: number; allowAI: boolean; canCopy: boolean } | null>(null);
+  const [doc, setDoc] = useState<{ key: string; isFile: boolean; signatures: number; allowAI: boolean; canCopy: boolean; reader: number } | null>(null);
   const [section, setSection] = useState<Section>('read');
   // Opened sideways: straight to full screen.
   const [chrome, setChrome] = useState(() => !(landscape && prefs.landscapeFull));
@@ -1270,7 +1271,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   );
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.page }]}>
+    <SecureArea reader={doc?.reader} style={[styles.screen, { backgroundColor: c.page }]}>
       <StatusBar style={look === 'night' ? 'light' : 'dark'} hidden={!chrome} />
       <PdfReaderView
         ref={(v) => {
@@ -1327,7 +1328,14 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           setPage(e.page);
           const r = e.rights;
           // Files are the reader's own; a book of the server says so in its license.
-          setDoc({ key: e.docKey, isFile: e.isFile, signatures: e.signatureCount, allowAI: e.isFile || !!(r && 'allowAI' in r && r.allowAI), canCopy: e.isFile || !!(r && 'canCopy' in r && r.canCopy) });
+          setDoc({
+            key: e.docKey,
+            isFile: e.isFile,
+            signatures: e.signatureCount,
+            allowAI: e.isFile || !!(r && 'allowAI' in r && r.allowAI),
+            canCopy: e.isFile || !!(r && 'canCopy' in r && r.canCopy),
+            reader: e.reader,
+          });
           const parts: string[] = [];
           if (r && 'kind' in r) parts.push(T.license(r.kind, r.kind === 'rental' ? new Date(r.rentalEndsAt) : null));
           parts.push(T.pagesRead(e.pageCount, e.readPages));
@@ -1689,6 +1697,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       )}
 
       <BottomSheet
+        secureReader={doc?.reader}
         visible={sheet != null}
         onClose={() => setSheet(null)}
         color={c.sheet}
@@ -2204,7 +2213,13 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   <View key={s.index} style={styles.sig}>
                     <Text style={[styles.sigState, { color: s.integrity === 'valid' ? (look === 'night' ? '#81c995' : '#2E7D32') : c.danger }]}>
                       {s.integrity === 'valid' ? T.validSignature : T.invalidSignature(s.integrity)}
-                      {s.integrity === 'valid' && !s.trusted ? T.untrustedIssuer : ''}
+                      {s.integrity === 'valid' && !s.trusted
+                        ? s.untrusted === 'usage'
+                          ? T.untrustedUsage
+                          : s.untrusted === 'sha1'
+                            ? T.untrustedSha1
+                            : T.untrustedIssuer
+                        : ''}
                     </Text>
                     <Text style={styles.itemTitle}>{s.signer?.name ?? '?'}</Text>
                     {!!s.signer?.organization && s.signer.organization !== s.signer.name && <Text style={styles.dim}>{s.signer.organization}</Text>}
@@ -2227,7 +2242,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           {sheet?.kind === 'link' && <LinkSheet styles={styles} sheet={sheet} onConfirm={() => setSheet({ ...sheet, confirm: true })} onDone={() => setSheet(null)} say={say} />}
       </BottomSheet>
 
-      <BottomSheet visible={assistant} onClose={() => setAssistant(false)} color={c.sheet} handleColor={c.line} insets={insets} tall fit inline={Platform.OS === 'android'} overlay={assistant && sheet == null && toastView}>
+      <BottomSheet visible={assistant} secureReader={doc?.reader} onClose={() => setAssistant(false)} color={c.sheet} handleColor={c.line} insets={insets} tall fit inline={Platform.OS === 'android'} overlay={assistant && sheet == null && toastView}>
         <Assistant
           c={c}
           turns={chat.turns}
@@ -2315,7 +2330,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           onDelete={noteEdit.annotation && (noteEdit.annotation.kind === 'note' || noteEdit.annotation.note) ? deleteNote : undefined}
         />
       )}
-    </View>
+    </SecureArea>
   );
 }
 

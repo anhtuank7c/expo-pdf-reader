@@ -220,7 +220,7 @@ Every link goes through two checks before it opens:
 | Codes on the page | ZXing | Vision |
 | Device keys | Android Keystore (StrongBox or TEE), key attestation | Secure Enclave (signing), Keychain (unwrapping), App Attest |
 | Content keys | Imported into the Keystore on Android 9+: never in the app's memory | Unwrapped in memory |
-| Screenshots | `FLAG_SECURE` | A secure text field around the reader, and a cover while the screen is recorded |
+| Screenshots | `FLAG_SECURE` | A secure text field around the reader and its React Native views (`SecureArea`), and a cover while the screen is recorded |
 | System bars | `setImmersive`, `setNavigationBar` | Status bar only (`StatusBar.setHidden`) |
 | Certificates for signing | The system picker (`KeyChain`) or a .p12 | Keychain identities or a .p12 |
 

@@ -117,6 +117,26 @@ class AttackTest {
     assertEquals(true, check(Forge.signed(alone), alone.cert)["trusted"])
   }
 
+  @Test fun aCertificateNotMeantForSigningIsNotTrusted() {
+    // A web server's certificate from a real CA, for a look-alike name: valid, not trusted.
+    val web = Forge.cert("bo-tai-chinh.example", intermediate, ca = false, eku = listOf("1.3.6.1.5.5.7.3.1", "1.3.6.1.5.5.7.3.2"))
+    check(Forge.signed(web, chain), root.cert).let {
+      assertEquals("valid", it["integrity"])
+      assertEquals(false, it["trusted"])
+      assertEquals("usage", it["untrusted"])
+    }
+    // Encryption only (keyEncipherment).
+    val encrypting = Forge.cert("Encrypt", intermediate, ca = false, keyUsage = byteArrayOf(5, 0x20))
+    assertEquals("usage", check(Forge.signed(encrypting, chain), root.cert)["untrusted"])
+    // Vietnamese signing tokens: clientAuth only, or with e-mail protection; document signing.
+    for (eku in listOf(listOf("1.3.6.1.5.5.7.3.2"), listOf("1.3.6.1.5.5.7.3.2", "1.3.6.1.5.5.7.3.4"), listOf("1.3.6.1.5.5.7.3.36"))) {
+      val token = Forge.cert("Token", intermediate, ca = false, eku = eku)
+      assertEquals("$eku", true, check(Forge.signed(token, chain), root.cert)["trusted"])
+    }
+    assertEquals(null, check(Forge.signed(leaf, chain), root.cert)["untrusted"])
+    assertEquals("issuer", check(Forge.signed(leaf, chain))["untrusted"])
+  }
+
   @Test fun chainsToNoRootAreNot() {
     assertEquals(false, check(Forge.signed(leaf, chain))["trusted"])
     assertEquals(false, check(Forge.signed(alone), root.cert)["trusted"])

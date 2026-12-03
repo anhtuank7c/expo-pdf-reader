@@ -142,9 +142,9 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   private final class WeakRef { weak var v: PdfReaderView?; init(_ v: PdfReaderView) { self.v = v } }
   let number: Int
   static func byId(_ id: Int) -> PdfReaderView? { byNumber[id]?.v }
-  private let followers = NSHashTable<PdfPageImage>.weakObjects()
-  func addFollower(_ v: PdfPageImage) { followers.add(v); v.refresh() }
-  func removeFollower(_ v: PdfPageImage) { followers.remove(v) }
+  private let followers = NSHashTable<AnyObject>.weakObjects()
+  func addFollower(_ v: ReaderFollower) { followers.add(v); v.refresh() }
+  func removeFollower(_ v: ReaderFollower) { followers.remove(v) }
   var forbidsScreenshots: Bool { doc?.rights["allowScreenshots"] as? Bool == false }
 
   required init(appContext: AppContext? = nil) {
@@ -393,7 +393,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       self.resumePage = -1
       self.loadAnnotations()
       self.loadChapters()
-      self.onLoad(["pageCount": d.pageCount, "watermark": d.watermark, "rights": d.rights, "docKey": d.docKey, "signatureCount": d.signatureCount, "page": start,
+      self.onLoad(["pageCount": d.pageCount, "watermark": d.watermark, "rights": d.rights, "docKey": d.docKey, "signatureCount": d.signatureCount, "page": start, "reader": self.number,
                    "readPages": self.read.cardinality, "isFile": d.path != nil])
       if !self.pages.isEmpty { self.settle(true) }
     }
@@ -669,7 +669,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     defer { CATransaction.commit() }
     over.setNeedsDisplay()
     if editing != nil { editLayer.setNeedsDisplay() }
-    for f in followers.allObjects { f.refresh() }
+    for case let f as ReaderFollower in followers.allObjects { f.refresh() }
     guard let r = renderer, !pages.isEmpty else { return }
     let visible = visiblePages()
     var wants: [PageRenderer.Key] = []

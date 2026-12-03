@@ -17,7 +17,7 @@ import path from 'node:path';
 
 import Anthropic from '@anthropic-ai/sdk';
 
-import { AI_MODEL } from './ai.js';
+import { AI_DAILY_BUDGET_USD, AI_MODEL, AI_SERVER_DAILY_BUDGET_USD } from './ai.js';
 import { createApp } from './app.js';
 import { loadRevocations } from './attestation.js';
 import { platformIntegrityFromEnv } from './platform-integrity.js';
@@ -44,17 +44,28 @@ if (!adminTokens.length) {
   console.warn(`WARNING: admin token read from ${file}. Use ADMIN_TOKENS outside the demo.`);
 }
 
-// ATTESTATION=off|log|require (default log). ATTEST_PACKAGES and
-// ATTEST_CERT_DIGESTS (comma-separated, SHA-256 hex of the signing
-// certificate) restrict which app may register.
+// ATTESTATION=off|log|require (default log, require with NODE_ENV=production).
+// ATTEST_PACKAGES and ATTEST_CERT_DIGESTS (comma-separated, SHA-256 hex of
+// the signing certificate) restrict which app may register: require needs
+// both, since without them any app on a genuine phone passes.
+// ATTEST_REQUIRE_KEY_IMPORT=1 refuses Android devices without a Keystore
+// import key, which otherwise get content keys they unwrap in app memory.
 const list = (v) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const attestation = {
-  mode: process.env.ATTESTATION ?? 'log',
+  mode: process.env.ATTESTATION ?? (process.env.NODE_ENV === 'production' ? 'require' : 'log'),
   revoked: await loadRevocations(dataDir, { refresh: true }),
   packages: list(process.env.ATTEST_PACKAGES),
   signatureDigests: list(process.env.ATTEST_CERT_DIGESTS),
+  requireKeyImport: process.env.ATTEST_REQUIRE_KEY_IMPORT === '1',
 };
+const pinned = attestation.packages.length > 0 && attestation.signatureDigests.length > 0;
+if (attestation.mode === 'require' && !pinned) {
+  console.error('ATTESTATION=require needs ATTEST_PACKAGES and ATTEST_CERT_DIGESTS: any app would pass without them');
+  process.exit(1);
+}
 console.log(`key attestation: ${attestation.mode}, ${attestation.revoked.size} revoked certificates known`);
+if (attestation.mode !== 'require') console.warn(`WARNING: key attestation is ${attestation.mode}: devices that fail it still get books. Use ATTESTATION=require outside the demo.`);
+else if (!attestation.requireKeyImport) console.log('Android devices without key import get RSA-wrapped content keys (ATTEST_REQUIRE_KEY_IMPORT=1 refuses them)');
 
 // INTEGRITY=log|require: what to do when the app reports a debugger or a
 // hooking tool (Frida, Xposed) while asking for a license.
@@ -64,12 +75,18 @@ const integrityMode = process.env.INTEGRITY ?? 'log';
 // PLATFORM_INTEGRITY=off|log|require. See README.
 const platformIntegrity = platformIntegrityFromEnv(process.env);
 // The reading assistant: Claude, with this server's credentials (ANTHROPIC_API_KEY,
-// or an `ant auth login` profile). AI=off turns it off; AI_DAILY_LIMIT per user.
+// or an `ant auth login` profile). AI=off turns it off; AI_DAILY_LIMIT questions and
+// AI_DAILY_BUDGET_USD per user, AI_SERVER_DAILY_BUDGET_USD for everyone, per day.
 let ai = null;
 if (process.env.AI !== 'off') {
   try {
-    ai = { client: new Anthropic(), dailyLimit: Number(process.env.AI_DAILY_LIMIT) || 100 };
-    console.log(`AI assistant: ${AI_MODEL}, ${ai.dailyLimit} questions per user per day`);
+    ai = {
+      client: new Anthropic(),
+      dailyLimit: Number(process.env.AI_DAILY_LIMIT) || 100,
+      dailyBudgetUsd: Number(process.env.AI_DAILY_BUDGET_USD) || AI_DAILY_BUDGET_USD,
+      serverDailyBudgetUsd: Number(process.env.AI_SERVER_DAILY_BUDGET_USD) || AI_SERVER_DAILY_BUDGET_USD,
+    };
+    console.log(`AI assistant: ${AI_MODEL}, ${ai.dailyLimit} questions and $${ai.dailyBudgetUsd} per user per day, $${ai.serverDailyBudgetUsd} in all`);
   } catch (e) {
     console.log(`AI assistant off: ${e.message}`);
   }
@@ -77,7 +94,10 @@ if (process.env.AI !== 'off') {
 // Google Safe Browsing for link checks (hash prefixes only): GOOGLE_SAFE_BROWSING_KEY.
 const safeBrowsingKey = process.env.GOOGLE_SAFE_BROWSING_KEY || null;
 console.log(`link checks: block list${safeBrowsingKey ? ' + Google Safe Browsing' : ' only (no GOOGLE_SAFE_BROWSING_KEY)'}`);
-const app = createApp({ store, keys, signer, adminTokens, attestation, integrityMode, platformIntegrity, ai, safeBrowsingKey });
+// TRUST_PROXY: behind a proxy, how many hops (or "loopback") to trust for the
+// client's address, which the login limits count per address.
+const trustProxy = /^\d+$/.test(process.env.TRUST_PROXY ?? '') ? Number(process.env.TRUST_PROXY) : (process.env.TRUST_PROXY ?? false);
+const app = createApp({ store, keys, signer, adminTokens, attestation, integrityMode, platformIntegrity, ai, safeBrowsingKey, trustProxy });
 if (process.env.BENCH_LOG || process.env.PLAIN_BOOKS_DIR) mountBenchLog(app);
 if (process.env.PLAIN_BOOKS_DIR) {
   mountPlainBooks(app, path.resolve(process.env.PLAIN_BOOKS_DIR));
@@ -86,4 +106,6 @@ if (process.env.PLAIN_BOOKS_DIR) {
 
 // Localhost only. In production put it behind HTTPS (and pin the certificate
 // in the app); this sample has no TLS of its own.
+// Ctrl-C or a stop: write what is pending first (store.js).
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
 app.listen(PORT, '127.0.0.1', () => console.log(`book server on http://127.0.0.1:${PORT}, data in ${dataDir}`));

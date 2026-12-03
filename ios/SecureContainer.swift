@@ -1,3 +1,4 @@
+import ExpoModulesCore
 import UIKit
 
 /// Holds views that must not be captured. iOS has no FLAG_SECURE: what is
@@ -101,3 +102,50 @@ func uiColor(_ argb: UInt32) -> UIColor {
 }
 /// coerceIn, for ranges a small screen can turn inside out.
 func clamp(_ v: CGFloat, _ lo: CGFloat, _ hi: CGFloat) -> CGFloat { hi < lo ? (lo + hi) / 2 : min(max(v, lo), hi) }
+
+
+/// A view that follows a reader: told when its document or look changes.
+protocol ReaderFollower: AnyObject {
+  func refresh()
+}
+
+/// React Native views of a reader that must not be captured either: the text
+/// view, search results, the assistant's answers, its sheets. Android covers
+/// the whole window with FLAG_SECURE; iOS leaves out of a screenshot only
+/// what is inside a secure container (SecureContainer), so the children of
+/// this view are mounted there, while the reader's book forbids screenshots.
+final class SecureArea: ExpoView, ReaderFollower {
+  private let box = SecureContainer()
+  private var readerId = 0
+  private var reader: PdfReaderView? { PdfReaderView.byId(readerId) }
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    addSubview(box)
+  }
+
+  func setReader(_ id: Int) {
+    guard id != readerId else { return }
+    reader?.removeFollower(self)
+    readerId = id
+    reader?.addFollower(self)
+    refresh()
+  }
+
+  /// The book is known once it has loaded: the reader tells its followers.
+  func refresh() { box.setSecure(reader?.forbidsScreenshots ?? false) }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    box.frame = bounds
+  }
+
+  // Fabric mounts React children here: into the container, at the same place.
+  override func mountChildComponentView(_ childComponentView: UIView, index: Int) {
+    box.content.insertSubview(childComponentView, at: index)
+  }
+
+  override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
+    childComponentView.removeFromSuperview()
+  }
+}

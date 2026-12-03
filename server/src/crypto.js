@@ -104,9 +104,19 @@ export function hashPassword(password, salt = crypto.randomBytes(16)) {
   return `scrypt:${salt.toString('base64')}:${hash.toString('base64')}`;
 }
 
-export function checkPassword(password, stored) {
-  const [, salt, hash] = stored.split(':');
+/**
+ * Async: scrypt takes ~50 ms of CPU, which the sync version spent on the
+ * event loop, so a handful of login attempts a second stalled every request.
+ * `stored` null (no such user) still does the work, against a dummy hash, so
+ * the time taken does not tell which emails have an account.
+ */
+export async function checkPassword(password, stored) {
+  const [, salt, hash] = (stored ?? DUMMY_HASH).split(':');
   const expected = Buffer.from(hash, 'base64');
-  const actual = crypto.scryptSync(password, Buffer.from(salt, 'base64'), expected.length);
-  return crypto.timingSafeEqual(actual, expected);
+  const actual = await scryptAsync(String(password), Buffer.from(salt, 'base64'), expected.length);
+  return stored != null && crypto.timingSafeEqual(actual, expected);
 }
+
+const scryptAsync = (password, salt, length) =>
+  new Promise((resolve, reject) => crypto.scrypt(password, salt, length, (e, key) => (e ? reject(e) : resolve(key))));
+const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('base64'));

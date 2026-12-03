@@ -3,7 +3,7 @@ import UIKit
 
 /// A page of the document a reader has open, as an image among other views,
 /// with what the reader draws over it. Holds an image only near the screen.
-final class PdfPageImage: ExpoView {
+final class PdfPageImage: ExpoView, ReaderFollower {
   private let box = SecureContainer()
   private let picture = CALayer()
   private let over = DrawView()

@@ -59,6 +59,19 @@ export const DEFAULT_LIMITS = {
   chunksPerSecond: 16,
   /** Chunks per device and book per day, as a multiple of the book's size. */
   dailyBookFraction: 1.5,
+  /**
+   * Wrong passwords before a wait, per email (and per user for the password
+   * asked again) and per address, in this window. Locking an email out is
+   * the price: someone can make its owner wait, never guess the password.
+   */
+  passwordFailures: 5,
+  addressFailures: 30,
+  failureWindowMs: 15 * 60 * 1000,
+  /** Sessions and unanswered challenges kept per user; the oldest go first. */
+  maxSessionsPerUser: 20,
+  maxChallengesPerUser: 8,
+  /** Annotation backup kept per user (annotations.js). */
+  annotationBytesPerUser: 64 * 1024 * 1024,
 };
 
 /**
@@ -70,6 +83,7 @@ export const DEFAULT_LIMITS = {
  * 'require' (refuse devices that fail: emulators, unlocked bootloaders,
  * software keystores, other apps). `revoked`, `packages` and
  * `signatureDigests` go to verifyAttestation (attestation.js).
+ * `requireKeyImport`: an Android device must have a Keystore import key.
  */
 export function createApp({
   store,
@@ -90,6 +104,12 @@ export function createApp({
   safeBrowsingKey = null,
   /** fetch used for Safe Browsing (tests replace it). */
   linksFetch = globalThis.fetch,
+  /**
+   * Express `trust proxy`: behind a proxy, the hops to trust for the client's
+   * address (X-Forwarded-For). Otherwise every client has the proxy's address
+   * and the per-address login limit would hold them all up together.
+   */
+  trustProxy = false,
   now = () => Date.now(),
   limits = {},
   log = console.log,
@@ -102,11 +122,15 @@ export function createApp({
   const buckets = new Map(); // deviceId → { tokens, at }
   const daily = new Map(); // `${day}:${deviceId}:${bookId}` → chunks
   const challenges = new Map(); // challenge → { userId, expiresAt }
+  const failures = new Map(); // `email:…` | `user:…` | `ip:…` → { count, resetAt }
+  // Per user, oldest first: no one fills the server's memory by logging in in a loop.
+  const sessionsOf = new Map(); // userId → [tokenKey]
+  const challengesOf = new Map(); // userId → [challenge]
   const attestMode = attestation.mode ?? 'log';
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', false);
+  app.set('trust proxy', trustProxy);
   // Keep the raw body: its hash is part of the signature.
   const smallJson = express.json({ limit: '64kb', verify: (req, _res, buf) => (req.rawBody = buf) });
   // The annotation backup parses its own (larger) bodies.
@@ -181,10 +205,62 @@ export function createApp({
     seenNonces.set(seenKey, now() + 2 * L.clockSkewMs);
     return null;
   };
+  // Everything kept in memory ends: expired entries go, and so do the
+  // per-user lists, buckets back to full and other days' quotas.
   setInterval(() => {
     const t = now();
+    const today = new Date(t).toISOString().slice(0, 10);
     for (const [k, exp] of seenNonces) if (exp < t) seenNonces.delete(k);
+    for (const [k, s] of sessions) if (s.expiresAt < t) sessions.delete(k);
+    for (const [k, c] of challenges) if (c.expiresAt < t) challenges.delete(k);
+    for (const [k, f] of failures) if (f.resetAt < t) failures.delete(k);
+    for (const [k, b] of buckets) if (b.tokens + ((t - b.at) / 1000) * L.chunksPerSecond >= L.burstChunks) buckets.delete(k);
+    for (const k of daily.keys()) if (!k.startsWith(today)) daily.delete(k);
+    for (const [index, live] of [[sessionsOf, sessions], [challengesOf, challenges]]) {
+      for (const [userId, list] of index) {
+        const kept = list.filter((k) => live.has(k));
+        if (kept.length) index.set(userId, kept);
+        else index.delete(userId);
+      }
+    }
   }, 30_000).unref();
+
+  /** Adds `key` to the user's list in `index`, dropping the oldest beyond `max` from `map`. */
+  const keepLatest = (index, map, userId, key, max) => {
+    const list = (index.get(userId) ?? []).filter((k) => map.has(k));
+    list.push(key);
+    while (list.length > max) map.delete(list.shift());
+    index.set(userId, list);
+  };
+  const newSession = (userId) => {
+    const token = randomId(32);
+    const expiresAt = now() + L.sessionMs;
+    sessions.set(tokenKey(token), { userId, expiresAt });
+    keepLatest(sessionsOf, sessions, userId, tokenKey(token), L.maxSessionsPerUser);
+    return { token, expiresAt };
+  };
+
+  /* --- password attempts ------------------------------------------------------ */
+  // `keys`: [[key, max]]. Milliseconds to wait, 0 when a try is allowed.
+  const waitBeforeTrying = (keys) => {
+    let wait = 0;
+    for (const [k, max] of keys) {
+      const f = failures.get(k);
+      if (f && f.resetAt > now() && f.count >= max) wait = Math.max(wait, f.resetAt - now());
+    }
+    return wait;
+  };
+  const failedTry = (keys) => {
+    for (const [k] of keys) {
+      const f = failures.get(k);
+      if (!f || f.resetAt <= now()) failures.set(k, { count: 1, resetAt: now() + L.failureWindowMs });
+      else f.count++;
+    }
+  };
+  const tooManyTries = (res, wait) => {
+    res.set('Retry-After', String(Math.ceil(wait / 1000)));
+    return res.status(429).json({ error: 'too_many_attempts' });
+  };
 
   const requireDevice = (req, res, next) => {
     const device = db.devices[req.get('x-device-id') ?? ''];
@@ -208,16 +284,28 @@ export function createApp({
   };
 
   /* --- routes ---------------------------------------------------------------- */
-  app.post('/v1/auth/login', (req, res) => {
+  app.post('/v1/auth/login', async (req, res) => {
     const { email, password } = req.body ?? {};
-    const user = typeof email === 'string' && store.userByEmail(email);
-    if (!user || typeof password !== 'string' || !checkPassword(password, user.password)) {
-      return deny(res, `login failed for ${String(email)}`);
+    if (typeof email !== 'string' || email.length > 254 || typeof password !== 'string' || password.length > 1024) {
+      return deny(res, 'login: no email or password');
     }
-    const token = randomId(32);
-    const expiresAt = now() + L.sessionMs;
-    sessions.set(tokenKey(token), { userId: user.id, expiresAt });
-    res.json({ token, expiresAt });
+    const keys = [
+      [`email:${email.toLowerCase()}`, L.passwordFailures],
+      [`ip:${req.ip}`, L.addressFailures],
+    ];
+    const wait = waitBeforeTrying(keys);
+    if (wait) {
+      log(`login refused for ${maskEmail(email)}: too many attempts`);
+      return tooManyTries(res, wait);
+    }
+    const user = store.userByEmail(email);
+    // Same work with or without an account: the time does not tell.
+    if (!(await checkPassword(password, user?.password ?? null))) {
+      failedTry(keys);
+      return deny(res, `login failed for ${maskEmail(email)}`);
+    }
+    failures.delete(keys[0][0]);
+    res.json(newSession(user.id));
   });
 
   // A registered, non-revoked device gets a new session by signing with its
@@ -228,10 +316,7 @@ export function createApp({
     if (!device || device.revokedAt) return deny(res, 'device session: unknown or revoked device');
     const problem = verifyRequest(req, importPublicKey(device.signKey));
     if (problem) return deny(res, `device session: ${problem}`);
-    const token = randomId(32);
-    const expiresAt = now() + L.sessionMs;
-    sessions.set(tokenKey(token), { userId: device.userId, expiresAt });
-    res.json({ token, expiresAt });
+    res.json(newSession(device.userId));
   });
 
   app.post('/v1/auth/logout', requireSession, (req, res) => {
@@ -243,20 +328,31 @@ export function createApp({
   app.get('/v1/attestation/challenge', requireSession, (req, res) => {
     const challenge = crypto.randomBytes(32).toString('base64');
     challenges.set(challenge, { userId: req.userId, expiresAt: now() + 5 * 60_000 });
+    keepLatest(challengesOf, challenges, req.userId, challenge, L.maxChallengesPerUser);
     res.json({ challenge, mode: attestMode, platform: platformIntegrity.mode });
   });
 
   // Adding or removing a device takes the password again: a stolen session
   // alone must not register the thief's keys (and so get the book's key
   // wrapped for them), nor revoke the owner's phone to make room.
-  const passwordAgain = (req) => {
+  // Counted like logins: a stolen session does not get to guess the password here.
+  // 'ok', 'wrong' or the milliseconds to wait.
+  const passwordAgain = async (req) => {
     const user = Object.hasOwn(db.users, req.userId) ? db.users[req.userId] : null;
     const password = req.body?.password;
-    return Boolean(user) && typeof password === 'string' && checkPassword(password, user.password);
+    if (!user || typeof password !== 'string' || password.length > 1024) return 'wrong';
+    const keys = [[`user:${user.id}`, L.passwordFailures]];
+    const wait = waitBeforeTrying(keys);
+    if (wait) return wait;
+    if (await checkPassword(password, user.password)) return 'ok';
+    failedTry(keys);
+    return 'wrong';
   };
 
   app.post('/v1/devices', requireSession, async (req, res) => {
-    if (!passwordAgain(req)) {
+    const again = await passwordAgain(req);
+    if (typeof again === 'number') return tooManyTries(res, again);
+    if (again !== 'ok') {
       store.alert({ type: 'device_without_password', userId: req.userId });
       return res.status(403).json({ error: 'password_required' });
     }
@@ -319,7 +415,11 @@ export function createApp({
         const opts = { challenge: att.challenge, revoked: attestation.revoked, packages: attestation.packages, signatureDigests: attestation.signatureDigests };
         const sign = verifyAttestation(att.signChain ?? [], { ...opts, publicKey: signKey });
         const wrap = verifyAttestation(att.wrapChain ?? [], { ...opts, publicKey: wrapKey });
-        const imp = importKey ? verifyAttestation(att.importChain ?? [], { ...opts, publicKey: importKey }) : { ok: true, problems: [] };
+        // Without an import key, content keys come wrapped to the RSA key and
+        // are unwrapped into the app's memory: a policy may refuse that.
+        const imp = importKey
+          ? verifyAttestation(att.importChain ?? [], { ...opts, publicKey: importKey })
+          : { ok: !attestation.requireKeyImport, problems: attestation.requireKeyImport ? ['missing: content keys would be unwrapped in app memory'] : [] };
         checked = {
           ...sign,
           ok: sign.ok && wrap.ok && imp.ok,
@@ -353,10 +453,14 @@ export function createApp({
 
   // Revoking: with the password, or signed by another of this user's devices
   // (a phone that replaced the one revoked).
-  app.delete('/v1/devices/:id', requireSession, (req, res) => {
+  app.delete('/v1/devices/:id', requireSession, async (req, res) => {
     const signer = Object.hasOwn(db.devices, req.get('x-device-id') ?? '') ? db.devices[req.get('x-device-id')] : null;
     const bySigner = signer && !signer.revokedAt && signer.userId === req.userId && !verifyRequest(req, importPublicKey(signer.signKey));
-    if (!bySigner && !passwordAgain(req)) return res.status(403).json({ error: 'password_required' });
+    if (!bySigner) {
+      const again = await passwordAgain(req);
+      if (typeof again === 'number') return tooManyTries(res, again);
+      if (again !== 'ok') return res.status(403).json({ error: 'password_required' });
+    }
     const device = Object.hasOwn(db.devices, req.params.id) ? db.devices[req.params.id] : null;
     if (!device || device.userId !== req.userId) return res.sendStatus(404);
     device.revokedAt = now();
@@ -518,7 +622,7 @@ export function createApp({
     fs.createReadStream(store.sealedPath(book.id), { start, end: start + length - 1 }).pipe(res);
   });
 
-  mountAnnotations(app, { store, requireSession, now });
+  mountAnnotations(app, { store, requireSession, now, maxBytesPerUser: L.annotationBytesPerUser });
   mountAI(app, { store, requireSession, now, ai, log });
   mountLinks(app, { store, requireSession, now, safeBrowsingKey, fetch: linksFetch, log, adminRouterHook: (f) => admin && f(admin) });
 

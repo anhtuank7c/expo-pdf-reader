@@ -21,8 +21,9 @@ npm test --workspace server                   # 83 tests: DRM, device trust, ann
 | `MASTER_KEYS`, `ACTIVE_MASTER_KEY` | Master keys that wrap the books' content keys, `{"id":"<base64 32 bytes>"}` | `data/master-keys.json` |
 | `LICENSE_SIGNING_KEY` | ECDSA P-256 private key (PEM) that signs licenses | `data/license-signing-key.pem` |
 | `GOOGLE_SAFE_BROWSING_KEY` | Google Safe Browsing for link checks (only hash prefixes are sent) | none: block list only |
-| `ANTHROPIC_API_KEY` | Claude API key of the AI assistant (`AI=off` to turn it off, `AI_DAILY_LIMIT` per user) | none: the assistant answers 503 |
+| `ANTHROPIC_API_KEY` | Claude API key of the AI assistant (`AI=off` to turn it off; per day `AI_DAILY_LIMIT` questions and `AI_DAILY_BUDGET_USD` per user, default 100 and $2, `AI_SERVER_DAILY_BUDGET_USD` for everyone, default $100) | none: the assistant answers 503 |
 | `ADMIN_TOKENS` | Comma-separated tokens for `/admin` | `data/admin-token.txt` |
+| `TRUST_PROXY` | Behind a proxy: hops to trust (or `loopback`) for the client's address, which the login limits count | not trusted |
 
 The server prints a warning whenever it uses a demo fallback. Outside the demo, keep them in a secret manager, or better, replace the master keys with a KMS (below).
 
@@ -99,20 +100,20 @@ The license carries `re•••@example.test · <license id prefix>`, and the r
 
 Five layers on top of the DRM above, each with an environment switch so a deployment can start in `log` (record and alert) and move to `require` (refuse) once it knows its users' devices.
 
-### 1. Key attestation (`ATTESTATION=off|log|require`, default `log`)
+### 1. Key attestation (`ATTESTATION=off|log|require`, default `log`, `require` with `NODE_ENV=production`)
 
 The app generates its keys with the server's one-time challenge (`GET /v1/attestation/challenge`), in StrongBox when the phone has it, otherwise the TEE, and sends their certificate chains. The server checks, with its own DER reader and no dependency:
 
 - the chain leads to one of Google's attestation roots (`src/attestation-roots.json`), and no certificate is in Google's revocation list (`data/attestation-status.json`, refreshed daily);
 - the leaf attests the key being registered, with our challenge, in secure hardware (TEE or StrongBox, not software);
 - the device is locked with a verified boot (root of trust), and its security patch level;
-- the app: `ATTEST_PACKAGES` (package names) and `ATTEST_CERT_DIGESTS` (SHA-256 of the signing certificates), comma-separated.
+- the app: `ATTEST_PACKAGES` (package names) and `ATTEST_CERT_DIGESTS` (SHA-256 of the signing certificates), comma-separated. `require` refuses to start without both: any app on a genuine phone would pass.
 
 The result is kept on the device record (`GET /admin/devices`). In `require` mode, a device that fails cannot register, and one registered earlier gets no license (403 `device_not_trusted`). Measured: the Redmi Note 8 Pro attests its keys in the TEE, and is refused because its bootloader is unlocked.
 
 ### 2. Content keys never in the app (Android 9+)
 
-The device registers a third key, an RSA `PURPOSE_WRAP_KEY` key in the Keystore. The license then carries the content key as a `SecureKeyWrapper` (`src/securekey.js`): the AES key encrypted with an ephemeral AES key, itself wrapped with RSA-OAEP (SHA-256, MGF1-SHA-1), with an authorization list that only allows AES-256-GCM decryption. The Keystore unwraps and imports it itself (`WrappedKeyEntry`): the book key exists only inside secure hardware, and the app decrypts chunks with a key handle it cannot read. Older devices fall back to the RSA-wrapped key of the DRM above. Measured: importing the key takes 30 to 37 ms, once per book.
+The device registers a third key, an RSA `PURPOSE_WRAP_KEY` key in the Keystore. The license then carries the content key as a `SecureKeyWrapper` (`src/securekey.js`): the AES key encrypted with an ephemeral AES key, itself wrapped with RSA-OAEP (SHA-256, MGF1-SHA-1), with an authorization list that only allows AES-256-GCM decryption. The Keystore unwraps and imports it itself (`WrappedKeyEntry`): the book key exists only inside secure hardware, and the app decrypts chunks with a key handle it cannot read. Older devices fall back to the RSA-wrapped key of the DRM above; `ATTEST_REQUIRE_KEY_IMPORT=1` counts a device without an import key as failing attestation, so that a modified app cannot skip it to get keys it unwraps in memory. Measured: importing the key takes 30 to 37 ms, once per book.
 
 ### 3. Tampering signals and obfuscation (`INTEGRITY=log|require`, default `log`)
 
@@ -187,11 +188,12 @@ What it does not stop: a determined attacker who defeats the checks on their own
 ## Reader API
 
 ```
-POST   /v1/auth/login                  { email, password } → { token, expiresAt }      session: 1 h
+POST   /v1/auth/login                  { email, password } → { token, expiresAt }      session: 1 h, 20 per user; 429 too_many_attempts
+                                       after 5 wrong passwords for an email (or 30 from an address) in 15 min
 POST   /v1/auth/device       signed     a new session for a registered device, no password (expired session, server restart)
 POST   /v1/auth/logout
 GET    /v1/attestation/challenge       one-time challenge (5 min) → { challenge, mode, platform }
-POST   /v1/devices          signed     { password, name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   max 3; the password again (403 password_required without it); `replaces`: this user's device revoked once the new keys are accepted
+POST   /v1/devices          signed     { password, name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   max 3; the password again (403 password_required without it, counted like logins); `replaces`: this user's device revoked once the new keys are accepted
 DELETE /v1/devices/:id               { password } or signed by another device of the user → revokes the device and its licenses
 GET    /v1/license-key                 public key that signs licenses
 GET    /v1/books                       the books the user may read, with their kind and rental end
@@ -202,10 +204,11 @@ POST   /v1/links/check                 { url } → { verdict: safe | malicious |
                                        Safe Browsing v5 (hash prefixes only; src/links.js)
 POST   /v1/ai/ask                      { task, pages: [{ page, text } | { page, image }], question?, selection?, history?, bookId? }
                                        → { answer, refused, model, usage, costUsd }: the reading assistant (src/ai.js; 403 ai_not_allowed,
-                                       429 ai_daily_limit, 503 when not set up)
+                                       429 ai_daily_limit (questions or dollars), 429 ai_busy (one question at a time), 503 when not set up
+                                       or the server's daily budget is spent)
 POST   /v1/annotations/sync            { since, sentAt, annotations, progress } → { now, annotations, progress, refused }: highlights, notes, handwriting,
                                        bookmarks and reading progress of the user; the newer updatedAt wins, deletions are tombstones,
-                                       pages read on any device stay read; kept whole or refused; sentAt: the clock of
+                                       pages read on any device stay read; kept whole or refused, 64 MB per user; sentAt: the clock of
                                        the device, allowed for when it is off (src/annotations.js)
 GET    /v1/books/:id/chunks?from&count signed + X-License-Id → sealed chunks (count ≤ 8)
 ```
@@ -233,8 +236,8 @@ Device keys, generated on the phone:
 
 ## Before production
 
-- HTTPS only, with certificate pinning in the app, and the server behind a proxy that sets the client IP for rate limits.
-- A KMS for the master keys and the license signing key; records in a database; sealed books in object storage.
+- HTTPS only, with certificate pinning in the app, and the server behind a proxy that sets the client IP for rate limits (`TRUST_PROXY`).
+- A KMS for the master keys and the license signing key; records in a database (this sample rewrites `db.json` whole, at most once per 200 ms); sealed books in object storage.
 - Admin access through your SSO instead of static tokens, and the audit log shipped somewhere append-only.
 - Sessions, nonces and rate-limit counters in a shared store (Redis) when there is more than one server process.
 - `ATTESTATION=require`, `INTEGRITY=require` and `PLATFORM_INTEGRITY=require` once the alerts show what your users' devices look like.

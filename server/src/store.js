@@ -7,6 +7,21 @@ import path from 'node:path';
 
 import { DEFAULT_GRANT } from './licenses.js';
 
+const SAVE_DELAY_MS = 200;
+/** Stores with changes not yet written: written when the process exits. */
+const unsaved = new Set();
+process.on('exit', () => {
+  for (const flush of unsaved) later(flush);
+});
+/** A write that was put off: its folder may be gone by then (a test that cleaned up). */
+function later(flush) {
+  try {
+    flush();
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+}
+
 export function createStore(dir) {
   fs.mkdirSync(path.join(dir, 'books'), { recursive: true });
   const file = path.join(dir, 'db.json');
@@ -19,16 +34,31 @@ export function createStore(dir) {
       db.entitlements[userId] = Object.fromEntries(value.map((bookId) => [bookId, { ...DEFAULT_GRANT, grantedAt: 0 }]));
     }
   }
-  const save = () => {
+  // Every change asks for a save, and the whole file is rewritten: calls in
+  // the same moment share one write, a fraction of a second later, so a burst
+  // of requests is not a burst of full rewrites. flush() writes now; a
+  // process that exits writes what is pending.
+  let pending = null;
+  const flush = () => {
+    if (pending) clearTimeout(pending);
+    pending = null;
+    unsaved.delete(flush);
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
     fs.renameSync(tmp, file);
+  };
+  const save = () => {
+    if (pending) return;
+    pending = setTimeout(() => later(flush), SAVE_DELAY_MS);
+    pending.unref();
+    unsaved.add(flush);
   };
 
   return {
     dir,
     db,
     save,
+    flush,
     sealedPath: (bookId) => path.join(dir, 'books', `${bookId}.sealed`),
     tmpDir() {
       const t = path.join(dir, 'tmp');

@@ -13,7 +13,9 @@ import Security
 ///    certificate, its issuer, and whether it was valid at signing time;
 ///  - trust: whether the chain leads to a trusted root: those of iOS, plus the
 ///    roots the app passes (Vietnamese CAs chain up to the national root,
-///    which iOS does not ship).
+///    which iOS does not ship); the signer's certificate is meant for signing
+///    (key usage, extended key usage: a web server's certificate is not); and
+///    the digest is not SHA-1. `untrusted` says which failed.
 ///
 /// Not checked: revocation (OCSP, CRL) and timestamps.
 enum PdfSignatures {
@@ -163,6 +165,11 @@ enum PdfSignatures {
     // When: the signed attribute, else /M of the signature dictionary.
     let at = signingTime ?? f.time
     let chain = chainOf(signer, certs)
+    let untrusted: String? =
+      !trusted(signer, certs, roots, at) ? "issuer"
+      : !signer.forSigning ? "usage"
+      : hash == .sha1 || algorithm.hash == .sha1 || (attrs == nil && eContent != nil) ? "sha1"
+      : nil
     let subject = try names(signer.subject.raw)
     let issuer = try names(signer.issuer.raw)
     let revisionEnd = range[2] + range[3]
@@ -184,11 +191,12 @@ enum PdfSignatures {
       "validFrom": signer.notBefore,
       "validTo": signer.notAfter,
       "chain": try chain.map { try names($0.subject.raw)["CN"] ?? rfc2253($0.subject) },
-      "trusted": trusted(signer, certs, roots, at),
+      "trusted": untrusted == nil,
       "digest": hash.rawValue,
       "algorithm": algorithm.name,
     ]
     if !problems.isEmpty { out["problem"] = problems.joined(separator: "; ") }
+    out["untrusted"] = untrusted
     out["signingTime"] = at
     out["issuer"] = issuer["CN"] ?? issuer["O"]
     if let at { out["certificateValidAtSigning"] = at >= signer.notBefore && at <= signer.notAfter }
@@ -300,6 +308,12 @@ enum PdfSignatures {
     let notAfter: Double
     let isEc: Bool
     let keyId: [UInt8]?
+    /// Key usage, when present, has digitalSignature or nonRepudiation; extended
+    /// key usage, when present, names a signing purpose (any, e-mail, document
+    /// signing), or client authentication without server authentication:
+    /// Vietnamese signing tokens often say only clientAuth, a web server's
+    /// certificate says serverAuth.
+    let forSigning: Bool
     private let tbs: [UInt8]
     private let sigAlg: Der.El
     private let signature: [UInt8]
@@ -327,11 +341,33 @@ enum PdfSignatures {
       notAfter = to
       isEc = try t.at(v + 5).at(0).at(0).oid() == "1.2.840.10045.2.1"
       var id: [UInt8]?
-      for x in try t.child(3)?.at(0).children() ?? [] where try x.at(0).oid() == "2.5.29.14" {
-        if let v = try x.children().last?.value { id = try Der.parse(v).value }
+      var usageOk = true
+      var eku: [String]?
+      for x in try t.child(3)?.at(0).children() ?? [] {
+        guard let v = try x.children().last?.value else { continue }
+        switch try x.at(0).oid() {
+        case "2.5.29.14": id = try Der.parse(v).value
+        case "2.5.29.15":
+          // BIT STRING: unused bits, then digitalSignature (0x80), nonRepudiation (0x40), …
+          let bits = try Der.parse(v).value
+          usageOk = bits.count > 1 && bits[1] & 0xC0 != 0
+        case "2.5.29.37": eku = try Der.parse(v).children().map { $0.oid() }
+        default: break
+        }
       }
       keyId = id
+      forSigning = usageOk && eku.map { e in
+        e.contains { Cert.signingPurposes.contains($0) } || (e.contains("1.3.6.1.5.5.7.3.2") && !e.contains("1.3.6.1.5.5.7.3.1"))
+      } ?? true
     }
+
+    static let signingPurposes: Set<String> = [
+      "2.5.29.37.0", // any
+      "1.3.6.1.5.5.7.3.4", // e-mail protection
+      "1.3.6.1.5.5.7.3.36", // document signing (RFC 9336)
+      "1.2.840.113583.1.1.5", // Adobe Authentic Documents Trust
+      "1.3.6.1.4.1.311.10.3.12", // Microsoft document signing
+    ]
 
     /// A key that does not fit the algorithm is an error, as it is for java.security.
     fileprivate func verifies(_ signature: [UInt8], digest: [UInt8], _ a: Algorithm) throws -> Bool {

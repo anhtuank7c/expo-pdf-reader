@@ -24,9 +24,12 @@ import java.util.TimeZone
  *    revisions were appended (further signatures, or changes);
  *  - the signer: name, organization, tax code (MST) or ID (CCCD) from the
  *    certificate, its issuer, and whether it was valid at signing time;
- *  - trust: whether the chain leads to a trusted root: the Android system
- *    roots, plus the roots the app passes (Vietnamese CAs chain up to the
- *    national root, which Android does not ship).
+ *  - trust: whether the chain leads to a trusted root: the roots Android
+ *    ships (not those a user installed, which anyone can be talked into),
+ *    plus the roots the app passes (Vietnamese CAs chain up to the national
+ *    root, which Android does not ship); the signer's certificate is meant
+ *    for signing (key usage, extended key usage: a web server's certificate
+ *    is not); and the digest is not SHA-1. `untrusted` says which failed.
  *
  * Not checked: revocation (OCSP, CRL) and timestamps.
  */
@@ -143,7 +146,12 @@ object PdfSignatures {
     val at = signingTime ?: pdfTime?.toLong()
     val validAtSigning = at?.let { !Date(it).before(signer.notBefore) && !Date(it).after(signer.notAfter) }
     val chain = chainOf(signer, certs)
-    val trusted = trusted(signer, certs, trustedRoots, at)
+    val untrusted = when {
+      !trusted(signer, certs, trustedRoots, at) -> "issuer"
+      !forSigning(signer) -> "usage"
+      hashName == "SHA-1" || algorithm.startsWith("SHA1") || eContent != null && attrs == null -> "sha1"
+      else -> null
+    }
     val subject = names(signer.subjectX500Principal.encoded)
     val issuer = names(signer.issuerX500Principal.encoded)
     val revisionEnd = range[2].toLong() + range[3]
@@ -168,7 +176,8 @@ object PdfSignatures {
       "validTo" to signer.notAfter.time.toDouble(),
       "certificateValidAtSigning" to validAtSigning,
       "chain" to chain.map { names(it.subjectX500Principal.encoded)["CN"] ?: it.subjectX500Principal.name },
-      "trusted" to trusted,
+      "trusted" to (untrusted == null),
+      "untrusted" to untrusted,
       "digest" to hashName,
       "algorithm" to algorithm,
     )
@@ -265,8 +274,9 @@ object PdfSignatures {
 
   private val systemRoots: List<X509Certificate> by lazy {
     try {
+      // "system:…" are the roots Android ships; "user:…" were installed on the phone.
       val ks = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
-      ks.aliases().toList().mapNotNull { ks.getCertificate(it) as? X509Certificate }
+      ks.aliases().toList().filter { it.startsWith("system:") }.mapNotNull { ks.getCertificate(it) as? X509Certificate }
     } catch (_: Exception) {
       emptyList()
     }
@@ -313,6 +323,33 @@ object PdfSignatures {
     }
     return climb(listOf(leaf))
   }
+
+  /**
+   * The certificate may sign documents. Key usage, when present, has
+   * digitalSignature or nonRepudiation. Extended key usage, when present,
+   * names a signing purpose (any, e-mail, document signing), or client
+   * authentication without server authentication: Vietnamese signing tokens
+   * often say only clientAuth, a web server's certificate says serverAuth.
+   */
+  private fun forSigning(c: X509Certificate): Boolean {
+    val ku = c.keyUsage
+    if (ku != null && !ku.getOrElse(0) { false } && !ku.getOrElse(1) { false }) return false
+    val eku = try {
+      c.extendedKeyUsage
+    } catch (_: Exception) {
+      return false
+    } ?: return true
+    if (eku.any { it in SIGNING_PURPOSES }) return true
+    return "1.3.6.1.5.5.7.3.2" in eku && "1.3.6.1.5.5.7.3.1" !in eku
+  }
+
+  private val SIGNING_PURPOSES = setOf(
+    "2.5.29.37.0", // any
+    "1.3.6.1.5.5.7.3.4", // e-mail protection
+    "1.3.6.1.5.5.7.3.36", // document signing (RFC 9336)
+    "1.2.840.113583.1.1.5", // Adobe Authentic Documents Trust
+    "1.3.6.1.4.1.311.10.3.12", // Microsoft document signing
+  )
 
   /** A certificate authority. Version 1 certificates cannot say so: only old roots are. */
   private fun mayIssue(c: X509Certificate) =

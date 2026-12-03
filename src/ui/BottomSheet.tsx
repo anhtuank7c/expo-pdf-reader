@@ -16,6 +16,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { SecureArea } from '../index';
 import { useStrings } from './strings';
 
 /** How far the sheet shows when a tall sheet opens: a part of the screen. */
@@ -85,6 +86,12 @@ export type BottomSheetProps = {
    * near its bottom needs it. The screen then handles the back button.
    */
   inline?: boolean;
+  /**
+   * The reader whose book the sheet shows (search results, answers): on iOS a
+   * sheet is a window of its own, kept out of screenshots like the reader
+   * when its book forbids them (SecureArea).
+   */
+  secureReader?: number;
   /** Over the sheet, in its window (a toast). */
   overlay?: ReactNode;
   children: ReactNode;
@@ -95,7 +102,7 @@ export type BottomSheetProps = {
  * (or flick) to close; a list inside scrolls first and hands the drag over to
  * the sheet once it is back at its top. Clear of the safe area and the keyboard.
  */
-export function BottomSheet({ visible, onClose, color, handleColor, insets, tall: tallNow = false, scroll: scrollNow = false, fit = false, inline = false, overlay, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, color, handleColor, insets, tall: tallNow = false, scroll: scrollNow = false, fit = false, inline = false, secureReader, overlay, children }: BottomSheetProps) {
   const T = useStrings();
   const [mounted, setMounted] = useState(visible);
   // What was in the sheet, and its shape, kept while it slides away: a sheet that
@@ -407,7 +414,13 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   if (inline) return mounted ? <View style={styles.layer}>{host}</View> : null;
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      {host}
+      {secureReader ? (
+        <SecureArea reader={secureReader} style={styles.secure}>
+          {host}
+        </SecureArea>
+      ) : (
+        host
+      )}
     </Modal>
   );
 }
@@ -444,6 +457,7 @@ export function SheetScroll({ children, ...props }: ScrollViewProps & { children
 
 const styles = StyleSheet.create({
   host: { flex: 1, justifyContent: 'flex-end' },
+  secure: { flex: 1 },
   layer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, elevation: 30 },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.35)' },
   sheet: {

@@ -12,7 +12,8 @@
 // device stay read: whoever lacks some of them is told, the sender included.
 // `refused` names what was not kept (annotation ids, and "progress:<doc>"), so
 // that the app does not take it for backed up. Reasons: invalid, too_large,
-// other_document, full. An item is kept whole or refused, never cut.
+// other_document, full (MAX_BYTES_PER_USER and the counts below). An item is
+// kept whole or refused, never cut.
 //
 // `sentAt` is the caller's clock. When it is off, the times the caller sends
 // are put on the server's clock, and those it gets on its own: a device whose
@@ -23,6 +24,12 @@ const KINDS = new Set(['highlight', 'note', 'ink', 'bookmark']);
 const MAX_BATCH = 500;
 const MAX_ITEM_BYTES = 256 * 1024;
 const MAX_ITEMS_PER_USER = 50_000;
+/**
+ * What one user may keep in all (annotations and progress, as stored): the
+ * item count alone allowed 50 000 × 256 KiB, about 12.8 GB.
+ */
+export const MAX_BYTES_PER_USER = 64 * 1024 * 1024;
+const MAX_DOCS_PER_USER = 10_000;
 /** A smaller difference may be the time the request took. */
 const MIN_SKEW = 30_000;
 /** How far ahead of the server's clock a time can be kept. */
@@ -57,8 +64,9 @@ function cleanAnnotation(a) {
     updatedAt,
     deleted,
   };
-  if (JSON.stringify(item).length <= MAX_ITEM_BYTES) return item;
-  return item.deleted ? { ...item, rects: [], text: '', note: '', ink: null } : 'too_large';
+  // A deletion keeps nothing of what it deletes: it takes no room in the backup.
+  if (item.deleted) return { ...item, rects: [], text: '', note: '', ink: null };
+  return JSON.stringify(item).length <= MAX_ITEM_BYTES ? item : 'too_large';
 }
 
 function cleanProgress(p) {
@@ -79,9 +87,24 @@ function unionRead(a, b) {
   return out.toString('base64');
 }
 
-export function mountAnnotations(app, { store, requireSession, now }) {
+const sizeOf = (x) => (x ? Buffer.byteLength(JSON.stringify(x)) : 0);
+
+export function mountAnnotations(app, { store, requireSession, now, maxBytesPerUser = MAX_BYTES_PER_USER }) {
   const db = store.db;
   db.annotations ??= {};
+  // Bytes kept per user, counted once per process, then kept up to date.
+  const bytes = new Map();
+  const bytesOf = (userId, mine) => {
+    if (!bytes.has(userId)) bytes.set(userId, [...Object.values(mine.items), ...Object.values(mine.progress)].reduce((n, x) => n + sizeOf(x), 0));
+    return bytes.get(userId);
+  };
+  /** Puts `next` in place of `old`, unless that takes the user past the quota (a deletion always fits). */
+  const fits = (userId, mine, old, next, shrinking) => {
+    const used = bytesOf(userId, mine) - sizeOf(old) + sizeOf(next);
+    if (used > maxBytesPerUser && !shrinking) return false;
+    bytes.set(userId, used);
+    return true;
+  };
   let lastStamp = 0;
   // Strictly increasing, so `since` never misses two changes in the same millisecond.
   const stamp = () => (lastStamp = Math.max(now(), lastStamp + 1));
@@ -132,7 +155,12 @@ export function mountAnnotations(app, { store, requireSession, now }) {
         if (!a.deleted) refuse(a.id, 'full');
         continue;
       }
-      mine.items[a.id] = { ...a, serverAt: stamp() };
+      const next = { ...a, serverAt: stamp() };
+      if (!fits(req.userId, mine, old, next, a.deleted || sizeOf(next) <= sizeOf(old))) {
+        refuse(a.id, 'full');
+        continue;
+      }
+      mine.items[a.id] = next;
       touched.add(a.id);
       accepted++;
     }
@@ -144,17 +172,29 @@ export function mountAnnotations(app, { store, requireSession, now }) {
       }
       p.updatedAt = onServersClock(p.updatedAt);
       const old = mine.progress[p.doc];
+      if (!old && Object.keys(mine.progress).length >= MAX_DOCS_PER_USER) {
+        refuse(`progress:${p.doc}`, 'full');
+        continue;
+      }
       const read = unionRead(old?.read, p.read);
       if (read !== unionRead('', p.read)) tell.add(p.doc);
       if (old && old.updatedAt >= p.updatedAt) {
         // Older position, but its pages still count as read.
         if (read !== old.read) {
-          mine.progress[p.doc] = { ...old, read, serverAt: stamp() };
-          merged = true;
+          const next = { ...old, read, serverAt: stamp() };
+          if (fits(req.userId, mine, old, next)) {
+            mine.progress[p.doc] = next;
+            merged = true;
+          } else refuse(`progress:${p.doc}`, 'full');
         }
         continue;
       }
-      mine.progress[p.doc] = { ...p, read, serverAt: stamp() };
+      const next = { ...p, read, serverAt: stamp() };
+      if (!fits(req.userId, mine, old, next)) {
+        refuse(`progress:${p.doc}`, 'full');
+        continue;
+      }
+      mine.progress[p.doc] = next;
       touched.add(`progress:${p.doc}`);
       accepted++;
     }

@@ -346,6 +346,10 @@ public class PdfReaderModule: Module {
       Prop("reader") { (v: PdfPageImage, x: Int) in v.setReader(x) }
       Prop("page") { (v: PdfPageImage, x: Int) in v.setPage(x) }
     }
+    View(SecureArea.self) {
+      ViewName("ExpoPdfSecureArea")
+      Prop("reader") { (v: SecureArea, x: Int) in v.setReader(x) }
+    }
     View(PdfCover.self) {
       ViewName("ExpoPdfCover")
       Events("onShown")

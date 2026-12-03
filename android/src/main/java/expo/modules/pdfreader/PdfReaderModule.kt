@@ -564,6 +564,10 @@ class PdfReaderModule : Module() {
   private fun nativeMb() = Debug.getNativeHeapAllocatedSize() / 1048576.0
 
   private fun benchmark(source: String, options: Map<String, Any?>, prepared: RangeSource? = null): Map<String, Any?> {
+    // A protected book leaves no picture of its pages in the cache (readable
+    // in a backup or on a rooted phone) and nothing about it in the log.
+    val sealed = prepared is SealedRangeSource
+    if (sealed) appContext.reactContext?.cacheDir?.let { dir -> listOf("page-0.png", "tile-0.png").forEach { File(dir, it).delete() } }
     val screenWidth = (options["width"] as? Number)?.toInt() ?: 1080
     val headers = (options["headers"] as? Map<*, *>)?.entries
       ?.associate { it.key.toString() to it.value.toString() } ?: emptyMap()
@@ -611,7 +615,7 @@ class PdfReaderModule : Module() {
         val code = Pdfium.renderTile(handle, index, bitmap, 0, 0, w, h, 0)
         val took = ms(start)
         peakNative = maxOf(peakNative, nativeMb())
-        if (index == 0) savePng(bitmap, "page-0.png")?.let { result["firstPageUri"] = it }
+        if (index == 0 && !sealed) savePng(bitmap, "page-0.png")?.let { result["firstPageUri"] = it }
         bitmap.recycle()
         mapOf(
           "page" to index, "width" to w, "height" to h, "ms" to took, "code" to code,
@@ -639,7 +643,7 @@ class PdfReaderModule : Module() {
         val start = now()
         Pdfium.renderTile(handle, 0, tile, pageW / 2 - 256, pageH / 2 - 256, pageW, pageH, 0)
         result["tile4xMs"] = ms(start)
-        savePng(tile, "tile-0.png")?.let { result["tileUri"] = it }
+        if (!sealed) savePng(tile, "tile-0.png")?.let { result["tileUri"] = it }
         tile.recycle()
       }
 
@@ -667,7 +671,7 @@ class PdfReaderModule : Module() {
       Pdfium.close(handle)
       range?.close()
     }
-    Log.i("ExpoPdfReader", "benchmark $source: $result")
+    if (!sealed) Log.i("ExpoPdfReader", "benchmark $source: $result")
     return result
   }
 

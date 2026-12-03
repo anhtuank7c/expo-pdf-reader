@@ -9,9 +9,13 @@
 // a JPEG of the page otherwise (scans), which the model reads as an image. The
 // API key stays here, never in the app. For a book of this server the grant
 // must allow it (`allowAI`, off by default): its pages leave the device, go
-// through this server, to the model. A daily limit per user keeps costs
-// bounded, and usage is recorded per user and day (GET /admin/ai/usage).
+// through this server, to the model. Costs are bounded per day in dollars,
+// per user and for the whole server, besides the number of questions: one
+// question about 40 pages can cost what a hundred short ones do. A user asks
+// one question at a time. Usage is recorded per user and day (GET /admin/ai/usage).
 import express from 'express';
+
+import { grantActive } from './licenses.js';
 
 export const AI_MODEL = 'claude-opus-5-5';
 const MAX_PAGES = 40;
@@ -20,6 +24,10 @@ const MAX_IMAGE_BASE64 = 3_000_000;
 const MAX_TEXT = 400_000;
 const MAX_QUESTION = 2_000;
 const MAX_HISTORY = 10;
+const MAX_TOKENS = 16000;
+/** Dollars a day, estimated from the usage the API reports (PRICE). */
+export const AI_DAILY_BUDGET_USD = 2;
+export const AI_SERVER_DAILY_BUDGET_USD = 100;
 // Claude Opus 5.5, per million tokens: an estimate for the usage report.
 const PRICE = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 };
 
@@ -132,9 +140,13 @@ export function mountAI(app, { store, requireSession, now, ai, log = console.log
   const db = store.db;
   db.aiUsage ??= {};
   const limit = ai?.dailyLimit ?? 100;
+  const budget = ai?.dailyBudgetUsd ?? AI_DAILY_BUDGET_USD;
+  const serverBudget = ai?.serverDailyBudgetUsd ?? AI_SERVER_DAILY_BUDGET_USD;
+  const asking = new Set(); // users with a question in progress
 
   const day = () => new Date(now()).toISOString().slice(0, 10);
   const usageOf = (userId) => ((db.aiUsage[userId] ??= {})[day()] ??= { requests: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 });
+  const spentToday = () => Object.values(db.aiUsage).reduce((sum, days) => sum + (days[day()]?.costUsd ?? 0), 0);
 
   app.post('/v1/ai/ask', requireSession, express.json({ limit: '40mb' }), async (req, res) => {
     if (!ai?.client) return res.status(503).json({ error: 'ai_not_configured', message: 'The AI assistant is not set up on this server' });
@@ -144,12 +156,18 @@ export function mountAI(app, { store, requireSession, now, ai, log = console.log
     // A book of this server: only if its grant allows the assistant.
     if (body.bookId != null) {
       const g = store.grantOf(req.userId, String(body.bookId));
-      if (!g || (g.expiresAt != null && g.expiresAt < now())) return res.status(403).json({ error: 'no_access' });
+      if (!grantActive(g, now()) || (g.expiresAt != null && g.expiresAt < now())) return res.status(403).json({ error: 'no_access' });
       if (g.allowAI !== true) return res.status(403).json({ error: 'ai_not_allowed', message: 'The publisher does not allow the AI assistant on this book' });
     }
 
     const used = usageOf(req.userId);
     if (used.requests >= limit) return res.status(429).json({ error: 'ai_daily_limit', message: `At most ${limit} questions a day`, limit });
+    if (used.costUsd >= budget) return res.status(429).json({ error: 'ai_daily_limit', message: 'The assistant’s daily allowance is used up', limit });
+    if (spentToday() >= serverBudget) {
+      log(`ai: the server's daily budget ($${serverBudget}) is used up`);
+      return res.status(503).json({ error: 'ai_busy', message: 'The AI service is busy, try again later' });
+    }
+    if (asking.has(req.userId)) return res.status(429).json({ error: 'ai_busy', message: 'Wait for the answer to the previous question' });
 
     const built = buildContent(body);
     if (built.error) return res.status(400).json({ error: 'bad_request', message: built.error });
@@ -178,10 +196,11 @@ export function mountAI(app, { store, requireSession, now, ai, log = console.log
     }
 
     used.requests++;
+    asking.add(req.userId);
     try {
       const stream = ai.client.beta.messages.stream({
         model: ai.model ?? AI_MODEL,
-        max_tokens: 16000,
+        max_tokens: MAX_TOKENS,
         output_config: { effort: ai.effort ?? 'medium', ...(task === 'ask' ? { format: ANSWER_FORMAT } : {}) },
         // If the model declines, the API retries on a fallback model in the same call.
         betas: ['server-side-fallback-2026-07-01'],
@@ -241,6 +260,8 @@ export function mountAI(app, { store, requireSession, now, ai, log = console.log
       // No HTTP status: the client never reached the API (no credentials set up, or no network).
       if (status == null) return res.status(503).json({ error: 'ai_unavailable', message: 'The AI assistant is not set up on this server, or cannot reach the service' });
       res.status(502).json({ error: 'ai_failed', message: 'The AI service could not answer' });
+    } finally {
+      asking.delete(req.userId);
     }
   });
 }

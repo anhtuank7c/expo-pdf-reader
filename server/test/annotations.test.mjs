@@ -160,6 +160,7 @@ describe('annotation backup', () => {
     assert.equal(r.accepted, 0);
     const p = (await phone()).progress.find((x) => x.doc === 'book:older');
     assert.deepEqual([p.page, p.updatedAt, pagesOf(p.read)], [5, t, [5, 20]]);
+    store.flush();
     const saved = createStore(store.dir).db.annotations.u1.progress['book:older'];
     assert.deepEqual(pagesOf(saved.read), [5, 20]);
   });

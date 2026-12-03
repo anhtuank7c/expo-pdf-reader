@@ -82,7 +82,7 @@ class ReaderDocument private constructor(
      * secureLogin), or `{ uri }` for a file path or an http(s) URL with ranges.
      */
     fun open(source: Map<String, Any?>, cacheDir: File): ReaderDocument {
-      val bookId = source["bookId"] as? String
+      val bookId = (source["bookId"] as? String)?.let(BookId::check)
       val uri = source["uri"] as? String
       var license: org.json.JSONObject? = null
       val range: RangeSource? = when {

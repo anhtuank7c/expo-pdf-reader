@@ -42,6 +42,11 @@ export class BookClient {
   }
 
   async request(method, path, { json, signed = false, licenseId, headers = {} } = {}) {
+    // Adding or removing a device takes the password again (a session alone
+    // is not enough): the one this client signed in with.
+    if (this.password && /^\/v1\/devices(\/|$)/.test(path) && (method === 'POST' || method === 'DELETE') && json?.password === undefined) {
+      json = { ...json, password: this.password };
+    }
     const body = json === undefined ? undefined : JSON.stringify(json);
     const res = await fetch(this.baseUrl + path, {
       method,
@@ -60,6 +65,7 @@ export class BookClient {
     const res = await this.request('POST', '/v1/auth/login', { json: { email, password } });
     if (!res.ok) throw new Error(`login: HTTP ${res.status}`);
     this.token = (await res.json()).token;
+    this.password = password;
   }
 
   async register(name = 'Node device') {

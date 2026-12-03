@@ -18,6 +18,11 @@ export type ReflowReaderProps = {
   theme?: ReflowTheme;
   /** Serif or sans-serif body text. */
   serif?: boolean;
+  /**
+   * The text can be selected and copied (true by default). Pass the license's
+   * `canCopy` (from `onLoad`'s `rights`) for a book that may not be copied.
+   */
+  selectable?: boolean;
   onPageChange?: (page: number) => void;
   /** A short tap on the text (not a scroll, not a selection): to show or hide the reader's bars. */
   onTap?: () => void;
@@ -49,7 +54,7 @@ type PageText = { scan: boolean; unreadable: boolean; blocks: PdfBlock[]; reader
  * InDesign; a scanned page, or one whose text cannot be read, is shown as an
  * image among the text.
  */
-export function ReflowReader({ reader, pageCount, initialPage = 0, fontSize = 16, lineSpacing = 1.55, theme = 'light', serif = true, onPageChange, onTap, contentInset, style }: ReflowReaderProps) {
+export function ReflowReader({ reader, pageCount, initialPage = 0, fontSize = 16, lineSpacing = 1.55, theme = 'light', serif = true, selectable = true, onPageChange, onTap, contentInset, style }: ReflowReaderProps) {
   const touch = useRef<{ x: number; y: number; t: number } | null>(null);
   const [texts, setTexts] = useState<Record<number, PageText>>({});
   const asked = useRef(new Map<number, Promise<void>>());
@@ -227,7 +232,7 @@ export function ReflowReader({ reader, pageCount, initialPage = 0, fontSize = 16
                 t.blocks.map((b, i) => (
                   <Text
                     key={i}
-                    selectable
+                    selectable={selectable}
                     style={{
                       color: colors.fg,
                       fontFamily: b.type === 'heading' ? undefined : font,

@@ -57,8 +57,17 @@ export type Reading = Omit<ReaderProps, 'onClose' | 'onReady'> & { openedAt: num
 export type PlainBook = { id: string; name: string; bytes: number };
 export type Result = BenchmarkResult & Partial<SecureBenchmarkResult>;
 
+/**
+ * The test hooks: scripted demos, page tours and benchmarks driven by deep
+ * links, with their results sent to the computer. Only in development, or in a
+ * build made for testing (EXPO_PUBLIC_TEST_HOOKS=1): the pdfreader:// scheme is
+ * public, and a demo reports page text to whatever listens on localhost:3100.
+ */
+export const TEST_HOOKS = __DEV__ || process.env.EXPO_PUBLIC_TEST_HOOKS === '1';
+
 /** Results also go to the server (BENCH_LOG=1): logcat is filtered on some phones. */
-export const report = (body: object) => fetch(`${SERVER}/bench`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+export const report = (body: object) =>
+  TEST_HOOKS ? fetch(`${SERVER}/bench`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}) : Promise.resolve();
 
 /** annual_report-signed-123456.pdf → "annual report", a signed copy. */
 export function nameOf(file: string): { title: string; copy?: Book['copy'] } {
@@ -262,18 +271,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const measurePlain = (book: PlainBook, runs = 1) => measure(book.name, runs, () => benchmark(`${SERVER}/books/${book.id}`, { width: pixels }));
 
   // Without touching the screen (adb shell am start -d …):
-  //   pdfreader://file?path=<absolute path>&page=0&demo=annotate|verify|sign|ink|reflow
+  //   pdfreader://file?path=<absolute path>&page=0
   //   pdfreader://read?book=<title>&page=500&mode=horizontal
+  // and with the test hooks (TEST_HOOKS) only:
+  //   …&demo=annotate|verify|sign|ink|reflow…, &tour=1, &jump=<n>
   //   pdfreader://secure?book=<title>&runs=2&clear=1   sealed book, secure API
   //   pdfreader://bench?book=<file name>&runs=3         plain PDF (PLAIN_BOOKS_DIR)
   useEffect(() => {
     const onUrl = (url: string | null | undefined) => {
+      const demo = TEST_HOOKS ? url?.match(/[?&]demo=([\w-]+)/)?.[1] : undefined;
       if (url?.startsWith('pdfreader://file')) {
         const p = url.match(/[?&]path=([^&]+)/)?.[1];
         if (!p) return;
         const path = decodeURIComponent(p);
+        // A PDF, by its full path: nothing else of the app's files.
+        if (!path.startsWith('/') || !/\.pdf$/i.test(path) || path.split('/').includes('..')) return setError('Not a PDF file');
         const page = url.match(/[?&]page=(\d+)/)?.[1];
-        openFile(path, path.split('/').pop() ?? path, { initialPage: page ? Number(page) : undefined, demo: url.match(/[?&]demo=([\w-]+)/)?.[1] });
+        openFile(path, path.split('/').pop() ?? path, { initialPage: page ? Number(page) : undefined, demo });
         return;
       }
       const name = url?.match(/[?&]book=([^&]+)/)?.[1];
@@ -297,12 +311,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
               source: { bookId: book.id },
               initialPage: page,
               initialMode: mode,
-              tour: /[?&]tour=1/.test(url),
-              jump: Number(url.match(/[?&]jump=(\d+)/)?.[1] ?? 0),
-              demo: url.match(/[?&]demo=([\w-]+)/)?.[1],
+              tour: TEST_HOOKS && /[?&]tour=1/.test(url),
+              jump: TEST_HOOKS ? Number(url.match(/[?&]jump=(\d+)/)?.[1] ?? 0) : 0,
+              demo,
             });
           })
           .catch((e) => setError(String(e)));
+      } else if (!TEST_HOOKS) {
+        return;
       } else if (url.startsWith('pdfreader://secure')) {
         login()
           .then((list) => {

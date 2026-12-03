@@ -659,6 +659,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   fun pageForAI(page: Int, done: (Map<String, Any?>?, Throwable?) -> Unit) {
     if (page !in pages.indices) return done(null, IllegalArgumentException("No page ${page + 1}"))
     withDocument({ d ->
+      // A book of the server: its pages leave the phone only if its license allows it.
+      if (d.licenseId != null && d.rights["allowAI"] != true) throw SecurityException("The publisher does not allow the AI assistant on this book")
       val t = TextPage(Pdfium.pageText(d.handle, page) ?: "", Pdfium.pageChars(d.handle, page) ?: FloatArray(0))
       val text = if (t.isScan || t.isGarbled) "" else t.blocks().joinToString("\n\n") { it["text"] as String }
       if (text.isNotEmpty() && !t.isSparse) {

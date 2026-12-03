@@ -32,6 +32,7 @@ Link tới một file PDF, hay một token phiên, rất dễ bị chia sẻ. Th
 | Chép file của app sang máy khác | Cache là bản mã, và khoá để đọc được bọc bằng khoá của chính máy này |
 | Sửa giấy phép trên máy | Giấy phép được server ký (ECDSA P-256) và được kiểm cả khi offline |
 | Sửa một chunk hoặc chuyển nó sang vị trí hay sách khác | AES-GCM với sách và số thứ tự chunk trong dữ liệu xác thực |
+| Lộ token phiên | Thêm thiết bị phải nhập lại mật khẩu, xoá thiết bị phải có mật khẩu hoặc chữ ký của một thiết bị khác của người dùng: chỉ có token thì không đăng ký được khoá của kẻ trộm |
 | Chia sẻ tài khoản | Tối đa 3 thiết bị mỗi tài khoản; mỗi thiết bị và sách chỉ một giấy phép còn hiệu lực |
 | Cào cả cuốn sách | Giới hạn tốc độ theo thiết bị, và hạn mức mỗi ngày bằng 1.5 × số chunk của sách |
 | Chụp và quay màn hình | `FLAG_SECURE` trên Android, secure container trên iOS, khi giấy phép không cho phép |
@@ -43,7 +44,7 @@ Link tới một file PDF, hay một token phiên, rất dễ bị chia sẻ. Th
 ![Một cuốn sách bảo vệ](../diagrams/svg/vi/3-protected-book.svg)
 
 1. `secureLogin(server, email, password)`: có phiên, rồi thiết bị đăng ký nếu chưa từng đăng ký.
-2. Đăng ký: module tạo khoá trong Keystore (Secure Enclave trên iOS), xin server một challenge dùng một lần, rồi gửi khoá công khai kèm attestation.
+2. Đăng ký: module tạo khoá trong Keystore (Secure Enclave trên iOS), xin server một challenge dùng một lần, rồi gửi khoá công khai kèm attestation và mật khẩu nhập lại. Module chỉ đăng ký khi đang đăng nhập; thiết bị mà server không còn biết sẽ phải đăng nhập lại.
 3. Mở `{ bookId }`: một yêu cầu có chữ ký để xin giấy phép. Giấy phép mang khoá nội dung của sách, đã được bọc cho thiết bị này.
 4. Khoá được nhập vào Keystore (Android 9+) hoặc mở bọc trong RAM.
 5. PDFium cần byte; nguồn tải các chunk niêm phong chứa byte đó, theo lô có chữ ký, và giữ chúng trên đĩa nguyên dạng.

@@ -191,8 +191,8 @@ POST   /v1/auth/login                  { email, password } → { token, expiresA
 POST   /v1/auth/device       signed     a new session for a registered device, no password (expired session, server restart)
 POST   /v1/auth/logout
 GET    /v1/attestation/challenge       one-time challenge (5 min) → { challenge, mode, platform }
-POST   /v1/devices          signed     { name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   max 3; `replaces`: this user's device revoked once the new keys are accepted
-DELETE /v1/devices/:id                 revokes the device and its licenses
+POST   /v1/devices          signed     { password, name, signKey, wrapKey, importKey?, attestation?, platform?, replaces? } → { deviceId, replaced }   max 3; the password again (403 password_required without it); `replaces`: this user's device revoked once the new keys are accepted
+DELETE /v1/devices/:id               { password } or signed by another device of the user → revokes the device and its licenses
 GET    /v1/license-key                 public key that signs licenses
 GET    /v1/books                       the books the user may read, with their kind and rental end
 POST   /v1/books/:id/license signed    { integrity } → signed license (403 rental_ended, device_not_trusted, tampering_detected; 409 device_limit)

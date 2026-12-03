@@ -38,6 +38,8 @@ final class LicenseTests: XCTestCase {
       self.asked.set(self.asked.get + ["\(method) \(path)"])
       if method == "POST", path == "/v1/devices" {
         let b = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        // As the server: a device is added with the password again, not a session alone.
+        if b["password"] as? String != "p" { return (403, #"{"error":"password_required"}"#) }
         guard let raw = (b["signKey"] as? String).flatMap({ Data(base64Encoded: $0) }), let key = try? P256.Signing.PublicKey(x963Representation: raw),
               Self.signed(by: key, method, path, h, body) else { return (401, "{}") }
         if let refusal = self.onDevices.get { return refusal }
@@ -199,29 +201,38 @@ final class LicenseTests: XCTestCase {
     XCTAssertEqual(try c.books().first?["id"] as? String, "b2")
   }
 
-  /// The server forgot this device, and taking new keys fails: the device keeps its keys, its id and its licenses.
+  /// Taking new keys at sign-in fails: the device keeps its keys, its id and its licenses.
   func testAFailedRegistrationLeavesTheDeviceAsItWas() throws {
     for refusal in [(503, "{}"), (409, #"{"error":"too_many_devices"}"#), (403, #"{"error":"device_not_trusted"}"#), (400, "{}")] {
-      revoked.set(revoked.get.union(["d1"]))
+      try registeredLongAgo()
       onDevices.set(refusal)
-      XCTAssertThrowsError(try id(), "\(refusal)")
+      XCTAssertThrowsError(try signIn(), "\(refusal)")
       XCTAssertTrue(stored, "\(refusal)")
       XCTAssertEqual(client.deviceId, "d1", "\(refusal)")
-      // Known again: the stored license, checked with requests signed by the keys of before.
-      revoked.set(revoked.get.subtracting(["d1"]))
+      // The stored license, checked with requests signed by the keys of before.
       onDevices.set(nil)
       XCTAssertEqual(try id(), "l1", "\(refusal)")
     }
     XCTAssertEqual(devices.get.count, 1)
-    XCTAssertEqual(try signIn().deviceId, "d1")
-    // The same at sign-in.
+  }
+
+  /// Revoked on the server: no new keys without the password; the reader signs in again, and the device registers anew.
+  func testARevokedDeviceSignsInAgain() throws {
+    revoked.set(["d1"])
+    let registrations = asked.get.filter { $0 == "POST /v1/devices" }.count
+    XCTAssertThrowsError(try id()) { XCTAssertEqual(($0 as? SecureClient.HttpError)?.status, 401) }
+    XCTAssertEqual(asked.get.filter { $0 == "POST /v1/devices" }.count, registrations)
+    XCTAssertNil(client.deviceId)
+    let c = try signIn()
+    XCTAssertEqual(c.deviceId, "d2")
+    XCTAssertEqual(try c.license("b")["licenseId"] as? String, "l2")
+  }
+
+  /// A wrong password is refused by the server when a device is added.
+  func testADeviceIsNotAddedWithAWrongPassword() throws {
     try registeredLongAgo()
-    onDevices.set((503, "{}"))
-    XCTAssertThrowsError(try signIn())
-    XCTAssertTrue(stored)
-    onDevices.set(nil)
-    XCTAssertEqual(client.deviceId, "d1")
-    XCTAssertEqual(try id(), "l1")
+    XCTAssertThrowsError(try signIn(password: "wrong"))
+    XCTAssertEqual(devices.get.count, 1)
   }
 
   /// Registered before keys were attested (version 2): new keys at sign-in, in place of the device.
@@ -249,11 +260,12 @@ final class LicenseTests: XCTestCase {
   /// A server of before, without `replaces`: the previous registration is revoked once the new one is in.
   func testAServerWithoutReplaces() throws {
     knowsReplaces.set(false)
-    revoked.set(["d1"])
-    XCTAssertEqual(try id(), "l2")
+    try registeredLongAgo()
+    _ = try signIn()
     let a = asked.get
-    guard let i = a.firstIndex(of: "POST /v1/devices"), let j = a.firstIndex(of: "DELETE /v1/devices/d1") else { return XCTFail("\(a)") }
+    guard let i = a.lastIndex(of: "POST /v1/devices"), let j = a.firstIndex(of: "DELETE /v1/devices/d1") else { return XCTFail("\(a)") }
     XCTAssertLessThan(i, j)
+    XCTAssertTrue(revoked.get.contains("d1"))
   }
 
   func testTamperingIsRefused() throws {

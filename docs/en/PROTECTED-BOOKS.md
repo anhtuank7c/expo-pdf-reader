@@ -32,6 +32,7 @@ A link to a PDF, or a session token, is easy to share. The design makes the book
 | Copying the app's files to another phone | The cache is ciphertext, and the key to read it is wrapped to this device's key |
 | An edited license on the phone | Licenses are signed by the server (ECDSA P-256) and checked offline too |
 | A chunk changed or moved to another place or book | AES-GCM with the book and the chunk index in the authenticated data |
+| A stolen session token | Adding a device takes the password again, and removing one takes the password or a signature by another of the user's devices: a token alone cannot register the thief's keys |
 | Account sharing | At most 3 devices per account; one live license per device and book |
 | Scraping a whole book | A rate limit per device, and a daily quota of 1.5 × the book's chunks |
 | Screenshots and screen recording | `FLAG_SECURE` on Android, a secure container on iOS, when the license does not allow them |
@@ -43,7 +44,7 @@ A link to a PDF, or a session token, is easy to share. The design makes the book
 ![A protected book](../diagrams/svg/en/3-protected-book.svg)
 
 1. `secureLogin(server, email, password)`: a session, then the device registers if it never did.
-2. Registration: the module makes its keys in the Keystore (Secure Enclave on iOS), asks the server for a one-time challenge, and sends the public keys with their attestation.
+2. Registration: the module makes its keys in the Keystore (Secure Enclave on iOS), asks the server for a one-time challenge, and sends the public keys with their attestation and the password again. It registers only while signing in; a device the server no longer knows signs in again.
 3. Opening `{ bookId }`: a signed request for a license. The license carries the book's content key, wrapped for this device.
 4. The key is imported into the Keystore (Android 9+) or unwrapped in memory.
 5. PDFium asks for bytes; the source fetches the sealed chunks that hold them, in signed batches, and keeps them on disk as they arrived.

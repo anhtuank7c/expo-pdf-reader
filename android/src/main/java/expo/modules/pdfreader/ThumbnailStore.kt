@@ -18,7 +18,8 @@ import javax.crypto.spec.GCMParameterSpec
  * holds a readable image of the book.
  */
 class ThumbnailStore(root: File, private val docId: String, private val key: SecretKey?) {
-  private val dir = File(root, "expo-pdf-reader/thumbs/$docId").apply { mkdirs() }
+  // docId: a book id or a hash in hex, never a path.
+  private val dir = File(root, "expo-pdf-reader/thumbs/${BookId.check(docId)}").apply { mkdirs() }
   private val random = SecureRandom()
 
   private fun file(page: Int) = File(dir, if (key != null) "$page.bin" else "$page.jpg")

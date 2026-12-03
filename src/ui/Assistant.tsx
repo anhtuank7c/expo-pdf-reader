@@ -106,7 +106,7 @@ export function Assistant(props: Props) {
               </View>
             ) : (
               <View style={s.answer}>
-                <Markdown text={t.text} c={c} onPage={goTo} />
+                <Markdown text={t.text} c={c} onPage={goTo} canCopy={props.canCopy} />
                 {t.done?.map((d) => (
                   <View key={d.key} style={[s.done, d.undone && { opacity: 0.5 }]}>
                     {icon(d.kind === 'note' ? 'note' : d.kind === 'bookmark' ? 'bookmarked' : 'next', 20, c.accent)}
@@ -246,7 +246,7 @@ function inline(text: string, c: Colors, onPage: (p: number) => void): ReactNode
   return out;
 }
 
-function Markdown({ text, c, onPage }: { text: string; c: Colors; onPage: (p: number) => void }) {
+function Markdown({ text, c, onPage, canCopy }: { text: string; c: Colors; onPage: (p: number) => void; canCopy: boolean }) {
   const base = { color: c.fg, fontSize: 16, lineHeight: 24 };
   return (
     <View style={{ gap: 8 }}>
@@ -256,7 +256,7 @@ function Markdown({ text, c, onPage }: { text: string; c: Colors; onPage: (p: nu
         const head = line.match(/^#{1,6}\s+(.*)$/);
         if (head)
           return (
-            <Text key={i} selectable style={[base, { fontWeight: '700', marginTop: 4 }]}>
+            <Text key={i} selectable={canCopy} style={[base, { fontWeight: '700', marginTop: 4 }]}>
               {inline(head[1].replace(/\*\*/g, ''), c, onPage)}
             </Text>
           );
@@ -265,13 +265,13 @@ function Markdown({ text, c, onPage }: { text: string; c: Colors; onPage: (p: nu
           return (
             <View key={i} style={{ flexDirection: 'row', gap: 8, paddingStart: Math.min(3, Math.floor((raw.length - raw.trimStart().length) / 2)) * 14 }}>
               <Text style={[base, { color: c.dim }]}>{/\d/.test(item[1]) ? item[1] : '•'}</Text>
-              <Text selectable style={[base, { flex: 1 }]}>
+              <Text selectable={canCopy} style={[base, { flex: 1 }]}>
                 {inline(item[2], c, onPage)}
               </Text>
             </View>
           );
         return (
-          <Text key={i} selectable style={base}>
+          <Text key={i} selectable={canCopy} style={base}>
             {inline(line, c, onPage)}
           </Text>
         );

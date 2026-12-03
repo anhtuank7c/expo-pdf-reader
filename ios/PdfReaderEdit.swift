@@ -20,6 +20,8 @@ extension PdfReaderView {
   func pageForAI(_ page: Int, _ done: @escaping ([String: Any]?, Error?) -> Void) {
     guard pages.indices.contains(page) else { return done(nil, PdfError("No page \(page + 1)")) }
     withDocument({ d in
+      // A book of the server: its pages leave the phone only if its license allows it.
+      if !(d.licenseId ?? "").isEmpty, d.rights["allowAI"] as? Bool != true { throw PdfError("The publisher does not allow the AI assistant on this book") }
       let t = Self.textPage(d, page)
       let text = t.isScan || t.isGarbled ? "" : t.blocks().compactMap { $0["text"] as? String }.joined(separator: "\n\n")
       if !text.isEmpty, !t.isSparse { return ["page": page, "text": text] }

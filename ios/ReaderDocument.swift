@@ -70,6 +70,7 @@ final class ReaderDocument {
 
   static func open(_ source: [String: Any]) throws -> ReaderDocument {
     let book = source["bookId"] as? String
+    if let b = book, !SealedRangeSource.isBookId(b) { throw PdfError("Not a book id") }
     let uri = source["uri"] as? String
     var license: [String: Any]?
     var range: RangeSource?

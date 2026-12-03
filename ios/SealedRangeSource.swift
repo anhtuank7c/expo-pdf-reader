@@ -58,6 +58,15 @@ final class SealedRangeSource: ChunkedSource {
   }
 
   /// A book's id as a file name: it comes from the server.
+  /**
+   * A book id goes into file names and the server's URLs, and comes from
+   * JavaScript (a deep link, a list): only the ids a server makes pass,
+   * letters, digits, "-" and "_" (as on Android, BookId.kt).
+   */
+  static func isBookId(_ id: String) -> Bool {
+    !id.isEmpty && id.utf8.count <= 64 && id.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_") }
+  }
+
   static func safe(_ id: String) -> String {
     let ok = !id.isEmpty && id.utf8.count <= 80 && !id.hasPrefix(".") && id.unicodeScalars.allSatisfy { $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil || "-_.".unicodeScalars.contains($0)) }
     return ok ? id : sha256Hex(id)

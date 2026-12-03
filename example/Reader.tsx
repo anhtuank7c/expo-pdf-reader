@@ -51,7 +51,7 @@ import { BottomSheet, SheetScroll } from './BottomSheet';
 import { MySignatures, SignaturePadModal, SignedList } from './Signatures';
 import { Assistant, plainText, type ChatTurn, type Done, type Scope } from './Assistant';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Animated, BackHandler, I18nManager, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Animated, BackHandler, I18nManager, Platform, Pressable, ScrollView, StatusBar as RNStatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { useReaderStatusBar } from './statusBar';
 import { SERIF } from './theme';
@@ -1073,15 +1073,6 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             },
           },
           { icon: 'bookmarks', label: bookmarks.length ? `Bookmarks ${bookmarks.length}` : 'Bookmarks', onPress: openBookmarks },
-          {
-            icon: 'minimap',
-            label: 'Overview',
-            on: prefs.minimap,
-            onPress: () => {
-              setPref({ minimap: !prefs.minimap });
-              say(prefs.minimap ? 'Overview hidden' : 'Overview: drag the rail to go anywhere; slide away from it for finer steps');
-            },
-          },
         ]
       : section === 'annotate'
         ? [
@@ -1344,7 +1335,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
       )}
 
       {/* Not over the note being written: it would cover Cancel and Done. */}
-      {sheet == null && noteEdit == null && toastView}
+      {sheet == null && !assistant && noteEdit == null && toastView}
 
       {/* The top: back, title, and the three groups of tools. */}
       <Animated.View style={[styles.top, { paddingTop: insets.top, transform: [{ translateY: topY }] }]} pointerEvents={chrome ? 'auto' : 'none'}>
@@ -1699,7 +1690,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 </View>
               )}
               <SettingRow styles={styles} c={c} label="Keep the screen on" value={prefs.keepAwake} onChange={(v) => setPref({ keepAwake: v })} />
-              <SettingRow styles={styles} c={c} label="Overview" detail="The whole book on a rail: what you read, chapters, notes; drag it to go anywhere" value={prefs.minimap} onChange={(v) => setPref({ minimap: v })} />
+              <SettingRow styles={styles} c={c} label="Mini map" detail="The whole book on a rail at the side: chapters, notes, what you read; drag it to go anywhere" value={prefs.minimap} onChange={(v) => setPref({ minimap: v })} />
               <Text style={styles.label}>Page direction (this document)</Text>
               <View style={styles.segmentWide}>
                 {(
@@ -1731,13 +1722,23 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 styles={styles}
                 icon="fullscreen"
                 label="Full screen"
-                detail="Or tap the page: a tap brings the bars back"
+                detail="Hide the bars and read on the whole screen"
                 onPress={() => {
                   setSheet(null);
                   setChrome(false);
                 }}
               />
-              <Text style={styles.dim}>Double tap to zoom.</Text>
+              <Text style={styles.label}>Gestures</Text>
+              <View style={styles.gestures}>
+                <View style={styles.gesture}>
+                  <Text style={styles.gestureKey}>Double tap</Text>
+                  <Text style={styles.gestureText}>Zoom in; double tap again to zoom back out</Text>
+                </View>
+                <View style={[styles.gesture, styles.gestureLast]}>
+                  <Text style={styles.gestureKey}>Tap</Text>
+                  <Text style={styles.gestureText}>Full screen; tap again to bring the bars back</Text>
+                </View>
+              </View>
             </>
           )}
           {sheet?.kind === 'contents' && (
@@ -2060,10 +2061,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           {sheet?.kind === 'link' && <LinkSheet styles={styles} sheet={sheet} onConfirm={() => setSheet({ ...sheet, confirm: true })} onDone={() => setSheet(null)} say={say} />}
       </BottomSheet>
 
-      {assistant && (
+      <BottomSheet visible={assistant} onClose={() => setAssistant(false)} color={c.sheet} handleColor={c.line} insets={insets} tall fit inline={Platform.OS === 'android'} overlay={assistant && sheet == null && toastView}>
         <Assistant
           c={c}
-          insets={insets}
           turns={chat.turns}
           busy={chat.busy}
           error={chat.error}
@@ -2120,7 +2120,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           }}
           onClose={() => setAssistant(false)}
         />
-      )}
+      </BottomSheet>
 
       {working && (
         <View style={styles.working}>
@@ -2577,6 +2577,11 @@ function makeStyles(c: Palette) {
 
     sheetTitle: { fontSize: 19, fontWeight: '700', color: c.fg },
     label: { fontSize: 12, fontWeight: '700', color: c.dim, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 6 },
+    gestures: { backgroundColor: c.chip, borderRadius: 12, paddingHorizontal: 14 },
+    gesture: { flexDirection: 'row', alignItems: 'baseline', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+    gestureLast: { borderBottomWidth: 0 },
+    gestureKey: { width: 86, fontWeight: '700', color: c.fg },
+    gestureText: { flex: 1, color: c.dim },
     looks: { flexDirection: 'row', justifyContent: 'space-between' },
     lookItem: { alignItems: 'center', gap: 6, flex: 1 },
     lookSwatch: { width: 56, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line },

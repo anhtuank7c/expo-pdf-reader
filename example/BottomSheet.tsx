@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView as RNScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, ScrollView, usePanGesture, type PanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -51,6 +51,8 @@ type Ctx = {
   pan: PanGesture;
   ref: ReturnType<typeof useAnimatedRef<RNScrollView>>;
   lists: SharedValue<number>;
+  /** Down to the half stop, when there is one. */
+  lower: () => void;
 };
 const SheetContext = createContext<Ctx | null>(null);
 
@@ -70,6 +72,17 @@ export type BottomSheetProps = {
   tall?: boolean;
   /** Put what is in the sheet in a scroll view (for content with no list of its own). */
   scroll?: boolean;
+  /**
+   * A tall sheet whose bottom must stay in sight (a chat's composer): what is
+   * in it fits the part that shows, at half height and above the keyboard.
+   */
+  fit?: boolean;
+  /**
+   * In the screen's own window rather than a window of its own (a Modal). On
+   * Android only the screen's window hears the keyboard: a sheet you type in
+   * near its bottom needs it. The screen then handles the back button.
+   */
+  inline?: boolean;
   /** Over the sheet, in its window (a toast). */
   overlay?: ReactNode;
   children: ReactNode;
@@ -80,7 +93,7 @@ export type BottomSheetProps = {
  * (or flick) to close; a list inside scrolls first and hands the drag over to
  * the sheet once it is back at its top. Clear of the safe area and the keyboard.
  */
-export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, overlay, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, color, handleColor, insets, tall = false, scroll = false, fit = false, inline = false, overlay, children }: BottomSheetProps) {
   const [mounted, setMounted] = useState(visible);
   // What was in the sheet, kept while it slides away.
   const kept = useRef(children);
@@ -142,10 +155,12 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const half = () => {
+  // `size` and `space`: the sheet's height and room just measured, which the shared values
+  // may not give back yet on the JS thread.
+  const half = (size?: number, space?: number) => {
     'worklet';
-    const h = sheetH.value;
-    const shown = (roomV.value + insets.top + TOP_GAP) * HALF;
+    const h = size ?? sheetH.value;
+    const shown = ((space ?? roomV.value) + insets.top + TOP_GAP) * HALF;
     return isTall.value && h > shown + 40 ? h - shown : 0;
   };
 
@@ -297,6 +312,19 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
       transform: [{ translateY: at - Math.min(keyboard.height.value, free) }],
     };
   });
+  // Room at the bottom of a tall sheet for what hides it: the keyboard it cannot be lifted
+  // above, and (to fit) the part below the screen at half height.
+  const padStyle = useAnimatedStyle(() => {
+    if (!isTall.value) return { height: 0 };
+    const at = Math.max(0, y.value);
+    const kb = keyboard.height.value;
+    const lift = Math.min(kb, Math.max(0, roomV.value - sheetH.value) + at);
+    // On iOS the keyboard covers the home indicator's room too.
+    const under = Platform.OS === 'ios' ? Math.min(kb, insets.bottom) : 0;
+    // To fit: from the sheet's bottom (below the screen by at - lift) up to the keyboard's top.
+    // Otherwise: only the keyboard the sheet could not be lifted above.
+    return { height: Math.max(0, (fit ? at - lift + kb : kb - lift) - under) };
+  });
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: interpolate(y.value, [0, Math.max(1, sheetH.value)], [1, 0], Extrapolation.CLAMP),
   }));
@@ -307,61 +335,81 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
     if (h <= 0) return;
     y.value = withSpring(y.value > h / 2 ? 0 : h, SPRING);
   };
+  const lower = () => {
+    const h = half();
+    if (h > 0 && y.value < h && !closing.value) y.value = withSpring(h, SPRING);
+  };
 
   const body = scroll ? <SheetScroll contentContainerStyle={styles.body}>{kept.current}</SheetScroll> : <View style={[styles.body, tall && styles.fill]}>{kept.current}</View>;
 
+  const host = (
+    <GestureHandlerRootView style={styles.host} onLayout={(e) => setHostH(e.nativeEvent.layout.height)}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
+      </Animated.View>
+      <SheetContext.Provider value={{ pan, ref, lists, lower }}>
+        {hostH > 0 && (
+          <Animated.View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: color,
+                paddingBottom: 16 + insets.bottom,
+                maxHeight: room,
+                height: tall ? room : undefined,
+              },
+              sheetStyle,
+            ]}
+            pointerEvents={visible ? 'auto' : 'none'}
+            onLayout={(e) => {
+              const h = e.nativeEvent.layout.height;
+              const was = sheetH.value;
+              sheetH.value = h;
+              if (opening.value) {
+                // First size known: slide in from below.
+                opening.value = false;
+                y.value = h + 40;
+                y.value = withSpring(half(h, room), SPRING);
+              } else if (!closing.value && was > 0 && y.value > 0 && Math.abs(h - was) > 1) {
+                // Taller or shorter content (another tab): keep the stop it was at.
+                y.value = withSpring(y.value >= was - (room + insets.top + TOP_GAP) * HALF - 1 ? half(h, room) : 0, SPRING);
+              }
+            }}
+          >
+            <GestureDetector gesture={grab}>
+              <Pressable onPress={toggle} style={styles.grabZone} accessibilityRole="adjustable" accessibilityLabel="Drag up for more, down to close">
+                <View style={[styles.grabber, { backgroundColor: handleColor }]} />
+              </Pressable>
+            </GestureDetector>
+            {/* Below the sheet: what shows when it is pulled past the top. */}
+            <View pointerEvents="none" style={[styles.skirt, { backgroundColor: color }]} />
+            <GestureDetector gesture={pan}>
+              <View style={tall ? styles.fill : styles.shrink}>
+                {body}
+                <Animated.View style={padStyle} />
+              </View>
+            </GestureDetector>
+          </Animated.View>
+        )}
+      </SheetContext.Provider>
+      {overlay}
+    </GestureHandlerRootView>
+  );
+  if (inline) return mounted ? <View style={styles.layer}>{host}</View> : null;
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <GestureHandlerRootView style={styles.host} onLayout={(e) => setHostH(e.nativeEvent.layout.height)}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
-        </Animated.View>
-        <SheetContext.Provider value={{ pan, ref, lists }}>
-          {hostH > 0 && (
-            <Animated.View
-              style={[
-                styles.sheet,
-                {
-                  backgroundColor: color,
-                  paddingBottom: 16 + insets.bottom,
-                  maxHeight: room,
-                  height: tall ? room : undefined,
-                },
-                sheetStyle,
-              ]}
-              pointerEvents={visible ? 'auto' : 'none'}
-              onLayout={(e) => {
-                const h = e.nativeEvent.layout.height;
-                const was = sheetH.value;
-                sheetH.value = h;
-                if (opening.value) {
-                  // First size known: slide in from below.
-                  opening.value = false;
-                  y.value = h + 40;
-                  y.value = withSpring(half(), SPRING);
-                } else if (!closing.value && was > 0 && y.value > 0 && Math.abs(h - was) > 1) {
-                  // Taller or shorter content (another tab): keep the stop it was at.
-                  y.value = withSpring(y.value >= was - (roomV.value + insets.top + TOP_GAP) * HALF - 1 ? half() : 0, SPRING);
-                }
-              }}
-            >
-              <GestureDetector gesture={grab}>
-                <Pressable onPress={toggle} style={styles.grabZone} accessibilityRole="adjustable" accessibilityLabel="Drag up for more, down to close">
-                  <View style={[styles.grabber, { backgroundColor: handleColor }]} />
-                </Pressable>
-              </GestureDetector>
-              {/* Below the sheet: what shows when it is pulled past the top. */}
-              <View pointerEvents="none" style={[styles.skirt, { backgroundColor: color }]} />
-              <GestureDetector gesture={pan}>
-                <View style={tall ? styles.fill : styles.shrink}>{body}</View>
-              </GestureDetector>
-            </Animated.View>
-          )}
-        </SheetContext.Provider>
-        {overlay}
-      </GestureHandlerRootView>
+      {host}
     </Modal>
   );
+}
+
+/** From inside a sheet: lower it to half, scroll its list. */
+export function useSheet() {
+  const ctx = useContext(SheetContext);
+  return {
+    lower: () => ctx?.lower(),
+    scrollTo: (y: number) => (ctx?.ref.current as unknown as { scrollTo: (to: { y: number; animated: boolean }) => void } | null)?.scrollTo({ y, animated: true }),
+  };
 }
 
 /**
@@ -387,6 +435,7 @@ export function SheetScroll({ children, ...props }: ScrollViewProps & { children
 
 const styles = StyleSheet.create({
   host: { flex: 1, justifyContent: 'flex-end' },
+  layer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 30, elevation: 30 },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.35)' },
   sheet: {
     width: '100%',

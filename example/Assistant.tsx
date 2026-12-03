@@ -1,6 +1,8 @@
 import { useReaderIcons, type ReaderIconName } from 'expo-pdf-reader';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { SheetScroll, useSheet } from './BottomSheet';
 
 export type Colors = { bar: string; fg: string; dim: string; accent: string; onAccent: string; line: string; chip: string; sheet: string; danger: string };
 
@@ -12,7 +14,6 @@ export type Scope = 'page' | 'next5' | 'chapter';
 
 type Props = {
   c: Colors;
-  insets: { top: number; bottom: number };
   turns: ChatTurn[];
   busy: boolean;
   error?: string;
@@ -40,37 +41,17 @@ type Props = {
 const range = (p: number[]) => (p.length === 1 ? `Page ${p[0] + 1}` : `Pages ${p[0] + 1}–${p[p.length - 1] + 1}`);
 
 /**
- * The assistant, over the lower half of the page (the page stays readable
- * above it, and follows the page references tapped) or the whole screen.
+ * The assistant, in a tall bottom sheet: it opens over the lower half of the
+ * page (the page stays readable above it, and follows the page references
+ * tapped) and drags up to the whole screen.
  */
 export function Assistant(props: Props) {
-  const { c, insets, turns, busy, error, pages, selection } = props;
+  const { c, turns, busy, error, pages, selection } = props;
   const { icon } = useReaderIcons();
-  const { height } = useWindowDimensions();
-  const [full, setFull] = useState(false);
+  const sheet = useSheet();
   const [text, setText] = useState('');
-  const [keyboard, setKeyboard] = useState(0);
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const lastY = useRef(0);
   const s = makeStyles(c);
-
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', (e) => setKeyboard(e.endCoordinates.height));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(0));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  const close = useRef(props.onClose);
-  close.current = props.onClose;
-  useEffect(() => {
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      close.current();
-      return true;
-    });
-    return () => back.remove();
-  }, []);
 
   const send = () => {
     const q = text.trim();
@@ -80,130 +61,123 @@ export function Assistant(props: Props) {
   };
   const goTo = (page: number) => {
     Keyboard.dismiss();
-    setFull(false);
+    sheet.lower();
     props.onGoTo(page);
   };
 
-  const room = height - insets.top - 8;
-  const panel = full || keyboard > 0 ? room : Math.min(room, Math.round(height * 0.55));
-
   return (
-    <View style={s.layer} pointerEvents="box-none">
-      <View style={[s.panel, { height: panel, /* The keyboard reports its height without the navigation bar under it. */ paddingBottom: keyboard + insets.bottom }]}>
-        <View style={s.header}>
-          <Text style={s.title}>Assistant</Text>
-          {props.cost > 0 && <Text style={s.cost}>~${props.cost.toFixed(3)}</Text>}
-          <View style={s.grow} />
-          {turns.length > 0 && <HeaderButton name="delete" label="Clear the conversation" c={c} onPress={props.onClear} />}
-          <HeaderButton name={full ? 'next' : 'previous'} label={full ? 'Half screen' : 'Whole screen'} c={c} onPress={() => setFull(!full)} />
-          <HeaderButton name="close" label="Close the assistant" c={c} onPress={props.onClose} />
-        </View>
+    <View style={s.root}>
+      <View style={s.header}>
+        <Text style={s.title}>Assistant</Text>
+        {props.cost > 0 && <Text style={s.cost}>~${props.cost.toFixed(3)}</Text>}
+        <View style={s.grow} />
+        {turns.length > 0 && <HeaderButton name="delete" label="Clear the conversation" c={c} onPress={props.onClear} />}
+        <HeaderButton name="close" label="Close the assistant" c={c} onPress={props.onClose} />
+      </View>
 
-        <ScrollView
-          ref={scroll}
-          style={s.grow}
-          contentContainerStyle={s.messages}
-          keyboardShouldPersistTaps="handled"
-          // A new answer is read from its start, not its end.
-          onContentSizeChange={() => scroll.current?.scrollTo({ y: Math.max(0, lastY.current - 8), animated: true })}
-        >
-          {turns.length === 0 && (
-            <View style={s.empty}>
-              <Text style={s.emptyTitle}>Ask about what you are reading</Text>
-              <Text style={s.dim}>It can also bookmark a page or write a note for you: just ask.</Text>
-              <Suggestion c={c} label={`Summarize ${range(pages).toLowerCase()}`} onPress={props.onSummary} />
-              {!!selection && <Suggestion c={c} label={`Explain “${selection.slice(0, 40)}${selection.length > 40 ? '…' : ''}”`} onPress={props.onExplain} />}
-              <Suggestion c={c} label="Put a short summary in a note on this page" onPress={() => props.onAsk(`Write a short summary of page ${pages[0] + 1} in a note on that page.`)} />
-              <Suggestion c={c} label="Bookmark the most important page" onPress={() => props.onAsk('Which of these pages matters most? Bookmark it.')} />
-            </View>
-          )}
-          {turns.map((t, i) => (
-            <View
-              key={i}
-              onLayout={(e) => {
-                if (i === turns.length - 1) lastY.current = e.nativeEvent.layout.y;
-              }}
-            >
-              {t.role === 'user' ? (
-                <View style={s.mine}>
-                  <Text style={s.mineText}>{t.text}</Text>
-                  <Text style={s.mineMeta}>{range(t.pages)}</Text>
-                </View>
-              ) : (
-                <View style={s.answer}>
-                  <Markdown text={t.text} c={c} onPage={goTo} />
-                  {t.done?.map((d) => (
-                    <View key={d.key} style={[s.done, d.undone && { opacity: 0.5 }]}>
-                      {icon(d.kind === 'note' ? 'note' : d.kind === 'bookmark' ? 'bookmarked' : 'next', 20, c.accent)}
-                      <Pressable style={s.grow} onPress={() => goTo(d.page)}>
-                        <Text style={s.doneTitle}>
-                          {d.kind === 'note' ? 'Note' : d.kind === 'bookmark' ? 'Bookmark' : 'Opened'} · page {d.page + 1}
-                          {d.undone ? ' · undone' : ''}
+      <SheetScroll
+        style={s.grow}
+        contentContainerStyle={s.messages}
+        keyboardShouldPersistTaps="handled"
+        // A new answer is read from its start, not its end.
+        onContentSizeChange={() => sheet.scrollTo(Math.max(0, lastY.current - 8))}
+      >
+        {turns.length === 0 && (
+          <View style={s.empty}>
+            <Text style={s.emptyTitle}>Ask about what you are reading</Text>
+            <Text style={s.dim}>It can also bookmark a page or write a note for you: just ask.</Text>
+            <Suggestion c={c} label={`Summarize ${range(pages).toLowerCase()}`} onPress={props.onSummary} />
+            {!!selection && <Suggestion c={c} label={`Explain “${selection.slice(0, 40)}${selection.length > 40 ? '…' : ''}”`} onPress={props.onExplain} />}
+            <Suggestion c={c} label="Put a short summary in a note on this page" onPress={() => props.onAsk(`Write a short summary of page ${pages[0] + 1} in a note on that page.`)} />
+            <Suggestion c={c} label="Bookmark the most important page" onPress={() => props.onAsk('Which of these pages matters most? Bookmark it.')} />
+          </View>
+        )}
+        {turns.map((t, i) => (
+          <View
+            key={i}
+            onLayout={(e) => {
+              if (i === turns.length - 1) lastY.current = e.nativeEvent.layout.y;
+            }}
+          >
+            {t.role === 'user' ? (
+              <View style={s.mine}>
+                <Text style={s.mineText}>{t.text}</Text>
+                <Text style={s.mineMeta}>{range(t.pages)}</Text>
+              </View>
+            ) : (
+              <View style={s.answer}>
+                <Markdown text={t.text} c={c} onPage={goTo} />
+                {t.done?.map((d) => (
+                  <View key={d.key} style={[s.done, d.undone && { opacity: 0.5 }]}>
+                    {icon(d.kind === 'note' ? 'note' : d.kind === 'bookmark' ? 'bookmarked' : 'next', 20, c.accent)}
+                    <Pressable style={s.grow} onPress={() => goTo(d.page)}>
+                      <Text style={s.doneTitle}>
+                        {d.kind === 'note' ? 'Note' : d.kind === 'bookmark' ? 'Bookmark' : 'Opened'} · page {d.page + 1}
+                        {d.undone ? ' · undone' : ''}
+                      </Text>
+                      {!!d.text && (
+                        <Text style={s.dim} numberOfLines={2}>
+                          {d.text}
                         </Text>
-                        {!!d.text && (
-                          <Text style={s.dim} numberOfLines={2}>
-                            {d.text}
-                          </Text>
-                        )}
-                      </Pressable>
-                      {!!d.id && !d.undone && (
-                        <Pressable onPress={() => props.onUndo(d)} hitSlop={10}>
-                          <Text style={s.link}>Undo</Text>
-                        </Pressable>
                       )}
-                    </View>
-                  ))}
-                  {!t.failed && (
-                    <View style={s.actions}>
-                      <Action c={c} name="note" label="Save as note" onPress={() => props.onSaveNote(t)} />
-                      <Action c={c} name="bookmark" label="Bookmark" onPress={() => props.onBookmark(t.pages[0])} />
-                      {props.canCopy && <Action c={c} name="copy" label="Copy" onPress={() => props.onCopy(t.text)} />}
-                    </View>
-                  )}
-                </View>
-              )}
-            </View>
-          ))}
-          {busy && (
-            <View style={s.busy}>
-              <ActivityIndicator color={c.accent} />
-              <Text style={s.dim}>Reading {range(pages).toLowerCase()}…</Text>
-            </View>
-          )}
-          {!!error && (
-            <View style={s.error}>
-              <Text style={[s.grow, { color: c.danger }]}>{error}</Text>
-              <Pressable onPress={props.onRetry} hitSlop={8}>
-                <Text style={s.link}>Try again</Text>
-              </Pressable>
-            </View>
-          )}
-        </ScrollView>
-
-        <View style={s.composer}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={s.scopes}>
-            {props.scopes.map((x) => (
-              <Pressable key={x.id} onPress={() => props.onScope(x.id)} style={[s.scope, props.scope === x.id && s.scopeOn]}>
-                <Text style={[s.scopeText, props.scope === x.id && { color: c.onAccent }]}>{x.label}</Text>
-              </Pressable>
-            ))}
-            {turns.length > 0 && (
-              <Pressable onPress={props.onSummary} disabled={busy} style={s.scope}>
-                <Text style={s.scopeText}>Summarize</Text>
-              </Pressable>
+                    </Pressable>
+                    {!!d.id && !d.undone && (
+                      <Pressable onPress={() => props.onUndo(d)} hitSlop={10}>
+                        <Text style={s.link}>Undo</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ))}
+                {!t.failed && (
+                  <View style={s.actions}>
+                    <Action c={c} name="note" label="Save as note" onPress={() => props.onSaveNote(t)} />
+                    <Action c={c} name="bookmark" label="Bookmark" onPress={() => props.onBookmark(t.pages[0])} />
+                    {props.canCopy && <Action c={c} name="copy" label="Copy" onPress={() => props.onCopy(t.text)} />}
+                  </View>
+                )}
+              </View>
             )}
-            {turns.length > 0 && !!selection && (
-              <Pressable onPress={props.onExplain} disabled={busy} style={s.scope}>
-                <Text style={s.scopeText}>Explain selection</Text>
-              </Pressable>
-            )}
-          </ScrollView>
-          <View style={s.inputRow}>
-            <TextInput style={s.input} value={text} onChangeText={setText} multiline placeholder={`Ask about ${range(pages).toLowerCase()}`} placeholderTextColor={c.dim} />
-            <Pressable onPress={send} disabled={busy || !text.trim()} style={[s.send, (busy || !text.trim()) && { opacity: 0.35 }]} accessibilityLabel="Send">
-              {icon('send', 22, c.onAccent)}
+          </View>
+        ))}
+        {busy && (
+          <View style={s.busy}>
+            <ActivityIndicator color={c.accent} />
+            <Text style={s.dim}>Reading {range(pages).toLowerCase()}…</Text>
+          </View>
+        )}
+        {!!error && (
+          <View style={s.error}>
+            <Text style={[s.grow, { color: c.danger }]}>{error}</Text>
+            <Pressable onPress={props.onRetry} hitSlop={8}>
+              <Text style={s.link}>Try again</Text>
             </Pressable>
           </View>
+        )}
+      </SheetScroll>
+
+      <View style={s.composer}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={s.scopes}>
+          {props.scopes.map((x) => (
+            <Pressable key={x.id} onPress={() => props.onScope(x.id)} style={[s.scope, props.scope === x.id && s.scopeOn]}>
+              <Text style={[s.scopeText, props.scope === x.id && { color: c.onAccent }]}>{x.label}</Text>
+            </Pressable>
+          ))}
+          {turns.length > 0 && (
+            <Pressable onPress={props.onSummary} disabled={busy} style={s.scope}>
+              <Text style={s.scopeText}>Summarize</Text>
+            </Pressable>
+          )}
+          {turns.length > 0 && !!selection && (
+            <Pressable onPress={props.onExplain} disabled={busy} style={s.scope}>
+              <Text style={s.scopeText}>Explain selection</Text>
+            </Pressable>
+          )}
+        </ScrollView>
+        <View style={s.inputRow}>
+          <TextInput style={s.input} value={text} onChangeText={setText} multiline placeholder={`Ask about ${range(pages).toLowerCase()}`} placeholderTextColor={c.dim} />
+          <Pressable onPress={send} disabled={busy || !text.trim()} style={[s.send, (busy || !text.trim()) && { opacity: 0.35 }]} accessibilityLabel="Send">
+            {icon('send', 22, c.onAccent)}
+          </Pressable>
         </View>
       </View>
     </View>
@@ -323,13 +297,13 @@ const fixed = StyleSheet.create({
 
 const makeStyles = (c: Colors) =>
   StyleSheet.create({
-    layer: { position: 'absolute', top: 0, start: 0, end: 0, bottom: 0, justifyContent: 'flex-end', elevation: 20, zIndex: 20 },
-    panel: { backgroundColor: c.sheet, borderTopStartRadius: 18, borderTopEndRadius: 18, borderTopWidth: 1, borderColor: c.line, overflow: 'hidden' },
-    header: { flexDirection: 'row', alignItems: 'center', paddingStart: 16, paddingEnd: 4, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+    // The sheet's body has a 20 pt margin each side: the lines and chips go edge to edge.
+    root: { flex: 1, marginHorizontal: -20 },
+    header: { flexDirection: 'row', alignItems: 'center', paddingStart: 20, paddingEnd: 8, gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
     title: { color: c.fg, fontSize: 17, fontWeight: '700' },
     cost: { color: c.dim, fontSize: 12 },
     grow: { flex: 1 },
-    messages: { padding: 16, gap: 18 },
+    messages: { paddingHorizontal: 20, paddingVertical: 16, gap: 18 },
     empty: { gap: 10 },
     emptyTitle: { color: c.fg, fontSize: 18, fontWeight: '700' },
     dim: { color: c.dim },
@@ -343,12 +317,12 @@ const makeStyles = (c: Colors) =>
     link: { color: c.accent, fontWeight: '700' },
     busy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     error: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.chip, borderRadius: 12, padding: 12 },
-    composer: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line, paddingVertical: 8, gap: 8 },
-    scopes: { gap: 8, paddingHorizontal: 12 },
+    composer: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line, paddingTop: 8, gap: 8 },
+    scopes: { gap: 8, paddingHorizontal: 20 },
     scope: { backgroundColor: c.chip, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7 },
     scopeOn: { backgroundColor: c.accent },
     scopeText: { color: c.fg, fontSize: 13, fontWeight: '600' },
-    inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12 },
+    inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 16 },
     input: { flex: 1, minHeight: 44, maxHeight: 120, backgroundColor: c.chip, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10, color: c.fg, fontSize: 16 },
     send: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
   });

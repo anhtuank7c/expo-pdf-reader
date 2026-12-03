@@ -126,6 +126,21 @@ export type SecureLoginOptions = {
    * a Play Integrity verdict for servers that ask (PLATFORM_INTEGRITY).
    */
   cloudProjectNumber?: number;
+  /**
+   * TLS pins: base64 SHA-256 of a SubjectPublicKeyInfo in the server's
+   * certificate chain (its own key, an intermediate's or the root's). The
+   * system checks the certificate as always, then one of these keys must be
+   * in the chain, so a certificate from another CA, or one installed on the
+   * phone, is refused. Needs an https server. Give two or more (the current
+   * key and a backup), or a renewal with a new key locks the app out.
+   */
+  pins?: string[];
+  /**
+   * The key that signs licenses (base64 SubjectPublicKeyInfo, what
+   * `GET /v1/license-key` gives), shipped with the app. Without it the key is
+   * learned from the server at the first sign-in and kept.
+   */
+  licenseKey?: string;
 };
 
 export type SecureLogin = {

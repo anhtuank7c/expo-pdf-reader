@@ -70,9 +70,11 @@ Then build the app: `npx expo run:android` or `npx expo run:ios`.
 
 or with a small config plugin like the example's `plugins/withIosTarget.js`.
 
-**Android release builds.** The module ships its R8 rules (`consumerProguardFiles`): classes PDFium calls back by name are kept.
+**Android release builds.** The module ships its R8 rules (`consumerProguardFiles`): only `RangeSource.readAt`, which PDFium calls back by name, is kept; the rest, decryption included, is renamed.
 
-**Plain HTTP during development.** Release builds refuse cleartext traffic. The example allows `localhost` only (`plugins/withLocalhostCleartext.js`), for the sample server reached through `adb reverse tcp:3100 tcp:3100`. Use HTTPS for anything else.
+**iOS privacy manifest.** The pod ships its own `PrivacyInfo.xcprivacy` (file timestamps, elapsed time, `UserDefaults`; no tracking, no data collected for itself). What your app sends to your server (sign-in, pages for the assistant, links to check, notes backed up) goes in your app's manifest.
+
+**Plain HTTP during development.** Release builds refuse cleartext traffic. The example allows `localhost` only (`plugins/withLocalhostCleartext.js`), for the sample server reached through `adb reverse tcp:3100 tcp:3100`. Use HTTPS for anything else. On iOS the example allows plain HTTP to `localhost` only (`NSExceptionDomains`), not the whole local network (`NSAllowsLocalNetworking`): a development build on a real iPhone that loads JavaScript from the computer over the network needs it back.
 
 **Signing with a certificate on iOS** needs nothing more; on Android `chooseCertificate()` opens the system picker of installed certificates.
 
@@ -211,13 +213,27 @@ const books = await secureBooks();                     // the books of the signe
 
 `login.offline` is true when the server could not be reached and the last user was signed in from the phone. See [Protected books](PROTECTED-BOOKS.md) for what the server must do.
 
+In production, ship two keys with the app:
+
+```ts
+await secureLogin('https://books.example.com', email, password, {
+  // SHA-256 of a SubjectPublicKeyInfo in the server's chain: the current key and a backup.
+  pins: [CURRENT_PIN, BACKUP_PIN],
+  // What GET /v1/license-key gives.
+  licenseKey: LICENSE_KEY,
+});
+```
+
+- `pins`: the system checks the certificate as always, then one of these keys must be in the chain. A certificate from another CA, or one installed on the phone (a company proxy, an attacker's profile), is refused. Pin your CA's intermediate or root and keep a backup pin, or a certificate renewed with a new key locks every installed app out. Get a pin with `openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`.
+- `licenseKey`: without it the key is learned from the server at the first sign-in, so a fake server met first could hand out its own licenses.
+
 ## The assistant
 
 ```ts
 const answer = await askAssistant({ reader: ref.current!, pages: [page], task: 'summary', title });
 ```
 
-It goes through the server (`POST /v1/ai/ask`), which holds the API key. A book of the server needs `allowAI` in its grant; its pages leave the device for the model.
+It goes through the server (`POST /v1/ai/ask`), which holds the API key. A book of the server needs `allowAI` in its grant; its pages leave the device for the model. Ask the person first: `Reader` shows what is sent and to whom, and sends nothing until they agree (once per phone). A screen of your own needs the same. `checkLink` sends the address to your server: `Reader` asks before the first one (Check, or Always check).
 
 ## Running the example and the server
 

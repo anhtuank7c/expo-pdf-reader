@@ -82,7 +82,7 @@ A license never outlives a rental. Changing or taking back a right revokes the u
 
 `POST /v1/books/:id/license` returns the license signed with ECDSA P-256 over its canonical JSON (keys sorted, no spaces). It holds the device, the expiry, the rights, the watermark and the content key wrapped to the device's RSA key. The public key is at `GET /v1/license-key`.
 
-The app pins that key on first use (a real app ships it inside the app) and checks the signature whenever it receives a license or reads one from disk. A license edited on the phone (a later expiry, `canCopy: true`) fails, also offline.
+The app trusts the key it ships (`licenseKey` of `secureLogin`), or else pins the server's on first use, and checks the signature whenever it receives a license or reads one from disk. A license edited on the phone (a later expiry, `canCopy: true`) fails, also offline.
 
 ### Revocation
 
@@ -170,7 +170,7 @@ Tested: Play Integrity against a stand-in for Google's API (the OAuth assertion 
 | A download link leaks | There is no fixed link. Every chunk request carries a session token and a signature by the device |
 | A session token or cookie leaks | No cookies. The token alone gets a 401: each request is also signed with the device's ECDSA P-256 key, which lives in the Android Keystore or the iOS Secure Enclave and cannot be exported |
 | A request is captured and replayed, or its range changed | The signature covers the method, the path with its query, a timestamp (±60 s), a one-time nonce, the license and the body's SHA-256 |
-| Traffic is read in the middle | HTTPS with certificate pinning in production. On top of that the chunks are AES-256-GCM ciphertext |
+| Traffic is read in the middle | HTTPS with certificate pinning in production (`pins` of `secureLogin`). On top of that the chunks are AES-256-GCM ciphertext |
 | The app's cache is copied off the phone | The cache holds the sealed chunks as they came, and thumbnails encrypted with the book's key. The content key reaches the device wrapped to its RSA key (in the Keystore) |
 | The database or a backup leaks | Content keys are stored wrapped by the master key (or a KMS) |
 | A license is edited to extend it or add rights | Signed by the server, checked by the app, also offline |
@@ -236,11 +236,11 @@ Device keys, generated on the phone:
 
 ## Before production
 
-- HTTPS only, with certificate pinning in the app, and the server behind a proxy that sets the client IP for rate limits (`TRUST_PROXY`).
+- HTTPS only, with certificate pinning in the app (`pins`), and the server behind a proxy that sets the client IP for rate limits (`TRUST_PROXY`).
 - A KMS for the master keys and the license signing key; records in a database (this sample rewrites `db.json` whole, at most once per 200 ms); sealed books in object storage.
 - Admin access through your SSO instead of static tokens, and the audit log shipped somewhere append-only.
 - Sessions, nonces and rate-limit counters in a shared store (Redis) when there is more than one server process.
 - `ATTESTATION=require`, `INTEGRITY=require` and `PLATFORM_INTEGRITY=require` once the alerts show what your users' devices look like.
-- The license public key shipped inside the app instead of pinned on first use.
+- The license public key shipped inside the app (`licenseKey`) instead of pinned on first use.
 - `GET /admin/alerts` watched, or forwarded to your alerting.
 - Unlike this sample, never serve plain PDFs (`PLAIN_BOOKS_DIR`, for the PDFium benchmark only).

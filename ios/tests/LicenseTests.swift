@@ -73,7 +73,7 @@ final class LicenseTests: XCTestCase {
       default: return (404, "{}")
       }
     }
-    client = SecureClient(server: "http://127.0.0.1:\(server.port)")
+    client = try SecureClient(server: "http://127.0.0.1:\(server.port)")
     try client.login("a@example.test", "p")
     XCTAssertEqual(try id(), "l1")
     XCTAssertEqual(client.deviceId, "d1")
@@ -150,8 +150,20 @@ final class LicenseTests: XCTestCase {
     XCTAssertEqual(refused(), 404)
   }
 
+  func testALicenseKeyShippedWithTheAppIsTheOnlyOneTrusted() throws {
+    let other = P256.Signing.PrivateKey().publicKey.derRepresentation.base64EncodedString()
+    XCTAssertThrowsError(try SecureClient(server: client.server, licenseKey: other).login("a@example.test", "p")) {
+      XCTAssertTrue($0.localizedDescription.contains("not the one this app trusts"), $0.localizedDescription)
+    }
+    try SecureClient(server: client.server, licenseKey: key.publicKey.derRepresentation.base64EncodedString()).login("a@example.test", "p")
+  }
+
+  func testPinnedKeysNeedHttps() {
+    XCTAssertThrowsError(try SecureClient(server: client.server, pins: ["AAAA"]))
+  }
+
   private func signIn(_ email: String = "a@example.test", password: String = "p") throws -> SecureClient {
-    let c = SecureClient(server: client.server)
+    let c = try SecureClient(server: client.server)
     try c.login(email, password)
     return c
   }

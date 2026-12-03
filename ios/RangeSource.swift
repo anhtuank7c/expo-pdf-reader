@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 /// Random access to the bytes of a document; PDFium calls `readAt` on the thread that called into it.
 class RangeSource {
@@ -91,16 +93,59 @@ enum Http {
       completionHandler(newRequest.url?.host == task.originalRequest?.url?.host ? newRequest : nil)
     }
   }
-  static func send(_ request: URLRequest) throws -> Response {
+  static func send(_ request: URLRequest, session: URLSession? = nil) throws -> Response {
     let done = DispatchSemaphore(value: 0)
     let out = Locked<Result<Response, Error>>(.failure(URLError(.unknown)))
-    session.dataTask(with: request) { data, response, error in
+    (session ?? Self.session).dataTask(with: request) { data, response, error in
       if let r = response as? HTTPURLResponse { out.set(.success(Response(status: r.statusCode, body: data ?? Data(), headers: r))) }
       if let e = error { out.set(.failure(e)) }
       done.signal()
     }.resume()
     done.wait()
     return try out.get.get()
+  }
+}
+
+/// TLS to the book server that also needs one of the pinned keys: a pin is
+/// the base64 SHA-256 of a certificate's SubjectPublicKeyInfo (as in HPKP),
+/// of the server's certificate, an intermediate or the root. The chain is
+/// first checked by the system as always (roots, dates, host name), so a pin
+/// only narrows what is trusted: a certificate from another CA, or a profile
+/// installed on the phone, is refused. Redirects: to the same host only.
+final class Pinning: NSObject, URLSessionTaskDelegate {
+  let pins: Set<String>
+  init(_ pins: Set<String>) { self.pins = pins }
+
+  static func pin(_ cert: SecCertificate) -> String? {
+    guard let c = try? Der.parse([UInt8](SecCertificateCopyData(cert) as Data)), let t = try? c.at(0) else { return nil }
+    let v = (try? t.at(0).contextNumber) == 0 ? 1 : 0
+    guard let spki = try? t.at(v + 5) else { return nil }
+    return Data(SHA256.hash(data: spki.raw)).base64EncodedString()
+  }
+
+  /// One of the pins is in the chain.
+  func matches(_ chain: [SecCertificate]) -> Bool { chain.contains { Self.pin($0).map(pins.contains) == true } }
+
+  /// A session for the book server that checks the pins.
+  static func session(_ pins: Set<String>) -> URLSession {
+    let c = URLSessionConfiguration.ephemeral
+    c.requestCachePolicy = .reloadIgnoringLocalCacheData
+    c.httpShouldSetCookies = false
+    return URLSession(configuration: c, delegate: Pinning(pins), delegateQueue: nil)
+  }
+
+  func urlSession(_ s: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+    guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = challenge.protectionSpace.serverTrust else {
+      return completionHandler(.performDefaultHandling, nil)
+    }
+    guard SecTrustEvaluateWithError(trust, nil), let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], matches(chain) else {
+      return completionHandler(.cancelAuthenticationChallenge, nil)
+    }
+    completionHandler(.useCredential, URLCredential(trust: trust))
+  }
+
+  func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    completionHandler(newRequest.url?.host == task.originalRequest?.url?.host ? newRequest : nil)
   }
 }
 

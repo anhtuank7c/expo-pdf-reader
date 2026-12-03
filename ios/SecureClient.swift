@@ -44,13 +44,25 @@ final class SecureClient {
   /// Which of DeviceKeys' two sets is in use: one for every server, as the keys are.
   private static var keysFile: URL { Folders.deviceOnly("keys").appendingPathComponent("slot.txt") }
 
-  init(server: String) {
+  /// Checks the server's TLS certificate chain against pinned keys (Pinning); nil: the system's trust alone.
+  private let session: URLSession?
+  /// The key that signs licenses, shipped with the app: then not learned from the server on first use.
+  private let licenseKey: String?
+
+  init(server: String, pins: Set<String> = [], licenseKey: String? = nil) throws {
     self.server = server
+    self.licenseKey = licenseKey
+    if pins.isEmpty { session = nil } else {
+      guard URL(string: server)?.scheme == "https" else { throw PdfError("Pinned keys need an https server") }
+      session = Pinning.session(pins)
+    }
     DeviceKeys.slot = (try? String(contentsOf: Self.keysFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     dir = Folders.deviceOnly(String(sha256Hex(server).prefix(16)))
     device.set(Self.readJson(deviceFile)?["deviceId"] as? String)
-    if let k = try? String(contentsOf: keyFile, encoding: .utf8) { verifier.set(try? LicenseVerifier(k.trimmingCharacters(in: .whitespacesAndNewlines))) }
+    if let k = licenseKey ?? (try? String(contentsOf: keyFile, encoding: .utf8)) { verifier.set(try? LicenseVerifier(k.trimmingCharacters(in: .whitespacesAndNewlines))) }
   }
+
+  deinit { session?.finishTasksAndInvalidate() }
 
   private static func readJson(_ u: URL) -> [String: Any]? {
     (try? Data(contentsOf: u)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
@@ -85,7 +97,7 @@ final class SecureClient {
     if body != nil { q.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     if let t = token.get { q.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
     if signed { try signHeaders(method, path, body, licenseId, keys).forEach { q.setValue($1, forHTTPHeaderField: $0) } }
-    let r = try Http.send(q)
+    let r = try Http.send(q, session: session)
     if let h = r.headers.value(forHTTPHeaderField: "Date"), let d = Self.httpDate.date(from: h) { skew.set(Int64(d.timeIntervalSince1970 * 1000) - nowMs()) }
     return Response(status: r.status, body: r.body, retryAfter: r.headers.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) })
   }
@@ -138,10 +150,12 @@ final class SecureClient {
     let known = (Self.readJson(deviceFile)?["v"] as? NSNumber)?.intValue ?? 0
     if deviceId == nil || known < 3 { try register(password) } else { try DeviceKeys.ensure() }
     let published = try check(try request("GET", "/v1/license-key"), "license key").json["publicKey"] as? String ?? ""
-    let pinned = (try? String(contentsOf: keyFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let p = pinned, p != published { throw PdfError("The book server presented a different license key than before") }
+    let stored = (try? String(contentsOf: keyFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let p = licenseKey ?? stored, p != published {
+      throw PdfError(licenseKey != nil ? "The book server's license key is not the one this app trusts" : "The book server presented a different license key than before")
+    }
     let v = try LicenseVerifier(published)
-    if pinned == nil { try Self.write(Data(published.utf8), keyFile) }
+    if stored != published { try Self.write(Data(published.utf8), keyFile) }
     verifier.set(v)
     try remember(u, password)
   }

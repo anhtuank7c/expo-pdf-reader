@@ -307,6 +307,10 @@ export const READER_STRINGS = {
   checkingAddress: 'Checking the address…',
   notListed: 'Not on any list of dangerous sites',
   couldNotCheck: 'Could not check it online',
+  /** Before a link is first sent to the book server to be checked. */
+  checkOnlineDetail: 'Check it online? The address goes to the book server, which looks it up in lists of dangerous sites.',
+  checkOnline: 'Check',
+  alwaysCheck: 'Always check',
   openAnyway: 'Open anyway…',
   trustOpen: 'Yes, I trust it: open',
 
@@ -319,6 +323,10 @@ export const READER_STRINGS = {
   closeAssistant: 'Close the assistant',
   askAbout: 'Ask about what you are reading',
   askAboutDetail: 'It can also bookmark a page or write a note for you: just ask.',
+  /** Asked once, before anything is sent to the assistant. */
+  aiConsentTitle: 'Before you ask',
+  aiConsentDetail: 'The pages you ask about (their text, or a picture of a scanned page), your question and the conversation are sent to the book server, which has an AI model (Claude, by Anthropic) answer. Nothing is sent until you agree.',
+  aiConsentAgree: 'Agree',
   /** The pages a question is about: "Page 4", "Pages 4–8". */
   pageRange: (pages: number[]) => cap(pageRange(pages)),
   summarizePages: (pages: number[]) => `Summarize ${pageRange(pages)}`,

@@ -231,8 +231,12 @@ type Prefs = ReaderSettings & {
   /** Documents read right to left (Arabic, Hebrew…), by document key; others follow the app's direction. */
   rtlDocs: string[];
   ltrDocs: string[];
+  /** Agreed to send pages to the assistant. */
+  aiConsent: boolean;
+  /** Links tapped are checked with the book server without asking. */
+  checkLinks: boolean;
 };
-const DEFAULT_PREFS: Prefs = { theme: 'day', mode: 'vertical', snap: false, fontSize: 17, serif: true, keepAwake: true, minimap: true, detect: true, noteDisplay: 'icon', rtlDocs: [], ltrDocs: [], rotation: 'auto', landscapeFull: true };
+const DEFAULT_PREFS: Prefs = { theme: 'day', mode: 'vertical', snap: false, fontSize: 17, serif: true, keepAwake: true, minimap: true, detect: true, noteDisplay: 'icon', rtlDocs: [], ltrDocs: [], rotation: 'auto', landscapeFull: true, aiConsent: false, checkLinks: false };
 
 /** Auto: the phone's dark theme, or the time of day when the phone follows it too. */
 function resolveLook(theme: Prefs['theme']): Look {
@@ -255,7 +259,7 @@ type Sheet =
   | { kind: 'mySignatures' }
   | { kind: 'signed' }
   | { kind: 'more' }
-  | { kind: 'link'; target: PageTarget; check: LinkCheck | null; confirm: boolean };
+  | { kind: 'link'; target: PageTarget; check: LinkCheck | null; confirm: boolean; ask?: boolean };
 
 /** What an action did, or that it failed. `undo`: the document's last step, or this very action. */
 type Toast = { text: string; kind: 'info' | 'done' | 'error'; undo?: boolean | (() => Promise<unknown>) };
@@ -1083,9 +1087,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     return Annotations.put({ doc: doc!.key, page: p, kind: 'bookmark', color: '#E53935', note: text });
   };
 
+  /** The server's verdict on a tapped link, shown in its sheet if still open. */
+  const checkTarget = (target: PageTarget, url: string) =>
+    void checkLink(url).then((check) => setSheet((cur) => (cur?.kind === 'link' && cur.target === target ? { ...cur, check } : cur)));
+
   /** Asks the assistant about pages, and carries out what it was asked to do. */
   const runAI = async (opts: { pages: number[]; task: 'summary' | 'explain' | 'ask'; question?: string; label: string }) => {
     if (chat.busy || !doc) return;
+    // Nothing is sent before the person agreed, in the assistant's sheet.
+    if (!prefs.aiConsent) return setAssistant(true);
     const id = chatId.current;
     const earlier = chat.turns.filter((t) => !t.failed);
     lastAsk.current = () => void runAI(opts);
@@ -1310,9 +1320,10 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         contentInset={chrome ? { top: topH, bottom: bottomH } : { top: 0, bottom: 0 }}
         onLinkPress={(e) => {
           const target = e as PageTarget;
-          setSheet({ kind: 'link', target, check: null, confirm: false });
           const url = linkUrl(target);
-          if (url) void checkLink(url).then((check) => setSheet((cur) => (cur?.kind === 'link' && cur.target === target ? { ...cur, check } : cur)));
+          // The address leaves the phone only once the person said so.
+          setSheet({ kind: 'link', target, check: null, confirm: false, ask: !!url && !prefs.checkLinks });
+          if (url && prefs.checkLinks) checkTarget(target, url);
         }}
         onAutoScroll={(e) => {
           setAutoInfo(e);
@@ -2239,7 +2250,21 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
               {draft && <Text style={styles.dim}>{draft.sent ? T.draftSent : T.draftNotSent}</Text>}
             </>
           )}
-          {sheet?.kind === 'link' && <LinkSheet styles={styles} sheet={sheet} onConfirm={() => setSheet({ ...sheet, confirm: true })} onDone={() => setSheet(null)} say={say} />}
+          {sheet?.kind === 'link' && (
+            <LinkSheet
+              styles={styles}
+              sheet={sheet}
+              onConfirm={() => setSheet({ ...sheet, confirm: true })}
+              onCheck={(always) => {
+                if (always) setPref({ checkLinks: true });
+                setSheet({ ...sheet, ask: false });
+                const url = linkUrl(sheet.target);
+                if (url) checkTarget(sheet.target, url);
+              }}
+              onDone={() => setSheet(null)}
+              say={say}
+            />
+          )}
       </BottomSheet>
 
       <BottomSheet visible={assistant} secureReader={doc?.reader} onClose={() => setAssistant(false)} color={c.sheet} handleColor={c.line} insets={insets} tall fit inline={Platform.OS === 'android'} overlay={assistant && sheet == null && toastView}>
@@ -2258,6 +2283,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           pages={scopePages(scope)}
           selection={lastSelection.current}
           canCopy={!!doc?.canCopy}
+          consented={prefs.aiConsent}
+          onConsent={() => setPref({ aiConsent: true })}
           onScope={setScope}
           onAsk={(q) => void runAI({ pages: scopePages(scope), task: 'ask', question: q, label: q })}
           onSummary={() => void runAI({ pages: scopePages(scope), task: 'summary', label: T.summarize })}
@@ -2507,11 +2534,13 @@ function LinkSheet({
   styles,
   sheet,
   onConfirm,
+  onCheck,
   onDone,
   say,
 }: {
-  sheet: { target: PageTarget; check: LinkCheck | null; confirm: boolean };
+  sheet: { target: PageTarget; check: LinkCheck | null; confirm: boolean; ask?: boolean };
   onConfirm: () => void;
+  onCheck: (always: boolean) => void;
   onDone: () => void;
   say: (m: string, undo?: false, kind?: Toast['kind']) => void;
   styles: Styles;
@@ -2566,7 +2595,20 @@ function LinkSheet({
           {(t.kind === 'launch' || t.kind === 'remote') && !safety?.details?.some((d) => d.code === 'opensProgram') && <Text style={styles.warningText}>• {T.opensProgram}</Text>}
         </View>
       )}
-      {url && <Text style={styles.dim}>{sheet.check == null ? T.checkingAddress : sheet.check.verdict === 'safe' ? T.notListed : sheet.check.verdict === 'unknown' ? T.couldNotCheck : ''}</Text>}
+      {url && sheet.ask && (
+        <View style={styles.sig}>
+          <Text style={styles.dim}>{T.checkOnlineDetail}</Text>
+          <View style={styles.row}>
+            <Pressable onPress={() => onCheck(false)}>
+              <Text style={styles.action}>{T.checkOnline}</Text>
+            </Pressable>
+            <Pressable onPress={() => onCheck(true)}>
+              <Text style={styles.action}>{T.alwaysCheck}</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+      {url && !sheet.ask && <Text style={styles.dim}>{sheet.check == null ? T.checkingAddress : sheet.check.verdict === 'safe' ? T.notListed : sheet.check.verdict === 'unknown' ? T.couldNotCheck : ''}</Text>}
       <View style={styles.row}>
         {openable && !danger && (
           <Pressable onPress={() => open(false)}>

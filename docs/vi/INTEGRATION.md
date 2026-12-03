@@ -70,9 +70,11 @@ Rồi build app: `npx expo run:android` hoặc `npx expo run:ios`.
 
 hoặc bằng một config plugin nhỏ như `plugins/withIosTarget.js` của app mẫu.
 
-**Build release Android.** Module kèm sẵn luật R8 (`consumerProguardFiles`): các class mà PDFium gọi ngược theo tên được giữ lại.
+**Build release Android.** Module kèm sẵn luật R8 (`consumerProguardFiles`): chỉ giữ tên `RangeSource.readAt`, hàm PDFium gọi ngược theo tên; phần còn lại, kể cả phần giải mã, bị đổi tên.
 
-**HTTP thường khi phát triển.** Build release từ chối kết nối không mã hoá. App mẫu chỉ cho phép `localhost` (`plugins/withLocalhostCleartext.js`), để nối với server mẫu qua `adb reverse tcp:3100 tcp:3100`. Mọi trường hợp khác dùng HTTPS.
+**Privacy manifest trên iOS.** Pod có sẵn `PrivacyInfo.xcprivacy` của riêng nó (thời gian của file, đo khoảng thời gian, `UserDefaults`; không theo dõi, không tự thu thập dữ liệu). Những gì app gửi lên server của bạn (đăng nhập, trang cho trợ lý, link cần kiểm tra, ghi chú sao lưu) thì khai trong manifest của app.
+
+**HTTP thường khi phát triển.** Build release từ chối kết nối không mã hoá. App mẫu chỉ cho phép `localhost` (`plugins/withLocalhostCleartext.js`), để nối với server mẫu qua `adb reverse tcp:3100 tcp:3100`. Mọi trường hợp khác dùng HTTPS. Trên iOS, app mẫu chỉ cho HTTP thường tới `localhost` (`NSExceptionDomains`), không cho cả mạng nội bộ (`NSAllowsLocalNetworking`): build development trên iPhone thật mà tải JavaScript từ máy tính qua mạng thì cần bật lại.
 
 **Ký bằng chứng thư trên iOS** không cần cấu hình thêm; trên Android `chooseCertificate()` mở bộ chọn chứng thư đã cài của hệ thống.
 
@@ -211,13 +213,27 @@ const books = await secureBooks();                     // sách của người d
 
 `login.offline` là true khi không gọi được server và người dùng gần nhất được đăng nhập ngay trên máy. Xem [Sách bảo vệ](PROTECTED-BOOKS.md) để biết server cần làm gì.
 
+Khi chạy thật, đóng gói sẵn hai khoá trong app:
+
+```ts
+await secureLogin('https://books.example.com', email, password, {
+  // SHA-256 của một SubjectPublicKeyInfo trong chuỗi chứng thư của server: khoá hiện tại và một khoá dự phòng.
+  pins: [CURRENT_PIN, BACKUP_PIN],
+  // Giá trị GET /v1/license-key trả về.
+  licenseKey: LICENSE_KEY,
+});
+```
+
+- `pins`: hệ thống vẫn kiểm chứng thư như thường, sau đó chuỗi phải chứa một trong các khoá này. Chứng thư của CA khác, hoặc chứng thư cài thêm trên máy (proxy của công ty, profile của kẻ tấn công), bị từ chối. Hãy ghim khoá của chứng thư trung gian hoặc gốc của CA và luôn có một pin dự phòng; nếu không, khi chứng thư được gia hạn với khoá mới thì mọi app đã cài sẽ không vào được server. Lấy pin bằng `openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`.
+- `licenseKey`: không có nó thì khoá được học từ server ở lần đăng nhập đầu, nên một server giả gặp trước có thể cấp giấy phép của riêng nó.
+
 ## Trợ lý
 
 ```ts
 const answer = await askAssistant({ reader: ref.current!, pages: [page], task: 'summary', title });
 ```
 
-Lời gọi đi qua server (`POST /v1/ai/ask`), nơi giữ API key. Sách của server cần `allowAI` trong quyền; các trang của nó rời thiết bị để tới model.
+Lời gọi đi qua server (`POST /v1/ai/ask`), nơi giữ API key. Sách của server cần `allowAI` trong quyền; các trang của nó rời thiết bị để tới model. Hãy hỏi người dùng trước: `Reader` cho biết những gì được gửi và gửi tới đâu, và không gửi gì cho tới khi họ đồng ý (một lần trên mỗi máy). Màn hình tự viết cũng cần làm như vậy. `checkLink` gửi địa chỉ link tới server của bạn: `Reader` hỏi trước lần đầu (Kiểm tra, hoặc Luôn kiểm tra).
 
 ## Chạy app mẫu và server
 

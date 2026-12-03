@@ -85,7 +85,7 @@ A license is signed JSON (keys sorted), with:
 - how the key is delivered (`keystore-import` or `rsa-oaep`) and the wrapped key;
 - `expiresAt`: now + the grant's offline days (1 h with 0), never after the end of a rental.
 
-The module pins the server's license key the first time (a real app should ship it). It keeps a license while its signature holds and it has more than an hour left; before using it again it calls `POST /v1/licenses/:id/check` with the integrity signals:
+The module trusts the license key the app ships (`licenseKey` of `secureLogin`), or else pins the server's the first time. It keeps a license while its signature holds and it has more than an hour left; before using it again it calls `POST /v1/licenses/:id/check` with the integrity signals:
 
 | Answer | What the module does |
 | --- | --- |

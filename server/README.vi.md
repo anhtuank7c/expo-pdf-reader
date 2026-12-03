@@ -82,7 +82,7 @@ License không bao giờ dài hơn thời hạn thuê. Đổi hoặc thu hồi q
 
 `POST /v1/books/:id/license` trả về license được ký bằng ECDSA P-256 trên dạng JSON chuẩn hoá (khoá sắp xếp, không khoảng trắng). License chứa thiết bị, hạn dùng, quyền, watermark và khoá nội dung đã bọc bằng khoá RSA của thiết bị. Khoá công khai nằm ở `GET /v1/license-key`.
 
-App ghim khoá này ở lần dùng đầu (app thật nên đóng gói sẵn khoá trong app) và kiểm tra chữ ký mỗi khi nhận license hoặc đọc license từ đĩa. License bị sửa trên máy (hạn dài hơn, `canCopy: true`) sẽ không hợp lệ, kể cả khi offline.
+App tin khoá mà nó đóng gói sẵn (`licenseKey` của `secureLogin`), nếu không có thì ghim khoá của server ở lần dùng đầu, và kiểm tra chữ ký mỗi khi nhận license hoặc đọc license từ đĩa. License bị sửa trên máy (hạn dài hơn, `canCopy: true`) sẽ không hợp lệ, kể cả khi offline.
 
 ### Thu hồi
 
@@ -170,7 +170,7 @@ Server xác minh offline: chuỗi chứng chỉ lên tới root của Apple, non
 | Lộ link tải | Không có link cố định. Mỗi request lấy đoạn sách đều kèm token phiên và chữ ký của thiết bị |
 | Lộ token phiên hoặc cookie | Không dùng cookie. Chỉ có token thì nhận 401: mỗi request còn được ký bằng khoá ECDSA P-256 của thiết bị, nằm trong Android Keystore hoặc Secure Enclave của iOS và không xuất ra ngoài được |
 | Bắt lại một request rồi phát lại, hoặc sửa range | Chữ ký bao gồm method, đường dẫn kèm query, timestamp (±60 giây), một nonce dùng một lần, license và SHA-256 của body |
-| Đọc trộm đường truyền | HTTPS kèm certificate pinning khi chạy thật. Thêm nữa, các đoạn sách là bản mã AES-256-GCM |
+| Đọc trộm đường truyền | HTTPS kèm certificate pinning khi chạy thật (`pins` của `secureLogin`). Thêm nữa, các đoạn sách là bản mã AES-256-GCM |
 | Copy cache của app ra khỏi máy | Cache chứa nguyên các đoạn đã mã hoá như lúc tải về, cùng thumbnail mã hoá bằng khoá của sách. Khoá nội dung tới thiết bị ở dạng đã bọc bằng khoá RSA của nó (trong Keystore) |
 | Lộ database hoặc bản sao lưu | Khoá nội dung được lưu ở dạng đã bọc bằng master key (hoặc KMS) |
 | Sửa license để kéo dài hạn hoặc thêm quyền | License do server ký, app kiểm tra, kể cả khi offline |
@@ -235,11 +235,11 @@ Khoá của thiết bị, sinh ngay trên điện thoại:
 
 ## Trước khi chạy thật
 
-- Chỉ dùng HTTPS, có certificate pinning trong app, và đặt server sau một proxy cung cấp IP của client cho việc giới hạn tốc độ (`TRUST_PROXY`).
+- Chỉ dùng HTTPS, có certificate pinning trong app (`pins`), và đặt server sau một proxy cung cấp IP của client cho việc giới hạn tốc độ (`TRUST_PROXY`).
 - KMS cho master key và khoá ký license; dữ liệu trong database (bản mẫu này ghi lại toàn bộ `db.json`, tối đa một lần mỗi 200 ms); sách đã mã hoá trong object storage.
 - Quyền quản trị đi qua SSO của bạn thay vì token cố định, và audit log được đẩy tới nơi chỉ ghi thêm được.
 - Phiên, nonce và bộ đếm giới hạn tốc độ đặt trong một kho dùng chung (Redis) khi chạy nhiều tiến trình server.
 - `ATTESTATION=require`, `INTEGRITY=require` và `PLATFORM_INTEGRITY=require` khi cảnh báo đã cho thấy thiết bị của người dùng trông thế nào.
-- Khoá công khai của license đóng gói sẵn trong app thay vì ghim ở lần dùng đầu.
+- Khoá công khai của license đóng gói sẵn trong app (`licenseKey`) thay vì ghim ở lần dùng đầu.
 - Theo dõi `GET /admin/alerts`, hoặc chuyển nó tới hệ thống cảnh báo của bạn.
 - Khác với bản mẫu này, không bao giờ phục vụ PDF chưa mã hoá (`PLAIN_BOOKS_DIR` chỉ dùng cho benchmark PDFium).

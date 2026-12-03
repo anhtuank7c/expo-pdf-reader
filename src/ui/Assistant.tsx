@@ -25,6 +25,9 @@ type Props = {
   pages: number[];
   selection: string;
   canCopy: boolean;
+  /** The person agreed to send pages to the assistant; until then nothing can be asked. */
+  consented: boolean;
+  onConsent: () => void;
   onScope: (s: Scope) => void;
   onAsk: (question: string) => void;
   onSummary: () => void;
@@ -82,7 +85,16 @@ export function Assistant(props: Props) {
         // A new answer is read from its start, not its end.
         onContentSizeChange={() => sheet.scrollTo(Math.max(0, lastY.current - 8))}
       >
-        {turns.length === 0 && (
+        {!props.consented && (
+          <View style={s.empty}>
+            <Text style={s.emptyTitle}>{T.aiConsentTitle}</Text>
+            <Text style={s.dim}>{T.aiConsentDetail}</Text>
+            <Pressable onPress={props.onConsent} style={[s.send, s.agree]} accessibilityRole="button">
+              <Text style={{ color: c.onAccent, fontSize: 15, fontWeight: '600' }}>{T.aiConsentAgree}</Text>
+            </Pressable>
+          </View>
+        )}
+        {props.consented && turns.length === 0 && (
           <View style={s.empty}>
             <Text style={s.emptyTitle}>{T.askAbout}</Text>
             <Text style={s.dim}>{T.askAboutDetail}</Text>
@@ -155,31 +167,33 @@ export function Assistant(props: Props) {
         )}
       </SheetScroll>
 
-      <View style={s.composer}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={s.scopes}>
-          {props.scopes.map((x) => (
-            <Pressable key={x.id} onPress={() => props.onScope(x.id)} style={[s.scope, props.scope === x.id && s.scopeOn]}>
-              <Text style={[s.scopeText, props.scope === x.id && { color: c.onAccent }]}>{x.label}</Text>
+      {props.consented && (
+        <View style={s.composer}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={s.scopes}>
+            {props.scopes.map((x) => (
+              <Pressable key={x.id} onPress={() => props.onScope(x.id)} style={[s.scope, props.scope === x.id && s.scopeOn]}>
+                <Text style={[s.scopeText, props.scope === x.id && { color: c.onAccent }]}>{x.label}</Text>
+              </Pressable>
+            ))}
+            {turns.length > 0 && (
+              <Pressable onPress={props.onSummary} disabled={busy} style={s.scope}>
+                <Text style={s.scopeText}>{T.summarize}</Text>
+              </Pressable>
+            )}
+            {turns.length > 0 && !!selection && (
+              <Pressable onPress={props.onExplain} disabled={busy} style={s.scope}>
+                <Text style={s.scopeText}>{T.explainSelection}</Text>
+              </Pressable>
+            )}
+          </ScrollView>
+          <View style={s.inputRow}>
+            <TextInput style={s.input} value={text} onChangeText={setText} multiline placeholder={T.askAboutPages(pages)} placeholderTextColor={c.dim} />
+            <Pressable onPress={send} disabled={busy || !text.trim()} style={[s.send, (busy || !text.trim()) && { opacity: 0.35 }]} accessibilityLabel={T.send}>
+              {icon('send', 22, c.onAccent)}
             </Pressable>
-          ))}
-          {turns.length > 0 && (
-            <Pressable onPress={props.onSummary} disabled={busy} style={s.scope}>
-              <Text style={s.scopeText}>{T.summarize}</Text>
-            </Pressable>
-          )}
-          {turns.length > 0 && !!selection && (
-            <Pressable onPress={props.onExplain} disabled={busy} style={s.scope}>
-              <Text style={s.scopeText}>{T.explainSelection}</Text>
-            </Pressable>
-          )}
-        </ScrollView>
-        <View style={s.inputRow}>
-          <TextInput style={s.input} value={text} onChangeText={setText} multiline placeholder={T.askAboutPages(pages)} placeholderTextColor={c.dim} />
-          <Pressable onPress={send} disabled={busy || !text.trim()} style={[s.send, (busy || !text.trim()) && { opacity: 0.35 }]} accessibilityLabel={T.send}>
-            {icon('send', 22, c.onAccent)}
-          </Pressable>
+          </View>
         </View>
-      </View>
+      )}
     </View>
   );
 }
@@ -305,6 +319,7 @@ const makeStyles = (c: Colors) =>
     grow: { flex: 1 },
     messages: { paddingHorizontal: 20, paddingVertical: 16, gap: 18 },
     empty: { gap: 10 },
+    agree: { alignSelf: 'flex-start', width: undefined, paddingHorizontal: 20 },
     emptyTitle: { color: c.fg, fontSize: 18, fontWeight: '700' },
     dim: { color: c.dim },
     mine: { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: c.accent, borderRadius: 16, borderBottomEndRadius: 4, paddingHorizontal: 14, paddingVertical: 9 },

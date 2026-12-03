@@ -14,7 +14,11 @@
       "bundleIdentifier": "dev.example.pdfreader",
       "supportsTablet": true,
       "infoPlist": {
-        "UIViewControllerBasedStatusBarAppearance": true
+        "UIViewControllerBasedStatusBarAppearance": true,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSExceptionDomains": { "localhost": { "NSExceptionAllowsInsecureHTTPLoads": true } }
+        }
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [

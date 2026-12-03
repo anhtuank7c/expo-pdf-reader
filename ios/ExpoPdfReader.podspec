@@ -26,6 +26,8 @@ Pod::Spec.new do |s|
   s.source_files = '*.{h,m,mm,swift}'
   s.public_header_files = 'PdfiumBridge.h'
   s.vendored_frameworks = 'Frameworks/pdfium.xcframework'
+  # The APIs it uses and why (Apple's required reasons); an app's own manifest lists its data.
+  s.resource_bundles = { 'ExpoPdfReader_privacy' => ['PrivacyInfo.xcprivacy'] }
   s.frameworks = 'Security', 'CryptoKit', 'DeviceCheck', 'Vision', 'CoreImage', 'EventKitUI'
   s.libraries = 'sqlite3', 'z'
   s.pod_target_xcconfig = {

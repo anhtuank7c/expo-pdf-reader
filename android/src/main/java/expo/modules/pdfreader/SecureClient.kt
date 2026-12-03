@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -17,8 +18,21 @@ import java.security.SecureRandom
  * the licenses (with the content key still wrapped to the Keystore key), so
  * a cached book opens offline until its license expires.
  */
-class SecureClient(private val server: String, private val filesDir: File) {
+class SecureClient(
+  private val server: String,
+  private val filesDir: File,
+  /** Keys the server's TLS certificate chain must have one of ([Pinning]); none: the system's trust alone. */
+  pins: Set<String> = emptySet(),
+  /** The key that signs licenses, shipped with the app: then not learned from the server on first use. */
+  private val licenseKey: String? = null,
+) {
   class HttpError(val status: Int, message: String) : Exception(message)
+
+  private val tls = pins.takeIf { it.isNotEmpty() }?.let {
+    val url = URL(server)
+    require(url.protocol == "https") { "Pinned keys need an https server" }
+    Pinning.socketFactory(url.host, it)
+  }
 
   private val dir = File(filesDir, "expo-pdf-reader/${sha256Hex(server.toByteArray()).take(16)}").apply { mkdirs() }
   private val deviceFile = File(dir, "device.json")
@@ -85,6 +99,9 @@ class SecureClient(private val server: String, private val filesDir: File) {
   ): Response {
     val body = json?.toString()?.toByteArray()
     val c = (URL(server + path).openConnection() as HttpURLConnection).apply {
+      if (tls != null) (this as HttpsURLConnection).sslSocketFactory = tls
+      // A signed request is for one URL: no redirect to another host.
+      instanceFollowRedirects = false
       requestMethod = method
       connectTimeout = 15_000
       // The AI assistant answers after the model has read the pages.
@@ -219,19 +236,20 @@ class SecureClient(private val server: String, private val filesDir: File) {
   }
 
   /* --- license signatures ------------------------------------------------------
-     The key that signs licenses, pinned on first use: a server presenting
-     another key later is refused. A real app ships the key inside the app. */
+     The key that signs licenses: the one the app ships (`licenseKey`), or
+     else the server's, pinned on first use. A server presenting another key
+     is refused. */
   private val licenseKeyFile = File(dir, "license-key.txt")
   @Volatile private var verifier: LicenseVerifier? =
-    licenseKeyFile.takeIf { it.exists() }?.let { LicenseVerifier(it.readText().trim()) }
+    licenseKey?.let { LicenseVerifier(it) } ?: licenseKeyFile.takeIf { it.exists() }?.let { LicenseVerifier(it.readText().trim()) }
 
   private fun loadLicenseKey() {
     val published = check(request("GET", "/v1/license-key"), "license key").json().getString("publicKey")
-    val pinned = licenseKeyFile.takeIf { it.exists() }?.readText()?.trim()
+    val pinned = licenseKey ?: licenseKeyFile.takeIf { it.exists() }?.readText()?.trim()
     if (pinned != null && pinned != published) {
-      throw SecurityException("The book server presented a different license key than before")
+      throw SecurityException(if (licenseKey != null) "The book server's license key is not the one this app trusts" else "The book server presented a different license key than before")
     }
-    if (pinned == null) licenseKeyFile.writeText(published)
+    if (!licenseKeyFile.exists() || licenseKeyFile.readText().trim() != published) licenseKeyFile.writeText(published)
     verifier = LicenseVerifier(published)
   }
 

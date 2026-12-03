@@ -1,6 +1,9 @@
-# Called from native code (pdfreader.cpp) by name: R8 must keep them.
--keep class expo.modules.pdfreader.RangeSource { *; }
--keep class * extends expo.modules.pdfreader.RangeSource { *; }
+# Called from native code (pdfreader.cpp) by name: R8 must keep them. Only
+# the method PDFium reads through: the classes that decrypt (SealedRangeSource)
+# keep no readable names, which would only help someone hooking them.
+-keep class expo.modules.pdfreader.RangeSource {
+  int readAt(long, java.nio.ByteBuffer);
+}
 -keepclasseswithmembernames class expo.modules.pdfreader.** {
   native <methods>;
 }

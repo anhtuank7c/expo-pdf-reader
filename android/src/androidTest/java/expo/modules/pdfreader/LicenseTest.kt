@@ -148,6 +148,18 @@ class LicenseTest {
   private fun asksForOne() = asked.count { it.endsWith("/license") }
 
   /** Down, behind a proxy that is, or behind a page to sign in to the Wi-Fi: as without a network. */
+  @Test fun aLicenseKeyShippedWithTheAppIsTheOnlyOneTrusted() {
+    val other = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    val server = "http://127.0.0.1:${socket.localPort}"
+    val refused = runCatching { SecureClient(server, files, licenseKey = Base64.encodeToString(other.public.encoded, Base64.NO_WRAP)).login("a@example.test", "p") }
+    assertTrue(refused.exceptionOrNull()?.message.orEmpty(), refused.exceptionOrNull()?.message.orEmpty().contains("not the one this app trusts"))
+    SecureClient(server, files, licenseKey = Base64.encodeToString(key.public.encoded, Base64.NO_WRAP)).login("a@example.test", "p")
+  }
+
+  @Test fun pinnedKeysNeedHttps() {
+    assertTrue(runCatching { SecureClient("http://127.0.0.1:${socket.localPort}", files, pins = setOf("AAAA")) }.isFailure)
+  }
+
   @Test fun aServerInTroubleLeavesTheLicense() {
     onLicense = 503 to "{}"
     for (bad in listOf(500 to "{}", 502 to "<html>", 503 to "", 504 to "{}", 429 to "{}", 408 to "", 200 to "<html>", 200 to "{}")) {

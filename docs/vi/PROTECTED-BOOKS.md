@@ -85,7 +85,7 @@ Giấy phép là JSON đã ký (các key được sắp xếp), gồm:
 - cách giao khoá (`keystore-import` hoặc `rsa-oaep`) và khoá đã bọc;
 - `expiresAt`: bây giờ + số ngày offline của quyền (1 giờ nếu là 0), không bao giờ quá ngày hết hạn thuê.
 
-Module ghim khoá ký giấy phép của server ở lần đầu (app thật nên đóng gói sẵn khoá này). Nó giữ giấy phép khi chữ ký còn đúng và còn hơn một giờ; trước khi dùng lại, nó gọi `POST /v1/licenses/:id/check` kèm các tín hiệu toàn vẹn:
+Module tin khoá ký giấy phép mà app đóng gói sẵn (`licenseKey` của `secureLogin`), nếu không có thì ghim khoá của server ở lần đầu. Nó giữ giấy phép khi chữ ký còn đúng và còn hơn một giờ; trước khi dùng lại, nó gọi `POST /v1/licenses/:id/check` kèm các tín hiệu toàn vẹn:
 
 | Server trả lời | Module làm gì |
 | --- | --- |

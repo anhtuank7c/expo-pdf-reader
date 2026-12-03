@@ -57,9 +57,9 @@ public class PdfReaderModule: Module {
     AsyncFunction("benchmark") { (source: String, options: [String: Any], p: Promise) in self.run(self.heavyQueue, p) { try Self.benchmark(source, options, nil) } }
 
     // --- secure server
-    AsyncFunction("secureLogin") { (server: String, email: String, password: String, _: [String: Any]?, p: Promise) in
+    AsyncFunction("secureLogin") { (server: String, email: String, password: String, options: [String: Any]?, p: Promise) in
       self.run(self.netQueue, p) {
-        let c = SecureClient(server: server)
+        let c = try SecureClient(server: server, pins: Set(options?["pins"] as? [String] ?? []), licenseKey: options?["licenseKey"] as? String)
         try c.login(email, password)
         SecureClient.shared.set(c)
         return ["deviceId": c.deviceId ?? "", "offline": c.offline]

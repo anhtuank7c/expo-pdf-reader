@@ -41,7 +41,9 @@ class PdfReaderModule : Module() {
 
     // --- secure server (server/README.md) -----------------------------------
     AsyncFunction("secureLogin") { server: String, email: String, password: String, options: Map<String, Any?>? ->
-      val c = SecureClient(server, filesDir())
+      @Suppress("UNCHECKED_CAST")
+      val pins = (options?.get("pins") as? List<String>)?.toSet() ?: emptySet()
+      val c = SecureClient(server, filesDir(), pins, options?.get("licenseKey") as? String)
       appContext.reactContext?.let { ctx ->
         c.integrity = { IntegrityCheck.collect(ctx) }
         val project = (options?.get("cloudProjectNumber") as? Number)?.toLong()

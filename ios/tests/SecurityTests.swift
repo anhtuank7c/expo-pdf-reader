@@ -21,4 +21,24 @@ final class SecurityTests: XCTestCase {
   func testOpeningAPathAsABookIsRefused() {
     XCTAssertThrowsError(try ReaderDocument.open(["bookId": "../../../Library"]))
   }
+
+  /// TLS with pinned keys, against a real server (skipped without a network).
+  func testOnlyAPinnedKeyIsTrusted() throws {
+    final class Chain: NSObject, URLSessionDelegate {
+      let pins = Locked<[String]>([])
+      func urlSession(_ s: URLSession, didReceive c: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if let t = c.protectionSpace.serverTrust, SecTrustEvaluateWithError(t, nil), let chain = SecTrustCopyCertificateChain(t) as? [SecCertificate] { pins.set(chain.compactMap(Pinning.pin)) }
+        completionHandler(.performDefaultHandling, nil)
+      }
+    }
+    let url = URL(string: "https://www.google.com/")!
+    let seen = Chain()
+    do { _ = try Http.send(URLRequest(url: url), session: URLSession(configuration: .ephemeral, delegate: seen, delegateQueue: nil)) } catch { throw XCTSkip("no network: \(error)") }
+    let pins = seen.pins.get
+    print("CHK pins \(pins)")
+    XCTAssertGreaterThan(pins.count, 1)
+    XCTAssertLessThan(try Http.send(URLRequest(url: url), session: Pinning.session([pins.last!])).status, 500)
+    XCTAssertLessThan(try Http.send(URLRequest(url: url), session: Pinning.session(["AAAA", pins[1]])).status, 500)
+    XCTAssertThrowsError(try Http.send(URLRequest(url: url), session: Pinning.session(["AAAA"])))
+  }
 }

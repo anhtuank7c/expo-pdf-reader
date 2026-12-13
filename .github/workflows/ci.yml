@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # nothing here pushes
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck (package and example)
+        run: npm run typecheck
+
+      - name: Sample server tests
+        run: npm test --workspace server
+
+      # PDFium for Android only: the iOS xcframework needs macOS (see release.yml).
+      - name: PDFium for Android (SHA-256 checked)
+        run: npm run fetch-pdfium -- android-arm64 android-x64
+
+      - name: Build and inspect the package
+        env:
+          EXPO_PDF_READER_SKIP_IOS: '1'
+        run: |
+          npm run build
+          npm run check-package
+
+  ios-pdfium:
+    # The xcframework the release ships is assembled here on every change, so
+    # a broken assembly shows before a tag is pushed.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: PDFium for iOS, assembled into an xcframework
+        run: |
+          node scripts/fetch-pdfium.mjs ios-device-arm64 ios-simulator-arm64 ios-simulator-x64
+          test -f ios/Frameworks/pdfium.xcframework/Info.plist

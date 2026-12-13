@@ -1,0 +1,88 @@
+# Publishes to npm when a version tag is pushed (`npm version minor && git push --follow-tags`).
+#
+# Runs on macOS: the package ships PDFium prebuilt for Android and iOS, and the
+# iOS xcframework can only be assembled with Xcode's tools.
+#
+# Authentication uses npm trusted publishing (OIDC), so no npm token is stored
+# in the repository. One-time setup on npmjs.com: package settings →
+# Trusted publisher → GitHub Actions, repository anhtuank7c/expo-pdf-reader,
+# workflow file release.yml.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write # create the GitHub release
+  id-token: write # npm trusted publishing and provenance
+
+jobs:
+  publish:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false # gh uses GH_TOKEN below; nothing pushes with git
+
+      - uses: actions/setup-node@v7
+        with:
+          # Trusted publishing needs npm 11.5.1 or later, which ships with Node 24.
+          node-version: 24
+          # No dependency cache in the job that publishes: a poisoned cache
+          # entry would end up in the package (setup-node recommendation).
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+
+      - run: npm ci
+
+      - name: Tag matches package.json version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+            exit 1
+          fi
+
+      - run: npm run typecheck
+      - run: npm test --workspace server
+
+      # Every archive is checked against the SHA-256 pinned in the script; the
+      # iOS dylibs are assembled into ios/Frameworks/pdfium.xcframework.
+      - name: PDFium for Android and iOS
+        run: npm run fetch-pdfium
+
+      # Fails if PDFium (either platform) is missing from the tarball, or if
+      # anything that must not be published (server, example, PDFs, keys) is in it.
+      - name: Build and inspect the package
+        run: |
+          npm run build
+          npm run check-package
+
+      # prepack builds lib/ again and checks the files on disk. A version that
+      # is already on npm (for example published by hand) is skipped, so the
+      # GitHub release still runs.
+      - name: Publish to npm
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view "expo-pdf-reader@$version" version >/dev/null 2>&1; then
+            echo "expo-pdf-reader@$version is already on npm, skipping publish"
+            exit 0
+          fi
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          npm publish --provenance --access public --tag "$tag"
+
+      - name: GitHub release with the changelog section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md $prerelease

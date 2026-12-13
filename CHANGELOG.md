@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this package are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor version (0.x.0) may contain breaking changes; they are listed under **Breaking**.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-13
+
+First public release.
+
+### Added
+
+- `PdfReaderView`: PDF pages rendered by PDFium (prebuilt, included in the package for Android `arm64-v8a`/`x86_64` and iOS 17+), tiled at any zoom, continuous or paged, from a file, a URL read with range requests, or a sealed book of the sample server, with an encrypted page cache.
+- `expo-pdf-reader/ui`: `Reader`, a whole reading screen (contents, search, annotations, signatures, settings, the assistant), with its parts to change.
+- Search, text selection, highlights, notes, ink, outline, bookmarks, thumbnails, links checked before opening, reading progress, undo and redo, annotation backup.
+- PDF signing (PAdES) with a visible stamp, and signature verification.
+- Protected books: device keys, device-bound licenses, signed requests, sealed AES-256-GCM chunks, TLS pinning, offline reading until a license expires.

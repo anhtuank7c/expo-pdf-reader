@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Downloads the prebuilt PDFium libraries (bblanchon/pdfium-binaries) pinned
 // below, checks their SHA-256 and extracts them to third-party/pdfium/<abi>/.
-// The libraries are not committed: run `npm run fetch-pdfium` after cloning.
+// On macOS it also assembles ios/Frameworks/pdfium.xcframework for the pod.
+// The libraries are not committed, but they are published in the npm package
+// (package.json "files"), so apps that install it need nothing else. In a
+// clone, run `npm run fetch-pdfium` once.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -42,11 +45,11 @@ for (const [abi, sha] of Object.entries(ASSETS)) {
   console.log(`pdfium ${abi}: ${RELEASE}, ${bytes.length} bytes, SHA-256 ok`);
 }
 
-// iOS: the three dylibs as one xcframework, which the podspec embeds (macOS
-// only: it needs Xcode's tools).
+// iOS: the three dylibs as one xcframework, which the podspec vendors from
+// ios/Frameworks (macOS only: it needs Xcode's tools).
 const ios = ['ios-device-arm64', 'ios-simulator-arm64', 'ios-simulator-x64'];
 const dir = (abi) => path.join(root, 'third-party', 'pdfium', abi);
-const xc = path.join(root, 'third-party', 'pdfium', 'ios', 'pdfium.xcframework');
+const xc = path.join(root, 'ios', 'Frameworks', 'pdfium.xcframework');
 if (process.platform === 'darwin' && ios.every((a) => fs.existsSync(path.join(dir(a), 'VERSION'))) && !fs.existsSync(xc)) {
   const work = fs.mkdtempSync(path.join(root, 'third-party', 'pdfium', 'build-'));
   const framework = (name, abis) => {

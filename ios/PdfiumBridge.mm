@@ -176,6 +176,21 @@ void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<
   return [NSData dataWithBytes:v.data() length:v.size() * sizeof(float)];
 }
 
+- (NSData *)pageSizesFrom:(NSInteger)from count:(NSInteger)count {
+  Guard g(gLock);
+  int n = _doc ? FPDF_GetPageCount(_doc) : 0;
+  NSInteger start = MAX(0, MIN(from, (NSInteger)n));
+  NSInteger end = MAX(start, MIN(from + count, (NSInteger)n));
+  std::vector<float> v((size_t)(end - start) * 2, 0.f);
+  for (NSInteger i = start; i < end; i++) {
+    FS_SIZEF s{0, 0};
+    if (!FPDF_GetPageSizeByIndexF(_doc, (int)i, &s)) continue;
+    v[(i - start) * 2] = s.width;
+    v[(i - start) * 2 + 1] = s.height;
+  }
+  return [NSData dataWithBytes:v.data() length:v.size() * sizeof(float)];
+}
+
 - (int)renderPage:(NSInteger)index pixels:(void *)pixels width:(NSInteger)width height:(NSInteger)height stride:(NSInteger)stride x:(NSInteger)x y:(NSInteger)y pageWidth:(NSInteger)pageWidth pageHeight:(NSInteger)pageHeight {
   Guard g(gLock);
   Page page(_doc, index);

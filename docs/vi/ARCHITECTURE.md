@@ -109,7 +109,7 @@ iOS giữ cùng hàng đợi và key. Giới hạn cache theo bộ nhớ vật l
 | URL | `HttpRangeSource`: thăm dò độ dài bằng `Range: bytes=0-0`, rồi đọc chunk 256 KB căn lề, giữ 64 chunk trong RAM (16 MB). Server phải trả lời được yêu cầu theo đoạn |
 | Sách bảo vệ | `SealedRangeSource`: chunk niêm phong được tải theo lô có chữ ký, giữ trên đĩa nguyên dạng, giải mã từng chunk trong RAM ([Sách bảo vệ](PROTECTED-BOOKS.md)) |
 
-Với hai nguồn sau, PDFium gọi ngược vào nguồn qua một buffer trực tiếp trỏ vào bộ nhớ của chính nó, nên không có bản sao nào trên heap Java. PDFium chỉ đọc phần cần: mở một cuốn 455 MB tải khoảng 2 MB.
+Với hai nguồn sau, PDFium gọi ngược vào nguồn qua một buffer trực tiếp trỏ vào bộ nhớ của chính nó, nên không có bản sao nào trên heap Java. PDFium chỉ đọc phần cần: mở một cuốn 455 MB tải khoảng 2 MB. Để vậy, khi mở các tài liệu này chỉ đọc kích thước trang đầu, dùng tạm cho mọi trang; kích thước thật được đọc trước vài trang so với chỗ đang đọc (và trước khi một trang render), và khi có trang khác kích thước thì bố cục được dựng lại, giữ nguyên điểm của cùng trang ở giữa màn hình (`ReaderDocument.resolveSizes`, `relayoutKeepingView`). Đọc hết lúc mở sẽ nạp mọi object trang, mà trong một số file chúng nằm rải khắp file.
 
 Mỗi tài liệu có một khoá, dùng cho ghi chú và tiến độ đọc:
 
@@ -216,7 +216,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 | Phần | Android | iOS |
 | --- | --- | --- |
 | Vẽ | Một Canvas | Layer GPU cho mỗi trang |
-| PDFium | JNI, `arm64-v8a` và `x86_64` | xcframework (máy thật arm64, simulator arm64 và x86_64), iOS 17 |
+| PDFium | JNI, `arm64-v8a` và `x86_64`, nạp dưới tên `libpdfepr.so` (đổi tên để không bao giờ trùng `libpdfium.so` của thư viện khác) | xcframework (máy thật arm64, simulator arm64 và x86_64), iOS 17 |
 | Mã trên trang | ZXing | Vision |
 | Khoá thiết bị | Android Keystore (StrongBox hoặc TEE), key attestation | Secure Enclave (ký), Keychain (mở bọc), App Attest |
 | Khoá nội dung | Nhập vào Keystore từ Android 9: không bao giờ nằm trong bộ nhớ của app | Mở bọc trong RAM |
@@ -234,7 +234,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 
 ## 15. Hạn chế đã biết
 
-- Trạng thái: thử nghiệm. Package là `private`, phiên bản 0.0.1; API còn có thể đổi.
+- Phiên bản 0.x: trước 1.0, một bản minor có thể đổi API (ghi ở mục **Breaking** trong [changelog](../../CHANGELOG.md)).
 - PDF có mật khẩu chưa mở được (mật khẩu luôn rỗng).
 - Nguồn URL chỉ giữ chunk trong RAM: không cache đĩa, không prefetch, reader không gửi header.
 - Một khoá PDFium cho cả tiến trình: hai reader render lần lượt. Lượt render đã bắt đầu không huỷ được, và tác vụ điều khiển dài (tìm trên nhiều trang) chạy trước các lượt render đang chờ.

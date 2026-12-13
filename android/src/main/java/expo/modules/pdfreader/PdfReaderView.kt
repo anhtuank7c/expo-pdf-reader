@@ -54,6 +54,9 @@ import kotlin.math.roundToInt
  * bookmarks, the text selection, and the minimap (where you are, what you
  * have read, where your notes are; drag it to go anywhere).
  */
+/** How long the pages stay still before links and codes are looked for on them. */
+private const val TARGETS_AFTER_MS = 600L
+
 class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onLoad by EventDispatcher()
   private val onPageChange by EventDispatcher()
@@ -469,6 +472,12 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     invalidate()
   }
 
+  // Links and codes are looked for on a page that stays: once the pages have
+  // been still for TARGETS_AFTER_MS, not at every short stop between flings
+  // (each look renders the page at 14 MB and scans it for codes).
+  private var restSince = 0L
+  private var restAt = Triple(0f, 0f, 0f)
+
   private fun loadTargets(page: Int) {
     if (page in targets || page in targetsLoading || renderer == null) return
     targetsLoading += page
@@ -846,6 +855,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     val r = PageRenderer(
       onRendered = { invalidate() },
       onPageError = { page, message -> onPageError(mapOf("page" to page, "message" to message)) },
+      onSizesChanged = { relayoutKeepingView() },
     )
     renderer = r
     val cacheDir = appContext.reactContext?.cacheDir ?: context.cacheDir
@@ -954,6 +964,47 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   /* --- layout ---------------------------------------------------------------------- */
+
+  // Over ranges, pages far from the reader keep the first page's size until
+  // they come near (ReaderDocument.open): their real sizes are read a few
+  // pages ahead, and the layout follows without moving what is on screen.
+  private var resolvingSizes = false
+
+  private fun resolveSizesNear(first: Int, last: Int) {
+    val d = doc ?: return
+    if (d.allSizesKnown || resolvingSizes) return
+    val from = max(0, first - 2)
+    val to = min(d.pageCount - 1, last + 6)
+    if ((from..to).all(d::sizeKnown)) return
+    resolvingSizes = true
+    val opened = renderer
+    withDocument({ dd -> dd.resolveSizes(from, to) }) { changed, _ ->
+      resolvingSizes = false
+      if (renderer !== opened || doc !== d) return@withDocument
+      if (changed == true) relayoutKeepingView()
+      invalidate()
+    }
+  }
+
+  /** Lays the pages out again (sizes changed) with the same point of the same page in the middle. */
+  private fun relayoutKeepingView() {
+    if (doc == null || pages.isEmpty() || width == 0) return
+    val page = currentPage()
+    val p = pages[page]
+    val fx = if (p.width() > 0f) ((scrollXf + width / 2f) / zoom - p.left) / p.width() else 0.5f
+    val fy = if (p.height() > 0f) ((scrollYf + height / 2f) / zoom - p.top) / p.height() else 0.5f
+    val beforeX = scrollXf
+    val beforeY = scrollYf
+    layoutPages()
+    val q = pages[page]
+    scrollXf = (q.left + fx * q.width()) * zoom - width / 2f
+    scrollYf = (q.top + fy * q.height()) * zoom - height / 2f
+    clampScroll()
+    // A fling in progress goes on from the moved point.
+    scrollerShiftX += scrollXf - beforeX
+    scrollerShiftY += scrollYf - beforeY
+    invalidate()
+  }
 
   private fun layoutPages() {
     val d = doc ?: return
@@ -1114,6 +1165,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       }
       val maxX = max(0f, contentW * zoom - width).toInt()
       val maxY = max(0f, contentH * zoom - height).toInt()
+      scrollerShiftX = 0f
+      scrollerShiftY = 0f
       scroller.fling(scrollXf.toInt(), scrollYf.toInt(), -vx.toInt(), -vy.toInt(), 0, maxX, 0, maxY)
       postInvalidateOnAnimation()
       return true
@@ -1330,14 +1383,20 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun animateScroll(x: Float, y: Float) {
+    scrollerShiftX = 0f
+    scrollerShiftY = 0f
     scroller.startScroll(scrollXf.toInt(), scrollYf.toInt(), (x - scrollXf).toInt(), (y - scrollYf).toInt(), 260)
     postInvalidateOnAnimation()
   }
 
+  /** How far the layout moved the scroll since the scroller started (relayoutKeepingView). */
+  private var scrollerShiftX = 0f
+  private var scrollerShiftY = 0f
+
   override fun computeScroll() {
     if (scroller.computeScrollOffset()) {
-      scrollXf = scroller.currX.toFloat()
-      scrollYf = scroller.currY.toFloat()
+      scrollXf = scroller.currX + scrollerShiftX
+      scrollYf = scroller.currY + scrollerShiftY
       clampScroll()
       postInvalidateOnAnimation()
     }
@@ -2773,13 +2832,25 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     for (i in (last + 1)..min(last + 3, pages.size - 1)) wants += PageRenderer.Key(i, pages[i].width().roundToInt())
     for (i in (first - 1) downTo max(first - 2, 0)) wants += PageRenderer.Key(i, pages[i].width().roundToInt())
     r.want(wants, onScreen)
+    resolveSizesNear(first, last)
 
     // Pages that stayed on screen count as read.
     if (!moving) {
       markRead(visible)
       // Not while the pages move by themselves: each takes a 14 MB render and a
       // scan for codes, which pile up behind a fast auto scroll. One at a time otherwise.
-      if (!autoScroll && tool != "ink" && targetsLoading.isEmpty()) visible.firstOrNull { it !in targets }?.let(::loadTargets)
+      if (!autoScroll && tool != "ink" && targetsLoading.isEmpty()) visible.firstOrNull { it !in targets }?.let { p ->
+        val now = android.os.SystemClock.uptimeMillis()
+        val at = Triple(scrollXf, scrollYf, zoom)
+        if (restSince == 0L || at != restAt) {
+          restSince = now
+          restAt = at
+        }
+        val wait = restSince + TARGETS_AFTER_MS - now
+        if (wait <= 0) loadTargets(p) else postInvalidateDelayed(wait)
+      }
+    } else {
+      restSince = 0L
     }
 
     val page = currentPage()

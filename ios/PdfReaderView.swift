@@ -58,6 +58,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   var contentH: CGFloat = 0
   var zoom: CGFloat = 1
   var scroll = CGPoint.zero
+  private var restSince: TimeInterval?
+  private var restAt: [CGFloat] = []
   private var lastPage = -1
   private var pendingPage = -1
   /// Where the reader was when it left the window: there again when it is back.
@@ -366,7 +368,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     tileLayers = [:]
     box.setSecure(false)
     guard let s = source else { return redraw() }
-    let r = PageRenderer(onRendered: { [weak self] in self?.redraw() }, onPageError: { [weak self] p, m in self?.onPageError(["page": p, "message": m]) })
+    let r = PageRenderer(onRendered: { [weak self] in self?.redraw() }, onPageError: { [weak self] p, m in self?.onPageError(["page": p, "message": m]) },
+                         onSizesChanged: { [weak self] in self?.relayoutKeepingView() })
     renderer = r
     r.open({
       let d = try ReaderDocument.open(s)
@@ -479,6 +482,46 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     }
     pages = out
     clampScroll()
+    redraw()
+  }
+
+  // Over ranges, pages far from the reader keep the first page's size until
+  // they come near (ReaderDocument.open): their real sizes are read a few
+  // pages ahead, and the layout follows without moving what is on screen.
+  private var resolvingSizes = false
+
+  private func resolveSizesNear(_ first: Int, _ last: Int) {
+    guard let d = doc, !resolvingSizes, !d.allSizesKnown else { return }
+    let from = max(0, first - 2), to = min(d.pageCount - 1, last + 6)
+    guard from <= to, !(from...to).allSatisfy(d.sizeKnown) else { return }
+    resolvingSizes = true
+    let opened = renderer
+    withDocument({ dd in dd.resolveSizes(from, to) }) { [weak self] changed, _ in
+      guard let self = self else { return }
+      self.resolvingSizes = false
+      guard self.renderer === opened, self.doc === d else { return }
+      if changed == true { self.relayoutKeepingView() }
+      self.redraw()
+    }
+  }
+
+  /// Lays the pages out again (sizes changed) with the same point of the same page in the middle.
+  func relayoutKeepingView() {
+    guard doc != nil, !pages.isEmpty, w > 0, h > 0 else { return }
+    let page = currentPage()
+    let p = pages[page]
+    let f = CGPoint(x: p.width > 0 ? ((scroll.x + w / 2) / zoom - p.minX) / p.width : 0.5,
+                    y: p.height > 0 ? ((scroll.y + h / 2) / zoom - p.minY) / p.height : 0.5)
+    let before = scroll
+    layoutPages()
+    let q = pages[page]
+    scroll = CGPoint(x: (q.minX + f.x * q.width) * zoom - w / 2, y: (q.minY + f.y * q.height) * zoom - h / 2)
+    clampScroll()
+    // An animated scroll in progress goes on from the moved point (a fling moves by its speed).
+    if case let .to(a, b, start) = motion {
+      let dx = scroll.x - before.x, dy = scroll.y - before.y
+      motion = .to(from: CGPoint(x: a.x + dx, y: a.y + dy), to: CGPoint(x: b.x + dx, y: b.y + dy), start: start)
+    }
     redraw()
   }
 
@@ -718,10 +761,21 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     for i in stride(from: last + 1, through: min(last + 3, pages.count - 1), by: 1) { wants.append(baseKey(i)) }
     for i in stride(from: first - 1, through: max(first - 2, 0), by: -1) { wants.append(baseKey(i)) }
     r.want(wants, onScreen: onScreen)
+    resolveSizesNear(first, last)
 
     if !moving {
       markRead(visible)
-      if !autoScroll, tool != "ink", targetsLoading.isEmpty, let p = visible.first(where: { targets[$0] == nil }) { loadTargets(p) }
+      if !autoScroll, tool != "ink", targetsLoading.isEmpty, let p = visible.first(where: { targets[$0] == nil }) {
+        // Links and codes are looked for on a page that stays: once the pages
+        // have been still for 0.6 s, not at every short stop between flings
+        // (each look renders the page large and scans it for codes).
+        let at = [scroll.x, scroll.y, zoom]
+        if restSince == nil || at != restAt { restSince = now; restAt = at }
+        let wait = (restSince ?? now) + 0.6 - now
+        if wait <= 0 { loadTargets(p) } else { redrawLater(wait) }
+      }
+    } else {
+      restSince = nil
     }
     let page = currentPage()
     if page != lastPage {

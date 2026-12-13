@@ -7,7 +7,18 @@ import UniformTypeIdentifiers
 final class ReaderDocument {
   let pdf: PdfiumDocument
   let source: RangeSource?
-  let sizes: [CGSize]
+  /// Over ranges, only the first page's size is read at open: the others
+  /// start as that estimate and are read when they come near (resolveSizes).
+  /// Read on the main thread for layout, written on the render thread.
+  private var sizes: [CGSize]
+  private var known: [Bool]
+  private let sizesLock = NSLock()
+  private var allKnown: Bool
+  var allSizesKnown: Bool {
+    sizesLock.lock(); defer { sizesLock.unlock() }
+    return allKnown
+  }
+  let pageCount: Int
   let thumbs: ThumbnailStore
   let watermark: String
   let rights: [String: Any]
@@ -17,13 +28,43 @@ final class ReaderDocument {
   let path: String?
   var signatureCount = 0
 
-  private init(pdf: PdfiumDocument, source: RangeSource?, sizes: [CGSize], thumbs: ThumbnailStore, watermark: String, rights: [String: Any], licenseId: String?, docKey: String, path: String?) {
-    self.pdf = pdf; self.source = source; self.sizes = sizes; self.thumbs = thumbs; self.watermark = watermark
+  private init(pdf: PdfiumDocument, source: RangeSource?, sizes: [CGSize], known: [Bool], thumbs: ThumbnailStore, watermark: String, rights: [String: Any], licenseId: String?, docKey: String, path: String?) {
+    self.pdf = pdf; self.source = source; self.sizes = sizes; self.known = known; self.allKnown = !known.contains(false); self.pageCount = sizes.count
+    self.thumbs = thumbs; self.watermark = watermark
     self.rights = rights; self.licenseId = licenseId; self.docKey = docKey; self.path = path
   }
 
-  var pageCount: Int { sizes.count }
+  func sizeKnown(_ i: Int) -> Bool {
+    sizesLock.lock(); defer { sizesLock.unlock() }
+    return !known.indices.contains(i) || known[i]
+  }
+
+  /// Reads the real sizes of the pages in from...to not read yet (render
+  /// thread). True if one differs from its estimate: the layout must follow.
+  /// A page that cannot be read now keeps its estimate and is tried again.
+  func resolveSizes(_ from: Int, _ to: Int) -> Bool {
+    if allSizesKnown { return false }
+    let lo = max(0, from), hi = min(pageCount - 1, to)
+    guard lo <= hi else { return false }
+    sizesLock.lock()
+    let first = (lo...hi).first(where: { !known[$0] }), last = (lo...hi).last(where: { !known[$0] })
+    sizesLock.unlock()
+    guard let a = first, let b = last else { return false }
+    let floats = pdf.pageSizes(from: a, count: b - a + 1).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    sizesLock.lock(); defer { sizesLock.unlock() }
+    var changed = false
+    for k in 0..<floats.count / 2 where !known[a + k] {
+      let s = CGSize(width: CGFloat(floats[k * 2]), height: CGFloat(floats[k * 2 + 1]))
+      guard s.width > 0, s.height > 0 else { continue }
+      if abs(s.width - sizes[a + k].width) > 0.5 || abs(s.height - sizes[a + k].height) > 0.5 { changed = true }
+      sizes[a + k] = s
+      known[a + k] = true
+    }
+    allKnown = !known.contains(false)
+    return changed
+  }
   func aspect(_ i: Int) -> CGFloat {
+    sizesLock.lock(); defer { sizesLock.unlock() }
     guard sizes.indices.contains(i), sizes[i].width > 0, sizes[i].height > 0 else { return 1.414 }
     return min(max(sizes[i].height / sizes[i].width, 0.01), 100)
   }
@@ -59,7 +100,10 @@ final class ReaderDocument {
     s.lastError.set(nil)
     guard let p = Self.open(s) else { return nil }
     pdf.close()
-    let d = ReaderDocument(pdf: p, source: s, sizes: sizes, thumbs: thumbs, watermark: watermark, rights: rights, licenseId: licenseId, docKey: docKey, path: path)
+    sizesLock.lock()
+    let (sz, kn) = (sizes, known)
+    sizesLock.unlock()
+    let d = ReaderDocument(pdf: p, source: s, sizes: sz, known: kn, thumbs: thumbs, watermark: watermark, rights: rights, licenseId: licenseId, docKey: docKey, path: path)
     d.signatureCount = signatureCount
     return d
   }
@@ -93,8 +137,22 @@ final class ReaderDocument {
       range?.close()
       throw e ?? PdfError("PDFium could not open the document (error \(PdfiumDocument.lastError()))")
     }
-    let floats = pdf.pageSizes().withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-    let sizes = (0..<floats.count / 2).map { CGSize(width: CGFloat(floats[$0 * 2]), height: CGFloat(floats[$0 * 2 + 1])) }
+    let sizes: [CGSize]
+    let known: [Bool]
+    if range == nil {
+      let floats = pdf.pageSizes().withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+      sizes = (0..<floats.count / 2).map { CGSize(width: CGFloat(floats[$0 * 2]), height: CGFloat(floats[$0 * 2 + 1])) }
+      known = Array(repeating: true, count: sizes.count)
+    } else {
+      // Every page's size would read every page object: in many files they
+      // lie spread over the whole file. The first page's stands for all until
+      // they come near.
+      let n = pdf.pageCount
+      let first = pdf.pageSizes(from: 0, count: 1).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+      let s0 = first.count == 2 && first[0] > 0 && first[1] > 0 ? CGSize(width: CGFloat(first[0]), height: CGFloat(first[1])) : CGSize(width: 612, height: 792)
+      sizes = Array(repeating: s0, count: n)
+      known = (0..<n).map { $0 == 0 && first.count == 2 && first[0] > 0 }
+    }
     let name = path ?? uri ?? ""
     let thumbs = (range as? SealedRangeSource).map { ThumbnailStore(SealedRangeSource.safe(book ?? ""), $0.key) } ?? ThumbnailStore(String(sha256Hex(thumbKey(name)).prefix(16)), nil)
     var rights: [String: Any] = [:]
@@ -104,7 +162,7 @@ final class ReaderDocument {
     }
     let id = pdf.fileId()
     let key = book.map { "book:\($0)" } ?? (id.isEmpty ? "file:" + sha256Hex(StoredPath.pack(name)).prefix(32) : "pdf:" + id.map { String(format: "%02x", $0) }.joined())
-    return ReaderDocument(pdf: pdf, source: range, sizes: sizes, thumbs: thumbs, watermark: license?["watermark"] as? String ?? "", rights: rights, licenseId: license?["licenseId"] as? String, docKey: key, path: path)
+    return ReaderDocument(pdf: pdf, source: range, sizes: sizes, known: known, thumbs: thumbs, watermark: license?["watermark"] as? String ?? "", rights: rights, licenseId: license?["licenseId"] as? String, docKey: key, path: path)
   }
 
   /// A file written again at the same path has other thumbnails.

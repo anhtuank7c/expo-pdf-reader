@@ -109,7 +109,7 @@ iOS keeps the same queue and keys. Its cache bounds follow the physical memory (
 | A URL | `HttpRangeSource`: a `Range: bytes=0-0` probe for the length, then 256 KB aligned chunks, 64 kept in memory (16 MB). The server must answer ranges |
 | A protected book | `SealedRangeSource`: sealed chunks fetched in signed batches, kept on disk exactly as they arrived, decrypted one by one in memory ([Protected books](PROTECTED-BOOKS.md)) |
 
-For the last two, PDFium calls back into the source through a direct buffer over its own memory, so nothing is copied on the Java heap. PDFium reads only what it needs: opening a 455 MB book downloads about 2 MB.
+For the last two, PDFium calls back into the source through a direct buffer over its own memory, so nothing is copied on the Java heap. PDFium reads only what it needs: opening a 455 MB book downloads about 2 MB. For that, only the first page's size is read when such a document opens, and stands for every page; the real sizes are read a few pages ahead of the reader (and before a page renders), and when one differs the pages are laid out again with the same point of the same page in the middle of the screen (`ReaderDocument.resolveSizes`, `relayoutKeepingView`). Reading them all at open loads every page object, which in some files lie spread over the whole file.
 
 Each document has a key, used for annotations and reading progress:
 
@@ -216,7 +216,7 @@ Every link goes through two checks before it opens:
 | Area | Android | iOS |
 | --- | --- | --- |
 | Drawing | One Canvas | GPU layers per page |
-| PDFium | JNI, `arm64-v8a` and `x86_64` | xcframework (device arm64, simulator arm64 and x86_64), iOS 17 |
+| PDFium | JNI, `arm64-v8a` and `x86_64`, loaded as `libpdfepr.so` (renamed, so it never collides with another library's `libpdfium.so`) | xcframework (device arm64, simulator arm64 and x86_64), iOS 17 |
 | Codes on the page | ZXing | Vision |
 | Device keys | Android Keystore (StrongBox or TEE), key attestation | Secure Enclave (signing), Keychain (unwrapping), App Attest |
 | Content keys | Imported into the Keystore on Android 9+: never in the app's memory | Unwrapped in memory |
@@ -234,7 +234,7 @@ Every link goes through two checks before it opens:
 
 ## 15. Known limitations
 
-- Status: spike. The package is `private`, version 0.0.1; the APIs can change.
+- Version 0.x: until 1.0, a minor version can change the APIs (listed under **Breaking** in the [changelog](../../CHANGELOG.md)).
 - Password-protected PDFs do not open (the password is always empty).
 - A URL source keeps chunks in memory only: no disk cache, no prefetch, no request headers from the reader.
 - One PDFium lock for the whole process: two reader views render one after the other. A render that has started cannot be cancelled, and long control tasks (a search over many pages) run before the queued renders.

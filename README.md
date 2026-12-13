@@ -2,11 +2,57 @@
 
 [Tiếng Việt](README.vi.md)
 
-> Work in progress. This is the measuring stage: nothing here is a usable reader yet.
+[![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
 
-A PDF reader for Expo built for very large books (scans of several hundred MB): PDFium in native code, tiled rendering, ranged streaming from your server with a client-side cache, and reading tools (pages, zoom, highlights, bookmarks).
+A PDF reader for Expo built for very large books (scans of several hundred MB): PDFium in native code on Android and iOS, tiled rendering, ranged streaming from your server with an encrypted cache, and reading tools — highlights, notes, handwriting, search, signing — that work the same on every Android version.
 
 ![expo-pdf-reader at a glance](docs/diagrams/svg/en/0-overview.svg)
+
+- **Reads a URL by ranges.** No full download first: a 529 MB scanned book opens in 134 ms after reading under 1 MB, where react-native-pdf and react-native-better-pdf download the whole file (nearly two minutes). See the [benchmarks](docs/en/BENCHMARKS.md).
+- **The same on every phone.** PDFium (Chrome's engine) is in the package, prebuilt, so search, selection and annotations do not depend on the Android version.
+- **For reading, not only viewing.** Highlights, notes, handwriting, bookmarks with undo and sync; accent-insensitive search; a minimap; a reflowed reading mode; auto scroll at the reader's pace.
+- **Signing.** PAdES signatures with a visible stamp, and verification of the signatures already in the file.
+- **Protected books.** Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, a forensic watermark — with a sample server.
+- **A ready screen or your own.** `expo-pdf-reader/ui` is a whole reader; `PdfReaderView` is only the pages.
+
+## Install
+
+```bash
+npx expo install expo-pdf-reader
+```
+
+A [development build](https://docs.expo.dev/develop/development-builds/introduction/) is needed (not Expo Go). Android `arm64-v8a` / `x86_64`, iOS 17+. PDFium is included, prebuilt and pinned by SHA-256: nothing else to download. Details: [Integration guide](docs/en/INTEGRATION.md).
+
+```tsx
+import { PdfReaderView } from 'expo-pdf-reader';
+
+<PdfReaderView style={{ flex: 1 }} source={{ uri: 'https://example.com/book.pdf' }} onLoad={(e) => console.log(e.pageCount)} />
+```
+
+Or the whole reading screen (needs `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation`, `expo-status-bar`):
+
+```tsx
+import { Reader } from 'expo-pdf-reader/ui';
+
+<Reader title="Contract" source={{ uri }} onClose={() => router.back()} />
+```
+
+## Compared with react-native-better-pdf
+
+| | expo-pdf-reader | react-native-better-pdf |
+| --- | --- | --- |
+| Engine | PDFium, in the package, Android and iOS | The platform's: `PdfRenderer` (Android), PDFKit (iOS) |
+| Search, selection, annotations on Android | Every version | Android 15+ (or 12–14 with SDK extension 13) |
+| Large PDF from a URL | Ranged reads, no full download (how much is read depends on the file's layout) | Downloaded whole first |
+| Annotations | Create, edit, undo, sync | Shown, not editable |
+| Digital signatures | Sign (PAdES) and verify | Not signable |
+| Protected books (DRM) | Yes | – |
+| Forms, passwords, printing, screen readers | Not yet | Yes |
+| App size per Android ABI | Larger (PDFium ≈ 6.6 MB uncompressed) | ≈ 2.1 MB |
+
+Every row, with sources: [docs/en/COMPARISON.md](docs/en/COMPARISON.md).
+
+<!-- benchmark-summary -->
 
 ## Documentation
 
@@ -17,46 +63,10 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
 | [Architecture](docs/en/ARCHITECTURE.md) | Layers, the render thread, sources, overlays, text, annotations, signing, links, Android and iOS |
 | [Protected books](docs/en/PROTECTED-BOOKS.md) | Device keys, signed requests, licenses, sealed chunks, offline reading, leaks, the sample server |
 | [Performance](docs/en/PERFORMANCE.md) | Optimizations, measurements, memory, how to measure |
+| [Benchmarks](docs/en/BENCHMARKS.md) | Against react-native-better-pdf and react-native-pdf: same app, device and PDFs |
+| [Comparison](docs/en/COMPARISON.md) | Features of expo-pdf-reader and react-native-better-pdf, row by row |
 
 Diagrams and how to edit them: [docs/README.md](docs/README.md).
-
-## Current stage: spike
-
-- `android/`: PDFium (prebuilt, `npm run fetch-pdfium`) behind a small JNI layer, and the client of the secure server:
-  - device keys in the Android Keystore (ECDSA P-256 to sign, RSA to unwrap content keys), never exportable;
-  - signed chunk requests, short rate limits waited out;
-  - sealed chunks kept on disk exactly as they arrived, so the cache is AES-256-GCM ciphertext; PDFium reads them through `SealedRangeSource`, which decrypts in memory only;
-  - licenses stored with the content key still wrapped, for offline reading until they expire;
-  - advanced DRM: key attestation, content keys imported into the Keystore (never in the app), tampering signals, R8, `FLAG_SECURE`, and an invisible forensic mark that traces a leaked screenshot to its license.
-- `PdfReaderView` (Android): the reader. One native view draws every page on a Canvas; a render thread owns the document and renders the visible page first, then its neighbors, dropping pages that left the screen. Vertical scroll or horizontal pages, pinch and double-tap zoom with sharp 512 px tiles at rest, GPU (hardware) bitmaps uploaded on the render thread, and a thumbnail of every page seen kept on disk (encrypted with the book's key for sealed books) so flinging back is never blank.
-- `example/`: an app that signs in to the sample server, opens each sealed book and the PDF files on the phone in the reader (with its tools, the reading mode and signing), and measures them.
-- `server/`: the sample book server. Device-bound licenses, signed requests and books sealed in AES-256-GCM chunks, so a leaked link or session token is not enough to get a book; 83 tests cover the DRM, device trust, annotation backup, the AI assistant, link checks, the legitimate path and the attacks. See [server/README.md](server/README.md).
-
-```bash
-npm install
-npm run fetch-pdfium                                   # PDFium for Android and iOS, checked by SHA-256
-npm run setup-demo --workspace server -- book.pdf      # demo user, sealed book, example/.env.local
-npm run server                                         # http://127.0.0.1:3100
-adb reverse tcp:3100 tcp:3100
-npm run android                                        # needs a development build, not Expo Go
-```
-
-Tests of the Android module against crafted documents, signatures and certificates, on the computer and on a phone or an emulator. Run both: Android's certificate validation is not the one of the computer.
-
-```bash
-cd example && npx expo prebuild -p android && cd android
-./gradlew :expo-pdf-reader:testDebugUnitTest
-./gradlew :expo-pdf-reader:connectedDebugAndroidTest
-```
-
-Tests of the iOS view (that a rotation keeps the page), on a simulator. The script generates the test project next to the app's and takes CocoaPods' `xcodeproj`.
-
-```bash
-cd example && npx expo prebuild -p ios && cd ..
-npm run test:ios -- <simulator id>                     # xcrun simctl list devices
-```
-
-`PLAIN_BOOKS_DIR=/path/to/pdfs npm run server` also serves unencrypted PDFs for the raw PDFium benchmark. Books in `fixtures/`, any `*.pdf`, `server/data/` and `example/.env.local` are ignored by git.
 
 ## Reading tools
 
@@ -267,6 +277,47 @@ The 455 MB scanned book (1,041 pages) over the secure API, release build:
 | Chunks | 119 from the network | 77 from disk, 0 from the network |
 
 The reader turning 60 pages of the same book (`pdfreader://read?…&tour=1`): 1,277 frames, 2 janky (0.16%), 99th percentile 9 ms, no missed vsync, no slow bitmap upload; 60 MB native heap and 103 MB graphics memory.
+
+## Developing
+
+The repository holds the module, an example app, a sample book server and the benchmark app.
+
+- `android/`: PDFium (prebuilt; in a clone, `npm run fetch-pdfium`) behind a small JNI layer, and the client of the secure server:
+  - device keys in the Android Keystore (ECDSA P-256 to sign, RSA to unwrap content keys), never exportable;
+  - signed chunk requests, short rate limits waited out;
+  - sealed chunks kept on disk exactly as they arrived, so the cache is AES-256-GCM ciphertext; PDFium reads them through `SealedRangeSource`, which decrypts in memory only;
+  - licenses stored with the content key still wrapped, for offline reading until they expire;
+  - advanced DRM: key attestation, content keys imported into the Keystore (never in the app), tampering signals, R8, `FLAG_SECURE`, and an invisible forensic mark that traces a leaked screenshot to its license.
+- `PdfReaderView`: the reader (Android described; iOS draws with GPU layers). One native view draws every page on a Canvas; a render thread owns the document and renders the visible page first, then its neighbors, dropping pages that left the screen. Vertical scroll or horizontal pages, pinch and double-tap zoom with sharp 512 px tiles at rest, GPU (hardware) bitmaps uploaded on the render thread, and a thumbnail of every page seen kept on disk (encrypted with the book's key for sealed books) so flinging back is never blank.
+- `example/`: an app that signs in to the sample server, opens each sealed book and the PDF files on the phone in the reader (with its tools, the reading mode and signing), and measures them.
+- `benchmark/`: the comparison app and its runner ([benchmark/README.md](benchmark/README.md)).
+- `server/`: the sample book server. Device-bound licenses, signed requests and books sealed in AES-256-GCM chunks, so a leaked link or session token is not enough to get a book; 100 tests cover the DRM, device trust, annotation backup, the AI assistant, link checks, the legitimate path and the attacks. See [server/README.md](server/README.md).
+
+```bash
+npm install
+npm run fetch-pdfium                                   # PDFium for Android and iOS, checked by SHA-256
+npm run setup-demo --workspace server -- book.pdf      # demo user, sealed book, example/.env.local
+npm run server                                         # http://127.0.0.1:3100
+adb reverse tcp:3100 tcp:3100
+npm run android                                        # needs a development build, not Expo Go
+```
+
+Tests of the Android module against crafted documents, signatures and certificates, on the computer and on a phone or an emulator. Run both: Android's certificate validation is not the one of the computer.
+
+```bash
+cd example && npx expo prebuild -p android && cd android
+./gradlew :expo-pdf-reader:testDebugUnitTest
+./gradlew :expo-pdf-reader:connectedDebugAndroidTest
+```
+
+Tests of the iOS view (that a rotation keeps the page), on a simulator. The script generates the test project next to the app's and takes CocoaPods' `xcodeproj`.
+
+```bash
+cd example && npx expo prebuild -p ios && cd ..
+npm run test:ios -- <simulator id>                     # xcrun simctl list devices
+```
+
+`PLAIN_BOOKS_DIR=/path/to/pdfs npm run server` also serves unencrypted PDFs for the raw PDFium benchmark. Books in `fixtures/`, any `*.pdf`, `server/data/` and `example/.env.local` are ignored by git.
 
 ## License
 

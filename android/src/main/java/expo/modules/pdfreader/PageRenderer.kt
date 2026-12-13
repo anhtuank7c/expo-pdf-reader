@@ -24,6 +24,8 @@ class PageRenderer(
   private val onRendered: () -> Unit,
   /** First failure of a page in a row: (page, message). */
   private val onPageError: (Int, String) -> Unit = { _, _ -> },
+  /** A page turned out to have another size than its estimate (ranged sources): lay out again. */
+  private val onSizesChanged: () -> Unit = {},
 ) {
   /** A page that could not be rendered, and when to try again. */
   class Failure(val attempts: Int, val retryAt: Long, val message: String)
@@ -247,6 +249,8 @@ class PageRenderer(
 
   private fun render(key: Key) {
     val doc = document ?: return
+    // Its real size first: the page is about to be read anyway.
+    if (!doc.sizeKnown(key.page) && doc.resolveSizes(key.page, key.page)) main.post(onSizesChanged)
     val pageHeight = (key.pageWidth * doc.aspect(key.page)).toInt().coerceAtLeast(1)
     val bitmap: Bitmap
     doc.source?.lastError = null

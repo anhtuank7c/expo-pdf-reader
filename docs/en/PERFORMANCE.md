@@ -43,6 +43,7 @@ The UI thread never renders, reads or decrypts: a frame only draws what is ready
 | Search in batches of 8 pages | Implemented | Results come as they are found, the UI stays smooth, and the search can be aborted |
 | Reading mode in a window of pages | Implemented | `ReflowReader` keeps 72 pages at most around the one read; scans as images load within a screen |
 | Retries with backoff, never caching a failed read | Implemented | A network error does not leave a blank page cached |
+| Page sizes read as pages come near (URL and protected sources) | Implemented | Opening reads the first page's size only; the others are read a few pages ahead and the layout follows with the same point in the middle of the screen. A 529 MB file whose page objects lie between its images opened after 252 MB read before, now after about 10 MB |
 
 ## 3. Results
 
@@ -83,7 +84,8 @@ Measured during the 60-page tour: 60 MB native heap, 103 MB graphics memory. Bar
 | Idea | Why not yet |
 | --- | --- |
 | Cancelling a render that has started (`fpdf_progressive`) | A page renders in about 0.6 s at most; dropping queued work covers most flings |
-| A disk cache and prefetch for URL sources | The protected book path has both; plain URLs are a spike |
+| A disk cache and prefetch for URL sources | The protected book path has both; plain URLs come next |
+| Jumping far into a file read by ranges, without walking the page tree | PDFium finds page N by loading every page object before it: in a file where those lie between large images, a jump to the middle costs one request per page passed. Fetching them in parallel needs the file's cross-reference table, which PDFium does not expose |
 | Several PDFium instances (one per view) | PDFium is not thread-safe: one lock for the process is the safe choice. Two readers on screen render one after the other |
 | Shrinking the page cache while a document is open | It grows to what the screen needs; it is freed on close |
 | Saving the list of sealed chunks present during reading | It is saved on close; after a crash, chunks on disk are fetched again |

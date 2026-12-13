@@ -5,7 +5,8 @@ import android.graphics.Bitmap
 /** Thin JNI layer over PDFium (android/src/main/cpp/pdfreader.cpp). */
 internal object Pdfium {
   init {
-    System.loadLibrary("pdfium")
+    // Our PDFium, named apart from any other library's libpdfium.so (fetch-pdfium.mjs).
+    System.loadLibrary("pdfepr")
     System.loadLibrary("expopdfreader")
   }
 
@@ -17,6 +18,8 @@ internal object Pdfium {
   @JvmStatic external fun pageCount(handle: Long): Int
   /** [w0, h0, w1, h1, …] in points. */
   @JvmStatic external fun pageSizes(handle: Long): FloatArray
+  /** Pages [from, from + count): [w, h, …] in points; 0, 0 for a page that could not be read. */
+  @JvmStatic external fun pageSizesRange(handle: Long, from: Int, count: Int): FloatArray
   /** 0 on success. */
   @JvmStatic external fun renderTile(
     handle: Long, index: Int, bitmap: Bitmap,

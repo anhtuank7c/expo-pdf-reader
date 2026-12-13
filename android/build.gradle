@@ -3,18 +3,21 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
+def packageVersion = new groovy.json.JsonSlurper().parse(file("../package.json")).version
+
 group = 'expo.modules.pdfreader'
-version = '0.0.1'
+version = packageVersion
 
 android {
   namespace "expo.modules.pdfreader"
   defaultConfig {
     versionCode 1
-    versionName "0.0.1"
+    versionName packageVersion
     consumerProguardFiles "proguard-rules.pro"
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     ndk {
-      // PDFium prebuilt libraries exist for these two (npm run fetch-pdfium).
+      // PDFium prebuilt libraries exist for these two (shipped in the npm package;
+      // in a clone: npm run fetch-pdfium).
       abiFilters "arm64-v8a", "x86_64"
     }
     externalNativeBuild {

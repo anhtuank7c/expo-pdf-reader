@@ -457,6 +457,27 @@ JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_pageLinks(JNIEnv* e
 
 // --- signatures ---------------------------------------------------------------------
 
+// Sizes of pages [from, from + count) as [w, h, …] in points; 0, 0 for a page
+// that could not be read (a range that failed: asked again later). Each size
+// loads only that page's dictionary, not its content.
+JNIEXPORT jfloatArray JNICALL Java_expo_modules_pdfreader_Pdfium_pageSizesRange(JNIEnv* e, jclass, jlong handle,
+                                                                                jint from, jint count) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_DOCUMENT doc = reinterpret_cast<Document*>(handle)->doc;
+  int n = FPDF_GetPageCount(doc);
+  if (from < 0 || count < 0 || from + count > n) count = 0;
+  jfloatArray out = e->NewFloatArray(count * 2);
+  jfloat* v = e->GetFloatArrayElements(out, nullptr);
+  for (int i = 0; i < count; i++) {
+    FS_SIZEF s{0, 0};
+    if (!FPDF_GetPageSizeByIndexF(doc, from + i, &s)) s = FS_SIZEF{0, 0};
+    v[i * 2] = s.width;
+    v[i * 2 + 1] = s.height;
+  }
+  e->ReleaseFloatArrayElements(out, v, 0);
+  return out;
+}
+
 JNIEXPORT jint JNICALL Java_expo_modules_pdfreader_Pdfium_signatureCount(JNIEnv*, jclass, jlong handle) {
   std::lock_guard<std::recursive_mutex> g(gLock);
   return FPDF_GetSignatureCount(reinterpret_cast<Document*>(handle)->doc);

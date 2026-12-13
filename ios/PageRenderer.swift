@@ -36,10 +36,13 @@ final class PageRenderer {
   private let io = DispatchQueue(label: "pdf-thumbs", qos: .utility)
   private let onRendered: () -> Void
   private let onPageError: (Int, String) -> Void
+  /// A page turned out to have another size than its estimate (ranged sources): lay out again.
+  private let onSizesChanged: () -> Void
 
-  init(onRendered: @escaping () -> Void, onPageError: @escaping (Int, String) -> Void = { _, _ in }) {
+  init(onRendered: @escaping () -> Void, onPageError: @escaping (Int, String) -> Void = { _, _ in }, onSizesChanged: @escaping () -> Void = {}) {
     self.onRendered = onRendered
     self.onPageError = onPageError
+    self.onSizesChanged = onSizesChanged
     let memory = ProcessInfo.processInfo.physicalMemory
     minBytes = Int(min(max(memory / 48, 48 << 20), 128 << 20))
     maxBytes = Int(min(max(memory / 16, 128 << 20), 384 << 20))
@@ -153,6 +156,8 @@ final class PageRenderer {
 
   private func render(_ k: Key) {
     guard let d = document else { return }
+    // Its real size first: the page is about to be read anyway.
+    if !d.sizeKnown(k.page), d.resolveSizes(k.page, k.page) { DispatchQueue.main.async { [weak self] in self?.onSizesChanged() } }
     let h = max(1, Int(CGFloat(k.pageWidth) * d.aspect(k.page)))
     do {
       var image: CGImage

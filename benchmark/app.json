@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "PDF Bench",
+    "slug": "expo-pdf-reader-benchmark",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "pdfbench",
+    "android": {
+      "package": "dev.bench.pdfreader"
+    },
+    "ios": {
+      "bundleIdentifier": "dev.bench.pdfreader"
+    },
+    "plugins": [
+      "../example/plugins/withLocalhostCleartext",
+      "../example/plugins/withIosTarget",
+      "./plugins/withShortNativePaths",
+      "./plugins/with64BitAbis"
+    ]
+  }
+}

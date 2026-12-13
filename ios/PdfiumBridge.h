@@ -20,6 +20,8 @@ typedef BOOL (^PdfReadBlock)(uint64_t position, uint8_t *buffer, NSUInteger leng
 @property(nonatomic, readonly) NSInteger pageCount;
 /// Floats: [w0, h0, w1, h1, …] in points.
 - (NSData *)pageSizes;
+/// Pages [from, from + count): [w, h, …] in points; 0, 0 for a page that could not be read.
+- (NSData *)pageSizesFrom:(NSInteger)from count:(NSInteger)count;
 /// BGRA pixels (opaque) of the region at (x, y) of the page drawn pageWidth × pageHeight. 0 on success.
 - (int)renderPage:(NSInteger)page pixels:(void *)pixels width:(NSInteger)width height:(NSInteger)height stride:(NSInteger)stride x:(NSInteger)x y:(NSInteger)y pageWidth:(NSInteger)pageWidth pageHeight:(NSInteger)pageHeight;
 

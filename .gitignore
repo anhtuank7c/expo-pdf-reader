@@ -11,6 +11,8 @@ example/.expo/
 fixtures/
 *.pdf
 build.log
+build-bench.log
+benchmark-run.log
 server/bench-results.jsonl
 server/data/
 .env*.local
@@ -26,3 +28,9 @@ server/data/
 .vscode/
 .cxx/
 ios/Frameworks/
+
+# Benchmark: native build staging, generated PDFs (results/ is committed)
+.cxx-bench/
+benchmark/android/
+benchmark/ios/
+benchmark/fixtures/

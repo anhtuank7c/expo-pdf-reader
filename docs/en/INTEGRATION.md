@@ -38,19 +38,13 @@ This guide adds the reader to an Expo app: the requirements, the setup, the two 
 
 ## Installation
 
-The package is not published yet (version 0.0.1, `private`). Add it from a folder or from git:
-
 ```bash
-npm install ../expo-pdf-reader                       # a local copy
-# or: npm install github:anhtuank7c/expo-pdf-reader
+npx expo install expo-pdf-reader
 ```
 
-PDFium is not in the repository. Fetch it once in the package folder (each archive is checked against its SHA-256; on macOS the iOS xcframework is assembled too):
+The package includes PDFium, prebuilt ([bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries), pinned by SHA-256): `libpdfium.so` for `arm64-v8a` and `x86_64`, and `pdfium.xcframework` for iOS devices and simulators. Nothing to download or build besides the app.
 
-```bash
-cd node_modules/expo-pdf-reader && npm run fetch-pdfium
-npm run fetch-pdfium -- android-arm64 android-x64     # only some platforms
-```
+Working on the module itself from a clone of the repository? PDFium is not committed there: run `npm run fetch-pdfium` once (on macOS for the iOS xcframework; `npm run fetch-pdfium -- android-arm64 android-x64` for Android only).
 
 For the ready screen, install its dependencies:
 
@@ -274,7 +268,7 @@ Run the Android tests on both: Android's certificate validation is not the compu
 
 | Problem | Cause and fix |
 | --- | --- |
-| `PDFium missing: run npm run fetch-pdfium` | PDFium was not fetched in the package folder |
+| `PDFium missing` / `pdfium.xcframework is missing` | Only in a clone of the repository: run `npm run fetch-pdfium` (on macOS for iOS). The npm package includes PDFium |
 | The build fails for `armeabi-v7a` | Only `arm64-v8a` and `x86_64` are built: set `reactNativeArchitectures=arm64-v8a,x86_64` |
 | iOS: deployment target errors | Set iOS 17 ([Platform setup](#platform-setup)) |
 | iOS: `pod install` says "Could not automatically select an Xcode project" | `npm run test:ios` left `PdfReaderTests.xcodeproj` next to the app's: move it aside while installing pods |

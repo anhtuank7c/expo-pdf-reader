@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Downloads the prebuilt PDFium libraries (bblanchon/pdfium-binaries) pinned
 // below, checks their SHA-256 and extracts them to third-party/pdfium/<abi>/.
-// The libraries are not committed: run `npm run fetch-pdfium` after cloning.
+// On macOS it also assembles ios/Frameworks/pdfium.xcframework for the pod.
+// The libraries are not committed, but they are published in the npm package
+// (package.json "files"), so apps that install it need nothing else. In a
+// clone, run `npm run fetch-pdfium` once.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -19,11 +22,61 @@ const ASSETS = {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const only = process.argv.slice(2);
+
+// Android: our PDFium is loaded as libpdfepr.so, not libpdfium.so. Other
+// libraries ship their own libpdfium.so (react-native-pdf through
+// pdfium-android, for one), and an APK holds one file per name: with the same
+// name, the app would not build, or one library would run on the other's
+// PDFium. The library's own name (DT_SONAME, which our JNI library records as
+// its dependency) is rewritten in place to a name of the same length; nothing
+// else in the file changes. The archive's SHA-256 is checked before.
+const SONAME = 'libpdfepr.so';
+function renameSoname(src, dst) {
+  const b = Buffer.from(fs.readFileSync(src));
+  if (b.readUInt32BE(0) !== 0x7f454c46 || b[4] !== 2 || b[5] !== 1) throw new Error(`${src}: not a 64-bit little-endian ELF`);
+  const phoff = Number(b.readBigUInt64LE(0x20));
+  const phentsize = b.readUInt16LE(0x36);
+  const phnum = b.readUInt16LE(0x38);
+  const segs = [];
+  let dynamic = null;
+  for (let i = 0; i < phnum; i++) {
+    const o = phoff + i * phentsize;
+    const type = b.readUInt32LE(o);
+    const seg = { offset: Number(b.readBigUInt64LE(o + 8)), vaddr: Number(b.readBigUInt64LE(o + 16)), filesz: Number(b.readBigUInt64LE(o + 32)) };
+    if (type === 1) segs.push(seg); // PT_LOAD
+    if (type === 2) dynamic = seg; // PT_DYNAMIC
+  }
+  if (!dynamic) throw new Error(`${src}: no dynamic section`);
+  let strtab = null;
+  let soname = null;
+  for (let o = dynamic.offset; o < dynamic.offset + dynamic.filesz; o += 16) {
+    const tag = Number(b.readBigInt64LE(o));
+    const val = Number(b.readBigUInt64LE(o + 8));
+    if (tag === 0) break;
+    if (tag === 5) strtab = val; // DT_STRTAB (an address)
+    if (tag === 14) soname = val; // DT_SONAME (an offset in it)
+  }
+  const seg = segs.find((s) => strtab >= s.vaddr && strtab < s.vaddr + s.filesz);
+  if (strtab == null || soname == null || !seg) throw new Error(`${src}: no SONAME`);
+  const at = seg.offset + (strtab - seg.vaddr) + soname;
+  const old = b.toString('latin1', at, b.indexOf(0, at));
+  if (old !== 'libpdfium.so' || SONAME.length !== old.length) throw new Error(`${src}: SONAME is ${old}`);
+  b.write(SONAME, at, 'latin1');
+  fs.writeFileSync(dst, b);
+}
 for (const [abi, sha] of Object.entries(ASSETS)) {
   if (only.length && !only.includes(abi)) continue;
   const dest = path.join(root, 'third-party', 'pdfium', abi);
-  if (fs.existsSync(path.join(dest, 'VERSION'))) {
+  const android = abi.startsWith('android-');
+  const renamed = path.join(dest, 'lib', SONAME);
+  if (fs.existsSync(path.join(dest, 'VERSION')) && (!android || fs.existsSync(renamed))) {
     console.log(`pdfium ${abi}: already there`);
+    continue;
+  }
+  if (fs.existsSync(path.join(dest, 'VERSION'))) {
+    renameSoname(path.join(dest, 'lib', 'libpdfium.so'), renamed);
+    fs.rmSync(path.join(dest, 'lib', 'libpdfium.so'));
+    console.log(`pdfium ${abi}: renamed to ${SONAME}`);
     continue;
   }
   const url = `https://github.com/bblanchon/pdfium-binaries/releases/download/${RELEASE}/pdfium-${abi}.tgz`;
@@ -39,14 +92,18 @@ for (const [abi, sha] of Object.entries(ASSETS)) {
   // Relative paths: GNU tar reads "D:…" as a remote host.
   execFileSync('tar', ['-xzf', path.relative(dest, archive), '-C', '.'], { cwd: dest });
   fs.rmSync(archive);
-  console.log(`pdfium ${abi}: ${RELEASE}, ${bytes.length} bytes, SHA-256 ok`);
+  if (android) {
+    renameSoname(path.join(dest, 'lib', 'libpdfium.so'), renamed);
+    fs.rmSync(path.join(dest, 'lib', 'libpdfium.so'));
+  }
+  console.log(`pdfium ${abi}: ${RELEASE}, ${bytes.length} bytes, SHA-256 ok${android ? `, as ${SONAME}` : ''}`);
 }
 
-// iOS: the three dylibs as one xcframework, which the podspec embeds (macOS
-// only: it needs Xcode's tools).
+// iOS: the three dylibs as one xcframework, which the podspec vendors from
+// ios/Frameworks (macOS only: it needs Xcode's tools).
 const ios = ['ios-device-arm64', 'ios-simulator-arm64', 'ios-simulator-x64'];
 const dir = (abi) => path.join(root, 'third-party', 'pdfium', abi);
-const xc = path.join(root, 'third-party', 'pdfium', 'ios', 'pdfium.xcframework');
+const xc = path.join(root, 'ios', 'Frameworks', 'pdfium.xcframework');
 if (process.platform === 'darwin' && ios.every((a) => fs.existsSync(path.join(dir(a), 'VERSION'))) && !fs.existsSync(xc)) {
   const work = fs.mkdtempSync(path.join(root, 'third-party', 'pdfium', 'build-'));
   const framework = (name, abis) => {

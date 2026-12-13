@@ -38,19 +38,13 @@ Hướng dẫn này thêm reader vào một app Expo: yêu cầu, cách cài, ha
 
 ## Cài đặt
 
-Package chưa được phát hành (phiên bản 0.0.1, `private`). Thêm từ một thư mục hoặc từ git:
-
 ```bash
-npm install ../expo-pdf-reader                       # bản sao trên máy
-# hoặc: npm install github:anhtuank7c/expo-pdf-reader
+npx expo install expo-pdf-reader
 ```
 
-PDFium không nằm trong repo. Tải một lần trong thư mục của package (mỗi file được kiểm SHA-256; trên macOS xcframework cho iOS cũng được dựng luôn):
+Package có sẵn PDFium dựng sẵn ([bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries), cố định bằng SHA-256): `libpdfium.so` cho `arm64-v8a` và `x86_64`, và `pdfium.xcframework` cho máy iOS thật lẫn simulator. Không phải tải hay build gì thêm ngoài app.
 
-```bash
-cd node_modules/expo-pdf-reader && npm run fetch-pdfium
-npm run fetch-pdfium -- android-arm64 android-x64     # chỉ một số nền tảng
-```
+Phát triển chính module này từ một bản clone của repo? PDFium không được commit ở đó: chạy `npm run fetch-pdfium` một lần (trên macOS để có xcframework cho iOS; `npm run fetch-pdfium -- android-arm64 android-x64` nếu chỉ cần Android).
 
 Nếu dùng màn hình có sẵn, cài các thư viện của nó:
 
@@ -274,7 +268,7 @@ Hãy chạy test Android ở cả hai nơi: Android kiểm chứng thư khác v�
 
 | Vấn đề | Nguyên nhân và cách sửa |
 | --- | --- |
-| `PDFium missing: run npm run fetch-pdfium` | Chưa tải PDFium trong thư mục của package |
+| `PDFium missing` / `pdfium.xcframework is missing` | Chỉ gặp trong bản clone của repo: chạy `npm run fetch-pdfium` (trên macOS cho iOS). Package trên npm đã có sẵn PDFium |
 | Build lỗi với `armeabi-v7a` | Chỉ `arm64-v8a` và `x86_64` được build: đặt `reactNativeArchitectures=arm64-v8a,x86_64` |
 | iOS: lỗi deployment target | Đặt iOS 17 ([Cấu hình nền tảng](#cấu-hình-nền-tảng)) |
 | iOS: `pod install` báo "Could not automatically select an Xcode project" | `npm run test:ios` để lại `PdfReaderTests.xcodeproj` cạnh project của app: tạm dời nó đi khi cài pod |

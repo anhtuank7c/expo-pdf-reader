@@ -109,7 +109,7 @@ iOS giữ cùng hàng đợi và key. Giới hạn cache theo bộ nhớ vật l
 | URL | `HttpRangeSource`: thăm dò độ dài bằng `Range: bytes=0-0`, rồi đọc chunk 256 KB căn lề, giữ 64 chunk trong RAM (16 MB). Server phải trả lời được yêu cầu theo đoạn |
 | Sách bảo vệ | `SealedRangeSource`: chunk niêm phong được tải theo lô có chữ ký, giữ trên đĩa nguyên dạng, giải mã từng chunk trong RAM ([Sách bảo vệ](PROTECTED-BOOKS.md)) |
 
-Với hai nguồn sau, PDFium gọi ngược vào nguồn qua một buffer trực tiếp trỏ vào bộ nhớ của chính nó, nên không có bản sao nào trên heap Java. PDFium chỉ đọc phần cần: mở một cuốn 455 MB tải khoảng 2 MB.
+Với hai nguồn sau, PDFium gọi ngược vào nguồn qua một buffer trực tiếp trỏ vào bộ nhớ của chính nó, nên không có bản sao nào trên heap Java. PDFium chỉ đọc phần cần: mở một cuốn 455 MB tải khoảng 2 MB. Để vậy, khi mở các tài liệu này chỉ đọc kích thước trang đầu, dùng tạm cho mọi trang; kích thước thật được đọc trước vài trang so với chỗ đang đọc (và trước khi một trang render), và khi có trang khác kích thước thì bố cục được dựng lại, giữ nguyên điểm của cùng trang ở giữa màn hình (`ReaderDocument.resolveSizes`, `relayoutKeepingView`). Đọc hết lúc mở sẽ nạp mọi object trang, mà trong một số file chúng nằm rải khắp file.
 
 Mỗi tài liệu có một khoá, dùng cho ghi chú và tiến độ đọc:
 

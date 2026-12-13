@@ -109,7 +109,7 @@ iOS keeps the same queue and keys. Its cache bounds follow the physical memory (
 | A URL | `HttpRangeSource`: a `Range: bytes=0-0` probe for the length, then 256 KB aligned chunks, 64 kept in memory (16 MB). The server must answer ranges |
 | A protected book | `SealedRangeSource`: sealed chunks fetched in signed batches, kept on disk exactly as they arrived, decrypted one by one in memory ([Protected books](PROTECTED-BOOKS.md)) |
 
-For the last two, PDFium calls back into the source through a direct buffer over its own memory, so nothing is copied on the Java heap. PDFium reads only what it needs: opening a 455 MB book downloads about 2 MB.
+For the last two, PDFium calls back into the source through a direct buffer over its own memory, so nothing is copied on the Java heap. PDFium reads only what it needs: opening a 455 MB book downloads about 2 MB. For that, only the first page's size is read when such a document opens, and stands for every page; the real sizes are read a few pages ahead of the reader (and before a page renders), and when one differs the pages are laid out again with the same point of the same page in the middle of the screen (`ReaderDocument.resolveSizes`, `relayoutKeepingView`). Reading them all at open loads every page object, which in some files lie spread over the whole file.
 
 Each document has a key, used for annotations and reading progress:
 

@@ -43,6 +43,7 @@ Luồng UI không bao giờ render, đọc hay giải mã: mỗi frame chỉ v�
 | Tìm kiếm theo lô 8 trang | Đã làm | Kết quả về dần, UI vẫn mượt, và tìm kiếm huỷ được |
 | Chế độ đọc trong một cửa sổ trang | Đã làm | `ReflowReader` giữ tối đa 72 trang quanh trang đang đọc; trang scan dạng ảnh chỉ tải khi trong vòng một màn hình |
 | Thử lại có giãn cách, không cache lần đọc lỗi | Đã làm | Lỗi mạng không để lại một trang trắng trong cache |
+| Đọc kích thước trang khi trang sắp hiện ra (nguồn URL và sách bảo vệ) | Đã làm | Lúc mở chỉ đọc kích thước trang đầu; các trang khác được đọc trước vài trang, bố cục cập nhật theo mà vẫn giữ nguyên điểm đang ở giữa màn hình. Một file 529 MB có object trang nằm xen giữa các ảnh trước phải đọc 252 MB mới mở được, nay khoảng 10 MB |
 
 ## 3. Kết quả
 
@@ -83,7 +84,8 @@ Số đo khác:
 | Ý tưởng | Vì sao chưa làm |
 | --- | --- |
 | Huỷ một lượt render đã bắt đầu (`fpdf_progressive`) | Một trang render lâu nhất khoảng 0,6 s; bỏ việc đang chờ đã đủ cho phần lớn các cú fling |
-| Cache đĩa và prefetch cho nguồn URL | Đường sách bảo vệ có cả hai; URL thường vẫn là bản thử nghiệm |
+| Cache đĩa và prefetch cho nguồn URL | Đường sách bảo vệ có cả hai; URL thường sẽ làm sau |
+| Nhảy xa trong file đọc theo đoạn mà không phải đi qua cây trang | PDFium tìm trang N bằng cách nạp mọi object trang đứng trước nó: trong file mà các object này nằm xen giữa ảnh lớn, nhảy tới giữa sách tốn một request cho mỗi trang đi qua. Muốn tải song song cần bảng tham chiếu chéo (xref) của file, mà PDFium không cho truy cập |
 | Nhiều phiên bản PDFium (mỗi view một bản) | PDFium không an toàn đa luồng: một khoá cho cả tiến trình là lựa chọn an toàn. Hai reader trên màn hình render lần lượt |
 | Thu nhỏ cache trang khi tài liệu còn mở | Cache chỉ tăng tới mức màn hình cần; được giải phóng khi đóng |
 | Lưu danh sách chunk niêm phong đã có trong lúc đọc | Chỉ lưu khi đóng; sau khi crash, các chunk trên đĩa bị tải lại |

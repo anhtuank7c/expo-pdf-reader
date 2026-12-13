@@ -9,8 +9,14 @@ import java.io.File
 class ReaderDocument private constructor(
   val handle: Long,
   val source: RangeSource?,
-  /** [w0, h0, w1, h1, …] in points. */
+  /**
+   * [w0, h0, w1, h1, …] in points. For a ranged source only the pages in
+   * `known` are real: the others take the size of the first page until
+   * [resolveSizes] reads theirs (see [open]).
+   */
   val sizes: FloatArray,
+  /** The pages whose size in `sizes` was read from the document. */
+  private val known: java.util.BitSet,
   val thumbs: ThumbnailStore,
   /** From a signed license: drawn on every page (empty: none). */
   val watermark: String = "",
@@ -52,7 +58,50 @@ class ReaderDocument private constructor(
   val length: Long get() = source?.length ?: File(path!!).length()
   val mark: ForensicMark? by lazy { licenseId?.takeIf { it.isNotEmpty() }?.let { ForensicMark(it) } }
   val pageCount get() = sizes.size / 2
-  fun aspect(index: Int) = sizes[index * 2 + 1] / sizes[index * 2]
+  fun aspect(index: Int) = synchronized(sizes) { sizes[index * 2 + 1] / sizes[index * 2] }
+
+  /** Every page's size is real (always for local files). */
+  @Volatile var allSizesKnown: Boolean = known.cardinality() == pageCount
+    private set
+
+  fun sizeKnown(index: Int) = allSizesKnown || synchronized(sizes) { known[index] }
+
+  /**
+   * Reads the real sizes of the pages in [from, to] that only have the
+   * estimate (render thread: PDFium). True if a page turned out to have
+   * another size than the one laid out. A page whose bytes could not be
+   * read keeps its estimate and is asked again next time.
+   */
+  fun resolveSizes(from: Int, to: Int): Boolean {
+    if (allSizesKnown) return false
+    val a = maxOf(0, from)
+    val b = minOf(pageCount - 1, to)
+    var first = -1
+    var last = -1
+    synchronized(sizes) {
+      for (i in a..b) if (!known[i]) {
+        if (first < 0) first = i
+        last = i
+      }
+    }
+    if (first < 0) return false
+    val got = Pdfium.pageSizesRange(handle, first, last - first + 1)
+    var changed = false
+    synchronized(sizes) {
+      for (i in first..last) {
+        if (known[i]) continue
+        val w = got[(i - first) * 2]
+        val h = got[(i - first) * 2 + 1]
+        if (w <= 0f || h <= 0f) continue
+        if (kotlin.math.abs(w - sizes[i * 2]) > 0.5f || kotlin.math.abs(h - sizes[i * 2 + 1]) > 0.5f) changed = true
+        sizes[i * 2] = w
+        sizes[i * 2 + 1] = h
+        known.set(i)
+      }
+      allSizesKnown = known.cardinality() == pageCount
+    }
+    return changed
+  }
 
   fun close() {
     Pdfium.close(handle)
@@ -70,7 +119,7 @@ class ReaderDocument private constructor(
     val h = Pdfium.openSource(r, r.length, null)
     if (h == 0L) return null
     Pdfium.close(handle)
-    return ReaderDocument(h, r, sizes, thumbs, watermark, rights, licenseId, docKey, path).also { it.signatureCount = signatureCount }
+    return ReaderDocument(h, r, sizes, known, thumbs, watermark, rights, licenseId, docKey, path).also { it.signatureCount = signatureCount }
   }
 
   companion object {
@@ -132,7 +181,25 @@ class ReaderDocument private constructor(
         else -> "file:" + SecureClient.sha256Hex(uri!!.toByteArray()).take(32)
       }
       val path = uri?.takeIf { !it.startsWith("http") }?.removePrefix("file://")
-      return ReaderDocument(handle, range, Pdfium.pageSizes(handle), thumbs, license?.optString("watermark") ?: "", rights, license?.optString("licenseId"), docKey, path)
+      // A file: every size now (a few ms for 1,000 pages). Over ranges, each
+      // page's size is in that page's dictionary, and in many PDFs these sit
+      // between the pages' images: reading them all would fetch one range per
+      // page (half of a 529 MB scan). So only the first page's now; the
+      // others take its size until the reader comes near them.
+      val sizes: FloatArray
+      val known = java.util.BitSet()
+      if (range == null) {
+        sizes = Pdfium.pageSizes(handle)
+        known.set(0, sizes.size / 2)
+      } else {
+        val n = Pdfium.pageCount(handle)
+        val first = if (n > 0) Pdfium.pageSizesRange(handle, 0, 1) else FloatArray(0)
+        val w = first.getOrNull(0)?.takeIf { it > 0f } ?: 612f
+        val h = first.getOrNull(1)?.takeIf { it > 0f } ?: 792f
+        sizes = FloatArray(n * 2) { if (it % 2 == 0) w else h }
+        if (n > 0 && (first.getOrNull(0) ?: 0f) > 0f) known.set(0)
+      }
+      return ReaderDocument(handle, range, sizes, known, thumbs, license?.optString("watermark") ?: "", rights, license?.optString("licenseId"), docKey, path)
     }
   }
 }

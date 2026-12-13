@@ -15,5 +15,6 @@ First public release.
 - Search, text selection, highlights, notes, ink, outline, bookmarks, thumbnails, links checked before opening, reading progress, undo and redo, annotation backup.
 - PDF signing (PAdES) with a visible stamp, and signature verification.
 - Links, numbers, dates and QR codes are looked for on a page once the pages have been still for 0.6 s, not at each short stop between flings: flinging through a document no longer renders and scans every page it passes.
+- A URL or a protected book opens after reading the first page's size only: the other pages' sizes are read as they come near, and the layout follows without moving what is on screen. A file whose page objects lie between large images no longer needs about half of it read to open.
 - Android: PDFium is loaded as `libpdfepr.so`, so the app also builds with libraries that ship their own `libpdfium.so` (react-native-pdf, for one), each on its own PDFium.
 - Protected books: device keys, device-bound licenses, signed requests, sealed AES-256-GCM chunks, TLS pinning, offline reading until a license expires.

@@ -42,7 +42,7 @@ A link to a PDF, or a session token, is easy to share. The design makes the book
 
 ## 2. The flow
 
-![A protected book](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/docs/diagrams/svg/en/3-protected-book.svg)
+![A protected book](/expo-pdf-reader/diagrams/en/3-protected-book.svg)
 
 1. `secureLogin(server, email, password)`: a session, then the device registers if it never did.
 2. Registration: the module makes its keys in the Keystore (Secure Enclave on iOS), asks the server for a one-time challenge, and sends the public keys with their attestation and the password again. It registers only while signing in; a device the server no longer knows signs in again.

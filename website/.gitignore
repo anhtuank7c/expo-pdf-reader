@@ -3,6 +3,7 @@ dist/
 # generated
 .astro/
 public/media/
+public/diagrams/
 # deps
 node_modules/
 # misc

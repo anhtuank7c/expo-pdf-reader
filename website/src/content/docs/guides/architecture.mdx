@@ -27,7 +27,7 @@ Diagrams: [`docs/diagrams/svg/en`](https://github.com/anhtuank7c/expo-pdf-reader
 
 ## 1. Layers
 
-![Architecture](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/docs/diagrams/svg/en/1-architecture.svg)
+![Architecture](/expo-pdf-reader/diagrams/en/1-architecture.svg)
 
 | Layer | What it is | What it owns |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ PDFium is not thread-safe. One thread, `pdf-render`, opens the document, renders
 
 ## 4. From a scroll to pixels
 
-![From a scroll to pixels](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/docs/diagrams/svg/en/2-rendering.svg)
+![From a scroll to pixels](/expo-pdf-reader/diagrams/en/2-rendering.svg)
 
 1. `onDraw` draws what it has: the page's bitmap, or its thumbnail, or a placeholder with the page number. It never waits for a render.
 2. It tells the renderer what it wants, in order: tiles (only when zoomed past 1.15 and nothing moves), the visible pages with the centre one first, then 3 pages after and 2 before.
@@ -156,7 +156,7 @@ PDFium gives each character and its box. `TextPage` keeps them for 12 pages and 
 
 ## 9. Annotations, undo and backup
 
-![Notes, undo and backup](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/docs/diagrams/svg/en/4-annotations.svg)
+![Notes, undo and backup](/expo-pdf-reader/diagrams/en/4-annotations.svg)
 
 Annotations (`highlight`, `note`, `ink`, `bookmark`) and reading progress live in one SQLite database. Positions are fractions of the page (0..1), so they hold on any screen and at any zoom.
 
@@ -201,7 +201,7 @@ Every link goes through two checks before it opens:
 
 ## 12. The ready screen: `expo-pdf-reader/ui`
 
-![The Reader screen and its props](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/docs/diagrams/svg/en/5-reader-ui.svg)
+![The Reader screen and its props](/expo-pdf-reader/diagrams/en/5-reader-ui.svg)
 
 `Reader` is a whole reading screen built only on the public API: a title bar, tabs of tools (Read, Annotate, Fill & Sign), sheets (contents, view settings, more, signatures, links), the assistant, toasts with undo. It is a separate entry point (`package.json` `exports`) so that apps using only `PdfReaderView` do not need its dependencies (Reanimated, Gesture Handler, `expo-screen-orientation`, `expo-status-bar`).
 

@@ -1,0 +1,38 @@
+---
+/**
+ * A demo recorded on a real device, shown in a phone frame, with whatever the
+ * page puts in the slot on the right ("How it works"). The reader is a native
+ * PDFium view, so there is no live web build to embed: these are real screen
+ * recordings (docs/demo, copied to /media at build time).
+ */
+interface Props {
+  /** File in /media, e.g. `reader.mp4` or `reader.gif`. */
+  src: string;
+  /** Short line under the phone. */
+  caption?: string;
+}
+const { src, caption } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const href = `${base}/media/${src}`;
+const isVideo = /\.mp4$/i.test(src);
+const vi = Astro.currentLocale === 'vi';
+const hint = caption ?? (vi ? 'Quay trên Redmi Note 8 Pro.' : 'Recorded on a Redmi Note 8 Pro.');
+---
+
+<div class="demo">
+  <figure class="phone-wrap not-content">
+    <div class="phone">
+      <div class="screen">
+        {
+          isVideo ? (
+            <video src={href} autoplay loop muted playsinline preload="metadata" />
+          ) : (
+            <img src={href} alt={hint} loading="lazy" />
+          )
+        }
+      </div>
+    </div>
+    <figcaption>{hint}</figcaption>
+  </figure>
+  <div class="side"><slot /></div>
+</div>

@@ -1,0 +1,51 @@
+---
+title: Platforms & requirements
+description: Supported OS versions, ABIs, app-size cost of the bundled PDFium, peer dependencies, and what is not supported yet.
+---
+
+## Supported platforms
+
+| | |
+| --- | --- |
+| **Android** | 7.0+ (`minSdk 24`), ABIs `arm64-v8a` and `x86_64` |
+| **iOS** | 17+ |
+| **React Native** | Expo module in a development build (`expo run`, EAS). Not Expo Go |
+
+PDFium is **prebuilt and shipped in the package** for each platform, so there is nothing else to download. The Android library loads as `libpdfepr.so` (not `libpdfium.so`), so it can live in the same app as another library that ships its own PDFium.
+
+## App size
+
+The bundled engine is the main cost of using expo-pdf-reader:
+
+| | Uncompressed per ABI |
+| --- | --- |
+| PDFium (`arm64-v8a`) | 6.6 MB |
+| PDFium (`x86_64`) | 6.9 MB |
+| The module itself | small |
+
+An APK/AAB ships only the ABIs the device needs, so a typical install adds roughly one copy. On iOS the engine is an `xcframework` in the pod.
+
+## Peer dependencies
+
+| Package | Needed for |
+| --- | --- |
+| `expo`, `react`, `react-native` | always |
+| `@expo/vector-icons` | the default reader icons |
+| `react-native-gesture-handler` | the ready-made screen (`expo-pdf-reader/ui`) |
+| `react-native-reanimated` | the ready-made screen |
+| `expo-screen-orientation` | optional — rotation lock in the screen |
+| `expo-status-bar` | optional — status-bar handling in the screen |
+
+An app that uses only `PdfReaderView` can skip the optional ones.
+
+## Windows (building)
+
+The native build on Windows needs ninja 1.12 or later (`PDF_READER_NINJA=C:/path/to/ninja.exe`) and long paths turned on. See [`example/plugins/withShortNativePaths.js`](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/example/plugins/withShortNativePaths.js).
+
+## Not supported yet
+
+Password-protected PDFs, filling forms, printing, screen-reader access to the page text, facing pages, and a disk cache for plain URLs. See the [comparison](/expo-pdf-reader/comparison/) and [Architecture → Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).
+
+## License
+
+MIT. PDFium ships under its own BSD-3-Clause license and third-party notices, included in the package under `third-party/pdfium/`.

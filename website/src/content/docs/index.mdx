@@ -1,0 +1,85 @@
+---
+title: PDF Reader for Expo
+description: A fast PDF reader for Expo on PDFium — tiled rendering, ranged streaming with an encrypted cache, annotations, search, signing and protected books. iOS and Android, prebuilt PDFium included.
+template: splash
+hero:
+  tagline: A native PDF reader for Expo built for very large books. PDFium on iOS and Android, tiled at any zoom, a URL read by ranges instead of downloaded whole, and reading tools — highlights, notes, handwriting, search, signing — that work the same on every Android version. The clip is the example app on a real phone.
+  image:
+    html: '<div class="hero-phone"><img src="/expo-pdf-reader/media/reader.gif" alt="Opening a 418-page book from the library and scrolling through it, with the live page indicator" width="240" /></div>'
+  actions:
+    - text: Get started
+      link: /expo-pdf-reader/getting-started/
+      icon: right-arrow
+    - text: See the benchmarks
+      link: /expo-pdf-reader/benchmarks/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/anhtuank7c/expo-pdf-reader
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Install
+
+```bash
+npx expo install expo-pdf-reader \
+  react-native-gesture-handler react-native-reanimated
+```
+
+PDFium is prebuilt and shipped inside the package for Android (`arm64-v8a`, `x86_64`) and iOS 17+, so there is nothing else to download. It is a development build (`expo run`, EAS) — not Expo Go.
+
+## Why it exists
+
+A 529 MB scanned book opens from a URL in **134 ms**, after reading **under 1 MB** — it reads the file by HTTP range requests instead of downloading it whole. On the same phone, react-native-pdf and react-native-better-pdf download all 529 MB first (about two minutes). See the [benchmarks](/expo-pdf-reader/benchmarks/).
+
+<ul class="stats not-content">
+  <li><span class="n">134 ms</span><span class="l">to open a 529 MB book from a URL</span></li>
+  <li><span class="n">0.7 MB</span><span class="l">read to open it, any layout</span></li>
+  <li><span class="n">~300 MB</span><span class="l">peak memory, flat as the book grows</span></li>
+  <li><span class="n">0%</span><span class="l">janky frames while flinging</span></li>
+</ul>
+
+## What it does
+
+<CardGrid>
+  <Card title="Reads a URL by ranges" icon="rocket">
+    No full download first. It fetches the cross-reference table and the first page to open — under a megabyte, whatever the file's size — and pulls each page's bytes as it comes near.
+  </Card>
+  <Card title="The same on every phone" icon="approve-check">
+    PDFium (Chrome's engine) is in the package, prebuilt. Search, selection and annotations don't depend on the Android version.
+  </Card>
+  <Card title="Tiled rendering" icon="magnifier">
+    512 px tiles rendered at the zoom on screen: sharp at 6×, smooth flinging through hundreds of pages, memory that stays flat as the document grows.
+  </Card>
+  <Card title="For reading, not only viewing" icon="pencil">
+    Highlights, notes, handwriting, bookmarks with undo and sync; accent-insensitive search; an outline; a minimap; a reflowed reading mode; auto scroll.
+  </Card>
+  <Card title="Signing" icon="seti:crystal">
+    PAdES digital signatures with a visible stamp, and verification of the signatures already in a file.
+  </Card>
+  <Card title="Protected books (DRM)" icon="seti:lock">
+    Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, a forensic watermark — with a sample server.
+  </Card>
+</CardGrid>
+
+## A whole reading screen, or your own
+
+`expo-pdf-reader/ui` gives you `Reader`, a complete screen — contents, search, annotations, signatures, settings, an assistant — with every part replaceable. Or use `PdfReaderView` directly and build the screen yourself.
+
+<div class="shots not-content">
+  <figure><img src="/expo-pdf-reader/media/library.png" alt="The example app's library with a Continue reading carousel and a Protected books shelf" loading="lazy" /><figcaption>Library — continue reading, protected shelf</figcaption></figure>
+  <figure><img src="/expo-pdf-reader/media/reader-toolbar.png" alt="The reader with Read, Annotate and Fill and Sign modes, search, contents and text settings" loading="lazy" /><figcaption>Reader — modes, search, text settings</figcaption></figure>
+  <figure><img src="/expo-pdf-reader/media/contents.png" alt="The contents sheet with the outline, a go-to-page field, and bookmarks and notes tabs" loading="lazy" /><figcaption>Contents — outline, go to page, notes</figcaption></figure>
+</div>
+
+## More from the author
+
+Three more native modules for Expo and React Native, same stack, same care.
+
+<CardGrid>
+  <LinkCard title="expo-morph-carousel" description="A liquid metaball carousel drawn with Skia — iOS, Android, web" href="https://anhtuank7c.github.io/expo-morph-carousel/" />
+  <LinkCard title="expo-morph-menu" description="A floating action button that morphs into a card menu and a full-screen route" href="https://anhtuank7c.github.io/expo-morph-menu/" />
+  <LinkCard title="expo-stt" description="Speech to text with one small API on iOS, Android and web" href="https://anhtuank7c.github.io/expo-stt/" />
+</CardGrid>

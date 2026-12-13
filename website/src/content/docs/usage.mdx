@@ -1,0 +1,63 @@
+---
+title: Usage
+description: The reading tools of PdfReaderView — zoom, layouts, page colors, search, annotations, signing, reflow, auto scroll and links — with a live clip from the example app.
+---
+
+import Demo from '~/components/Demo.astro';
+
+The clip is the example app opening a 418-page book and scrolling through it, recorded on a real phone. Everything below is a prop or a method on `PdfReaderView`.
+
+<Demo src="reader.mp4">
+
+**In the clip**
+
+1. The library opens the book from where it was left off; the page renders at once, not after a download.
+2. Flinging through pages stays smooth — 512 px tiles are rendered at the zoom on screen, and memory stays flat.
+3. The live indicator on the right shows the page and how far into the book you are.
+4. The toolbar carries Read / Annotate / Fill & Sign, search, the contents outline and text settings.
+
+</Demo>
+
+## Zoom
+
+Pinch; **double tap** to zoom in where you tap (the point stays under your finger), double tap again for the whole page; or double tap, hold and drag to zoom with one finger. Tiles keep it sharp to 6×.
+
+## Layouts
+
+- `mode="vertical"`: one continuous scroll; with `snapToPage`, one page at a time, each fit to the screen.
+- `mode="horizontal"`: page by page, swipe left or right.
+- `pageDirection="rtl"`: right-to-left for Arabic, Hebrew, Persian.
+
+## Page colors
+
+`pageTheme`: `day` as printed, `sepia` warm paper, `night` light text on a dark gray page — hues are kept, so white becomes dark gray, not black.
+
+## Search
+
+`searchDocument(ref, query, pageCount, { onProgress, signal })` searches a few pages at a time: case never matters, accents only if the query has them (`"thue"` finds `"thuế"`), and a phrase split across two lines is still found. Hits come with their boxes and the words around them, and are marked on the pages and on the minimap.
+
+## Annotations
+
+Highlights, notes on the page, and handwriting (`tool="ink"`: one finger writes, two fingers scroll). Bookmarks by triple tap or the ribbon. Everything is undoable (`Annotations.undo` / `redo`), kept in SQLite keyed by document, and synced or exported. See [Integration](/expo-pdf-reader/guides/integration/).
+
+## Contents, minimap, where you left off
+
+`getOutline()` gives the outline; the minimap shows the whole book on a thin rail (read, chapters, bookmarks, notes, search hits) and scrubs to any page; each document reopens at its last page.
+
+## Reading mode
+
+`<ReflowReader>` lays the text out again for the screen — size, spacing, serif, light / sepia / dark. Scans and pages whose fonts have no Unicode mapping are shown as images among the text.
+
+## Auto scroll
+
+`autoScroll` reads at the reader's own pace, learned while reading (words per minute for text, seconds per page for scans). `nudgePace(1.15)` or `0.87` tunes it.
+
+## Links, numbers, dates, codes
+
+Document links work; addresses, emails, phone numbers and dates in the text are made tappable; QR and barcodes on the page are read (including VietQR). Turn off with `detectLinks` / `detectCodes`.
+
+## Signing
+
+PAdES signatures with a visible stamp, and verification of signatures already in a file. See [Protected books](/expo-pdf-reader/guides/protected-books/) for device-bound DRM.
+
+For the full prop and method list, see the [API reference](/expo-pdf-reader/reference/api/).

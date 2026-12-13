@@ -1,0 +1,82 @@
+---
+title: Getting started
+description: Install expo-pdf-reader, open a PDF with PdfReaderView, or drop in the whole reading screen from expo-pdf-reader/ui.
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Install
+
+```bash
+npx expo install expo-pdf-reader \
+  react-native-gesture-handler react-native-reanimated
+```
+
+PDFium is **prebuilt and shipped inside the package** for Android (`arm64-v8a`, `x86_64`) and iOS 17+, so there is nothing else to fetch. `react-native-gesture-handler` and `react-native-reanimated` are only needed for the ready-made screen (`expo-pdf-reader/ui`); an app that uses `PdfReaderView` on its own can leave them out.
+
+This is a native module: it runs in a **development build** (`expo run:ios` / `expo run:android`, or EAS), not in Expo Go.
+
+<Steps>
+
+1. Add the config plugin nothing — the module autolinks. Create a development build:
+
+   ```bash
+   npx expo run:android
+   # or
+   npx expo run:ios
+   ```
+
+2. Open a PDF.
+
+</Steps>
+
+## Open a PDF
+
+<Tabs>
+  <TabItem label="Just the pages">
+
+```tsx
+import { PdfReaderView } from 'expo-pdf-reader';
+
+export default function Screen() {
+  return (
+    <PdfReaderView
+      style={{ flex: 1 }}
+      source={{ uri: 'https://example.com/book.pdf' }}
+      mode="vertical"
+      pageTheme="day"
+    />
+  );
+}
+```
+
+`source` can be a local file (`file://…`), an `http(s)` URL (read by ranges, never downloaded whole), or a sealed book of your server (`{ bookId }` after `secureLogin`).
+
+  </TabItem>
+  <TabItem label="The whole screen">
+
+```tsx
+import { Reader } from 'expo-pdf-reader/ui';
+
+export default function Screen() {
+  return (
+    <Reader
+      title="Contract"
+      source={{ uri: 'https://example.com/contract.pdf' }}
+      onClose={() => router.back()}
+    />
+  );
+}
+```
+
+`Reader` is a complete reading screen — contents, search, annotations, signatures, settings — with every part replaceable. See [Custom UI](/expo-pdf-reader/guides/custom-ui/).
+
+  </TabItem>
+</Tabs>
+
+## Next
+
+- [Usage](/expo-pdf-reader/usage/) — the reading tools, one by one.
+- [Integration](/expo-pdf-reader/guides/integration/) — sources, annotations, backup, signing.
+- [Benchmarks](/expo-pdf-reader/benchmarks/) — against react-native-pdf and react-native-better-pdf.
+- [Platforms](/expo-pdf-reader/reference/platforms/) — versions, ABIs, app size.

@@ -73,7 +73,7 @@
     "fetch-pdfium": "node scripts/fetch-pdfium.mjs",
     "check-package": "node scripts/check-package.mjs",
     "prepack": "npm run clean && npm run build && node scripts/check-package.mjs --prepack",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p example",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p example && tsc --noEmit -p benchmark",
     "example": "cd example && expo start",
     "android": "cd example && expo run:android",
     "test:ios": "node scripts/ios-tests.mjs",

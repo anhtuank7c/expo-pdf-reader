@@ -52,6 +52,25 @@ Mục tiêu là so sánh **công bằng, tái lập được**, không phải đ
 | | react-native-better-pdf | 111.141 ms | 528,9 MB | 528,9 MB | 201 MB |
 | | react-native-pdf | 117.643 ms | 528,9 MB | 528,9 MB | 1.221 MB |
 
+## Trên iPhone thật
+
+Mở theo đoạn dùng cùng một engine trên cả hai nền tảng, nên trên iOS phải hoạt động như nhau — và đúng vậy. **iPhone 12 Pro Max, iOS 27.2.1** (A14), cùng bốn fixtures phục vụ có Range qua cùng đường truyền 40 Mbit/s, trung vị của 3 lượt.
+
+Đây **chỉ có expo-pdf-reader**: iOS không có bộ đếm hiệu năng từ bên ngoài (không có `dumpsys gfxinfo` / `meminfo`), nên không thể đo cuộc so tài ba thư viện như bảng Android. Các số này lấy từ `benchmark()` của chính module — thời gian mở tài liệu và dàn trang đầu, số byte đọc để tới đó, và **native heap** đỉnh.
+
+| Tài liệu | Mở | Đọc để mở | Native heap (đỉnh) |
+| --- | ---: | ---: | ---: |
+| 10 trang, chữ (33 KB) | 13 ms | 0,03 MB | 96 MB |
+| 100 trang, ảnh (41 MB) | 54 ms | 0,32 MB | 153 MB |
+| 500 trang, scan (264 MB) | 82 ms | 0,46 MB | 282 MB |
+| 1.000 trang, scan (529 MB) | 81 ms | 0,43 MB | 468 MB |
+
+Sách 529 MB mở trong **81 ms đọc 0,43 MB** — nhanh hơn máy Android tầm trung ở trên (A14 là chip nhanh hơn), và đọc để mở luôn dưới nửa megabyte ở mọi kích cỡ. Thời gian mở ổn định khi file lớn dần, đúng như trên Android.
+
+<Aside type="caution">
+**Native heap** của iPhone không phải **bộ nhớ đỉnh** của Android. Cột Android là tổng PSS lấy mẫu từ bên ngoài bằng `dumpsys`; số của iPhone là mức native-heap cao nhất đo trong tiến trình. Chúng đo những thứ khác nhau và không so sánh được — hãy so **thời gian mở và đọc để mở** giữa các nền tảng, không phải bộ nhớ. Lượt chạy nguội đầu tiên của iPhone có đỉnh cao nhất (render lần đầu), nên đỉnh giảm dần qua ba lượt.
+</Aside>
+
 ## Điều gì tốt
 
 - **Mở theo đoạn là điểm nhấn.** Sách 529 MB mở trong **134 ms đọc 0,7 MB** — bảng tham chiếu chéo và trang đầu — bất kể cách file sắp xếp. Hai thư viện kia tải cả file trước: ~9 giây cho 41 MB, **~111 giây** cho 529 MB. Vuốt qua 20 trang sau đó chỉ kéo 11–12 MB, nên cả tài liệu không bao giờ bị tải hết.

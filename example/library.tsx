@@ -25,8 +25,9 @@ import { Linking, PixelRatio, useWindowDimensions } from 'react-native';
 import type { ReaderProps } from 'expo-pdf-reader/ui';
 
 // The sample server (npm run server) on the computer, reached through
-// `adb reverse tcp:3100 tcp:3100`.
-export const SERVER = 'http://localhost:3100';
+// `adb reverse tcp:3100 tcp:3100` on Android, or the Mac's LAN address on iOS
+// (set EXPO_PUBLIC_SERVER=http://<mac-ip>:3100, which has no adb reverse).
+export const SERVER = process.env.EXPO_PUBLIC_SERVER ?? 'http://localhost:3100';
 // Written by `npm run setup-demo --workspace server` to example/.env.local.
 const DEMO_EMAIL = process.env.EXPO_PUBLIC_DEMO_EMAIL;
 const DEMO_PASSWORD = process.env.EXPO_PUBLIC_DEMO_PASSWORD;
@@ -345,6 +346,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     void Linking.getInitialURL().then(onUrl);
     const sub = Linking.addEventListener('url', (e) => onUrl(e.url));
     return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // iOS has no adb to send the benchmark deep links, so when
+  // EXPO_PUBLIC_BENCH_AUTORUN=1 the app itself benchmarks benchmark() over the
+  // ranged URL for each fixture on the server (smallest first, 3 runs) and
+  // posts the results back; serve-ios.mjs captures them.
+  const autorun = useRef(false);
+  useEffect(() => {
+    if (!TEST_HOOKS || process.env.EXPO_PUBLIC_BENCH_AUTORUN !== '1' || autorun.current) return;
+    autorun.current = true;
+    void (async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const listed: PlainBook[] = await fetch(`${SERVER}/books`).then((r) => r.json());
+        const list = [...listed].sort((a, b) => a.bytes - b.bytes);
+        for (const book of list) await measurePlain(book, 3);
+        void report({ book: 'all', done: true });
+      } catch (e) {
+        void report({ book: 'autorun', error: String(e) });
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

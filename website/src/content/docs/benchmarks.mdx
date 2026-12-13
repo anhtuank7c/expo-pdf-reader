@@ -52,6 +52,25 @@ The point was a **fair, reproducible** comparison, not a flattering one.
 | | react-native-better-pdf | 111,141 ms | 528.9 MB | 528.9 MB | 201 MB |
 | | react-native-pdf | 117,643 ms | 528.9 MB | 528.9 MB | 1,221 MB |
 
+## On a real iPhone
+
+The ranged open is the same engine on both platforms, so it should behave the same on iOS — and it does. **iPhone 12 Pro Max, iOS 27.2.1** (A14), the same four fixtures served with Range over the same 40 Mbit/s link, medians of 3.
+
+This is **expo-pdf-reader only**: iOS has no external performance counters (no `dumpsys gfxinfo` / `meminfo`), so a three-library shootout like the Android tables isn't measurable. These numbers come from the module's own `benchmark()` — the time to open the document and lay out the first page, the bytes read to get there, and the peak **native heap**.
+
+| Document | Open | Read to open | Native heap (peak) |
+| --- | ---: | ---: | ---: |
+| 10 pages, text (33 KB) | 13 ms | 0.03 MB | 96 MB |
+| 100 pages, images (41 MB) | 54 ms | 0.32 MB | 153 MB |
+| 500 pages, scans (264 MB) | 82 ms | 0.46 MB | 282 MB |
+| 1,000 pages, scans (529 MB) | 81 ms | 0.43 MB | 468 MB |
+
+The 529 MB book opens in **81 ms reading 0.43 MB** — faster than the mid-range Android above (the A14 is a quicker chip), and read-to-open stays under half a megabyte at every size. Open time is flat as the file grows, exactly as on Android.
+
+<Aside type="caution">
+The iPhone **native heap** is not the Android **peak memory**. The Android columns are total PSS sampled from outside with `dumpsys`; the iPhone figure is the module's in-process native-heap high-water mark. They measure different things and are not comparable — compare the **open time and read-to-open** across platforms, not the memory. The iPhone cold run peaks highest (first render), so the peak falls across the three runs.
+</Aside>
+
 ## What went well
 
 - **Ranged opening is the headline.** A 529 MB book opens in **134 ms reading 0.7 MB** — the cross-reference table and the first page — whatever the file's layout. The other two download the whole file first: ~9 s for 41 MB, **~111 s** for 529 MB. Flinging through 20 pages then pulls only 11–12 MB, so the document is never fully downloaded.

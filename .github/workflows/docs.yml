@@ -31,6 +31,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Astro scans up to the workspace root and parses the repo-root
+      # tsconfig.json (the native module's), which extends expo/tsconfig.base.
+      # This job installs only website/ deps, so expo isn't present — drop in
+      # an empty placeholder so that extends resolves. The docs use none of
+      # expo's compiler settings, and installing the native toolchain just to
+      # render the site would be wasteful.
+      - name: Placeholder for the root tsconfig's expo base
+        run: |
+          mkdir -p node_modules/expo
+          printf '{"name":"expo","version":"0.0.0"}' > node_modules/expo/package.json
+          printf '{"compilerOptions":{}}' > node_modules/expo/tsconfig.base.json
       - name: Install
         working-directory: website
         run: npm install --no-audit --no-fund

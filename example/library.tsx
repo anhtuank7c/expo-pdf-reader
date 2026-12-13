@@ -20,7 +20,10 @@ import {
   type SecureBook,
 } from 'expo-pdf-reader';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Linking, PixelRatio, useWindowDimensions } from 'react-native';
+import { Linking, LogBox, PixelRatio, useWindowDimensions } from 'react-native';
+
+// Demo recording: hide the dev warning toast so the clip is clean.
+if (process.env.EXPO_PUBLIC_DEMO_OPEN) LogBox.ignoreAllLogs(true);
 
 import type { ReaderProps } from 'expo-pdf-reader/ui';
 
@@ -221,7 +224,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     await localPdfs().then(setFiles, () => {});
     setLoaded(true);
-    await login().catch(() => {});
+    // Demo recording: skip the sealed-books sign-in so no "server offline" banner.
+    if (!process.env.EXPO_PUBLIC_DEMO_OPEN) await login().catch(() => {});
     setRound((r) => r + 1);
   }, [login]);
 
@@ -288,7 +292,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         // A PDF, by its full path: nothing else of the app's files.
         if (!path.startsWith('/') || !/\.pdf$/i.test(path) || path.split('/').includes('..')) return setError('Not a PDF file');
         const page = url.match(/[?&]page=(\d+)/)?.[1];
-        openFile(path, path.split('/').pop() ?? path, { initialPage: page ? Number(page) : undefined, demo });
+        openFile(path, path.split('/').pop() ?? path, { initialPage: page ? Number(page) : undefined, demo, tour: TEST_HOOKS && /[?&]tour=1/.test(url) });
         return;
       }
       const name = url?.match(/[?&]book=([^&]+)/)?.[1];
@@ -368,6 +372,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         void report({ book: 'autorun', error: String(e) });
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Demo recording: show the library, then open EXPO_PUBLIC_DEMO_OPEN with the
+  // scripted scroll (tour). Avoids the system "Open in…?" prompt that a deep
+  // link from outside the app would raise. iOS has no CLI tap on a real device.
+  useEffect(() => {
+    const p = process.env.EXPO_PUBLIC_DEMO_OPEN;
+    if (!TEST_HOOKS || !p) return;
+    const t = setTimeout(() => openFile(p, p.split('/').pop() ?? p, { tour: true }), 2200);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

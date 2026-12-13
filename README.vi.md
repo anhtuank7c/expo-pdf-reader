@@ -8,7 +8,7 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
 
 ![expo-pdf-reader trong một hình](docs/diagrams/svg/vi/0-overview.svg)
 
-- **Đọc URL theo từng đoạn.** Không tải cả file trước: cuốn sách scan 455 MB mở được sau 2,2 MB. Lượng dữ liệu cần đọc để mở tùy cách file được sắp xếp: khi object của từng trang nằm xen giữa các ảnh lớn, hiện vẫn phải đọc khoảng nửa file ([benchmark](docs/vi/BENCHMARKS.md); đang sửa).
+- **Đọc URL theo từng đoạn.** Không tải cả file trước: cuốn sách scan 529 MB mở trong 134 ms sau khi đọc dưới 1 MB, trong khi react-native-pdf và react-native-better-pdf tải cả file (gần hai phút). Xem [benchmark](docs/vi/BENCHMARKS.md).
 - **Như nhau trên mọi máy.** PDFium (engine của Chrome) nằm sẵn trong package, đã dựng sẵn, nên tìm kiếm, chọn chữ và chú thích không phụ thuộc phiên bản Android.
 - **Để đọc, không chỉ để xem.** Highlight, ghi chú, viết tay, bookmark có hoàn tác và đồng bộ; tìm kiếm không phân biệt dấu; minimap; chế độ đọc dàn lại chữ; tự cuộn theo tốc độ người đọc.
 - **Ký số.** Chữ ký PAdES có con dấu hiển thị, và kiểm tra các chữ ký đã có trong file.

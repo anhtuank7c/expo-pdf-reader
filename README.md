@@ -8,7 +8,7 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
 
 ![expo-pdf-reader at a glance](docs/diagrams/svg/en/0-overview.svg)
 
-- **Reads a URL by ranges.** No full download first: a 455 MB scanned book opened after 2.2 MB. How much is read to open depends on the file's layout: when every page's object sits between large images, opening still reads about half the file today ([benchmarks](docs/en/BENCHMARKS.md); being fixed).
+- **Reads a URL by ranges.** No full download first: a 529 MB scanned book opens in 134 ms after reading under 1 MB, where react-native-pdf and react-native-better-pdf download the whole file (nearly two minutes). See the [benchmarks](docs/en/BENCHMARKS.md).
 - **The same on every phone.** PDFium (Chrome's engine) is in the package, prebuilt, so search, selection and annotations do not depend on the Android version.
 - **For reading, not only viewing.** Highlights, notes, handwriting, bookmarks with undo and sync; accent-insensitive search; a minimap; a reflowed reading mode; auto scroll at the reader's pace.
 - **Signing.** PAdES signatures with a visible stamp, and verification of the signatures already in the file.

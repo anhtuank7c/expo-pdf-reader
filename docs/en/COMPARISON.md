@@ -21,7 +21,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, New Architecture only, React Native 0.83+ |
 | **App size** | PDFium: 6.6 MB (`arm64-v8a`) / 6.9 MB (`x86_64`) uncompressed per ABI, plus the module | ≈ 2.1 MB per ABI on Android, 526 KB on iOS (their figures) |
 | **Sources** | File, `http(s)` URL read with `Range` requests, sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
-| **Opening a large remote PDF** | Read by ranges, no full download. A 455 MB scanned book opened in 190 ms with 2.2 MB read (Redmi Note 8 Pro, secure API); a file whose page objects are spread between large images still needs about half of it read to open (being fixed: [Benchmarks](BENCHMARKS.md)) | After the whole file is downloaded |
+| **Opening a large remote PDF** | Read by ranges, no full download: a 529 MB book opens in 134 ms reading under 1 MB, whatever its layout ([Benchmarks](BENCHMARKS.md)) | After the whole file is downloaded (the 529 MB book: ≈ 111 s) |
 | **Cache** | Encrypted disk cache of ranges for protected books; plain URLs: memory | Downloaded copies, session or persistent, `ETag` / `Last-Modified` revalidation, offline fallback |
 | **Layouts** | Vertical continuous, one page at a time (vertical or horizontal), right to left | Vertical, horizontal, paged, right to left, single page, facing pages (spreads) |
 | **Zoom** | Pinch, double tap, one-finger zoom; 512 px tiles, sharp at 6× | Pinch, double tap, `minScale`/`maxScale` |

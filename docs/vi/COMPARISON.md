@@ -21,7 +21,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, chỉ New Architecture, React Native 0.83+ |
 | **Dung lượng app** | PDFium: 6,6 MB (`arm64-v8a`) / 6,9 MB (`x86_64`) chưa nén mỗi ABI, cộng phần module | ≈ 2,1 MB mỗi ABI trên Android, 526 KB trên iOS (số của họ) |
 | **Nguồn** | File, URL `http(s)` đọc bằng request `Range`, sách niêm phong từ server của bạn | File, `http(s)` (tải cả file, `GET`), asset đóng gói, `content://`, base64, nhiều file ghép làm một |
-| **Mở PDF lớn từ mạng** | Đọc theo đoạn, không tải cả file. Sách scan 455 MB mở trong 190 ms, đọc 2,2 MB (Redmi Note 8 Pro, API bảo mật); file có object của từng trang nằm rải giữa các ảnh lớn hiện vẫn phải đọc khoảng nửa file mới mở được (đang sửa: [Benchmark](BENCHMARKS.md)) | Sau khi tải xong cả file |
+| **Mở PDF lớn từ mạng** | Đọc theo đoạn, không tải cả file: sách scan 529 MB mở trong 134 ms, đọc dưới 1 MB, bất kể cách file được sắp xếp ([Benchmark](BENCHMARKS.md)) | Sau khi tải xong cả file (sách 529 MB: ≈ 111 s) |
 | **Cache** | Cache đĩa mã hóa theo đoạn cho sách bảo vệ; URL thường: trong bộ nhớ | Bản tải về theo phiên hoặc lâu dài, kiểm tra lại bằng `ETag` / `Last-Modified`, dùng bản cũ khi offline |
 | **Bố cục** | Cuộn dọc liên tục, từng trang (dọc hoặc ngang), phải sang trái | Dọc, ngang, theo trang, phải sang trái, một trang, hai trang đối nhau |
 | **Phóng to** | Chụm, chạm đúp, phóng bằng một ngón; tile 512 px, nét ở 6× | Chụm, chạm đúp, `minScale`/`maxScale` |

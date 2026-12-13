@@ -1,0 +1,114 @@
+---
+title: API reference
+description: The exports of expo-pdf-reader — PdfReaderView, Annotations, Signatures, search, links, the assistant, and the ready-made Reader screen.
+---
+
+Everything is exported from `expo-pdf-reader`, except the ready-made screen, which is in `expo-pdf-reader/ui`. This page is a map; the [guides](/expo-pdf-reader/guides/integration/) have the detail.
+
+## `PdfReaderView`
+
+The native view that draws the pages. Key props:
+
+| Prop | Type | |
+| --- | --- | --- |
+| `source` | `PdfSource` | `{ uri }` (file or `http(s)`), or `{ bookId }` for a sealed book |
+| `mode` | `'vertical' \| 'horizontal'` | Continuous scroll, or page by page |
+| `snapToPage` | `boolean` | One page at a time in vertical mode |
+| `pageTheme` | `'day' \| 'sepia' \| 'night'` | Page colors (hues kept) |
+| `pageDirection` | `'ltr' \| 'rtl'` | Right-to-left for Arabic, Hebrew, Persian |
+| `colors` | `PdfReaderColors` | Minimap, bubble and background colors |
+| `autoScroll` | `boolean` | Read by itself at the reader's pace |
+| `tool` | `'none' \| 'ink' \| 'note' \| …` | The annotation tool in use |
+| `detectLinks`, `detectCodes` | `boolean` | Find links / QR and barcodes on the page |
+| `contentInset` | `{ top, bottom }` | Room for floating bars |
+
+Events: `onLoad` (gives `docKey`, page count, rights), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onHistoryChange`.
+
+Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSearchHits(hits, current)`, `placeSignature(...)`, `pageForAI(page)`, and more.
+
+## Annotations
+
+`Annotations` — highlights, notes, handwriting and bookmarks, kept in SQLite keyed by document.
+
+```ts
+Annotations.list(doc, { strokes })      // what's there
+Annotations.put({ doc, page, kind, … }) // add or change
+Annotations.remove(id)
+Annotations.toggleBookmark(doc, page, title?)
+Annotations.progress(doc)               // where you left off
+Annotations.undo(doc) / redo(doc)
+Annotations.sync()                      // back up to the sample server
+Annotations.exportChanges() / markExported(ids) / importChanges(items)  // your backend
+```
+
+## Search
+
+```ts
+import { searchDocument } from 'expo-pdf-reader';
+searchDocument(ref, query, pageCount, { onProgress, signal });
+```
+
+Accent-insensitive, phrases across line breaks, progressive and cancellable. Hits come with boxes and surrounding words.
+
+## Signatures and signing
+
+```ts
+Signatures.list() / save(s) / remove(id)   // reusable signatures (device only)
+chooseCertificate()                        // system / Keychain cert
+signPdf(input, output, options)            // PAdES, visible stamp
+verifyPdf(path, trustedRoots?)             // check a file's signatures
+writeInkToPdf(input, output, doc, ids?)    // burn handwriting into the PDF
+fileOrigin(path) / revertFile(path) / markSent(path)
+```
+
+## Links
+
+```ts
+analyzeLink(url, shownText?)   // from its form alone, no network
+checkLink(url)                 // server verdict (block list, Safe Browsing)
+openTarget({ kind, value }, force?)   // browser, dialer, email draft, calendar
+detectText(text)               // links, emails, phones, addresses, dates
+```
+
+## Assistant (Ask AI)
+
+```ts
+askAssistant({ reader, pages, task, question, selection, history, language });
+```
+
+Asks the sample server's assistant (Claude) about pages of the open document; text pages are sent as text, scans as images. Needs a grant that allows it.
+
+## Covers, preferences, system
+
+```ts
+documentCover(source)          // first page, color, page count, key
+<PdfCover source />            // draw a cover natively
+getPreferences(fallback) / setPreferences(prefs)
+setImmersive(on) / systemInsets() / systemNightMode() / setNavigationBar(color, dark)
+localPdfs()                    // PDFs in the app's folders
+```
+
+## Protected books
+
+```ts
+secureLogin(server, email, password, { pins, licenseKey, cloudProjectNumber })
+secureBooks()
+secureClearCache()
+```
+
+See [Protected books](/expo-pdf-reader/guides/protected-books/).
+
+## `expo-pdf-reader/ui`
+
+```ts
+import { Reader, READER_STRINGS, useStatusBarOptions } from 'expo-pdf-reader/ui';
+```
+
+`Reader` is a whole reading screen; `features`, `strings`, `palettes`, `icons`, `headerActions`, `menuItems`, `tools` and `renderOverlay` change it. See [Custom UI](/expo-pdf-reader/guides/custom-ui/).
+
+## Reflow and icons
+
+```ts
+import { ReflowReader } from 'expo-pdf-reader';            // reading mode
+import { ReaderIconsProvider, useReaderIcons } from 'expo-pdf-reader';  // replace any icon
+```

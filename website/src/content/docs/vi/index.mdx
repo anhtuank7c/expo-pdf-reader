@@ -1,0 +1,75 @@
+---
+title: PDF Reader cho Expo
+description: Trình đọc PDF native cho Expo trên PDFium — render theo ô (tile), đọc URL theo đoạn với cache mã hoá, chú thích, tìm kiếm, ký số và sách được bảo vệ. iOS và Android, kèm sẵn PDFium.
+template: splash
+hero:
+  tagline: Trình đọc PDF native cho Expo, làm cho những cuốn sách rất lớn. PDFium trên iOS và Android, render theo ô ở mọi mức zoom, đọc URL theo đoạn thay vì tải cả file, cùng các công cụ đọc — tô sáng, ghi chú, viết tay, tìm kiếm, ký số — chạy như nhau trên mọi phiên bản Android. Đoạn clip là app mẫu trên máy thật.
+  image:
+    html: '<div class="hero-phone"><img src="/expo-pdf-reader/media/reader.gif" alt="Mở một cuốn sách 418 trang từ thư viện và cuộn qua, với chỉ báo trang trực tiếp" width="240" /></div>'
+  actions:
+    - text: Bắt đầu
+      link: /expo-pdf-reader/vi/getting-started/
+      icon: right-arrow
+    - text: Xem benchmark
+      link: /expo-pdf-reader/vi/benchmarks/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/anhtuank7c/expo-pdf-reader
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Cài đặt
+
+```bash
+npx expo install expo-pdf-reader \
+  react-native-gesture-handler react-native-reanimated
+```
+
+PDFium được dựng sẵn và đóng gói kèm cho Android (`arm64-v8a`, `x86_64`) và iOS 17+, nên không phải tải thêm gì. Đây là development build (`expo run`, EAS) — không phải Expo Go.
+
+## Vì sao có module này
+
+Cuốn sách scan 529 MB mở từ URL trong **134 ms**, sau khi đọc **dưới 1 MB** — đọc file bằng HTTP range thay vì tải cả file. Trên cùng máy, react-native-pdf và react-native-better-pdf tải hết 529 MB trước (khoảng hai phút). Xem [benchmark](/expo-pdf-reader/vi/benchmarks/).
+
+<ul class="stats not-content">
+  <li><span class="n">134 ms</span><span class="l">để mở sách 529 MB từ URL</span></li>
+  <li><span class="n">0,7 MB</span><span class="l">đọc để mở, bất kể cách sắp xếp</span></li>
+  <li><span class="n">~300 MB</span><span class="l">bộ nhớ đỉnh, không tăng theo sách</span></li>
+  <li><span class="n">0%</span><span class="l">khung hình giật khi vuốt</span></li>
+</ul>
+
+## Làm được gì
+
+<CardGrid>
+  <Card title="Đọc URL theo đoạn" icon="rocket">
+    Không tải cả file trước. Nó lấy bảng tham chiếu chéo và trang đầu để mở — dưới một megabyte, bất kể kích cỡ file — rồi kéo byte của từng trang khi tới gần.
+  </Card>
+  <Card title="Như nhau trên mọi máy" icon="approve-check">
+    PDFium (engine của Chrome) nằm trong gói, dựng sẵn. Tìm kiếm, chọn chữ và chú thích không phụ thuộc phiên bản Android.
+  </Card>
+  <Card title="Render theo ô" icon="magnifier">
+    Ô 512 px render ở mức zoom trên màn hình: sắc nét ở 6×, vuốt mượt qua hàng trăm trang, bộ nhớ ổn định khi tài liệu lớn dần.
+  </Card>
+  <Card title="Để đọc, không chỉ để xem" icon="pencil">
+    Tô sáng, ghi chú, viết tay, đánh dấu với undo và đồng bộ; tìm kiếm không phân biệt dấu; mục lục; minimap; chế độ đọc reflow; tự cuộn.
+  </Card>
+  <Card title="Ký số" icon="seti:crystal">
+    Chữ ký số PAdES với con dấu hiển thị, và xác minh các chữ ký đã có trong file.
+  </Card>
+  <Card title="Sách được bảo vệ (DRM)" icon="seti:lock">
+    Giấy phép gắn thiết bị, yêu cầu được ký, khối AES-256-GCM niêm phong, ghim TLS, chặn chụp màn hình, watermark pháp lý — kèm server mẫu.
+  </Card>
+</CardGrid>
+
+## Cùng tác giả
+
+Ba module native khác cho Expo và React Native, cùng stack, cùng sự chỉn chu.
+
+<CardGrid>
+  <LinkCard title="expo-morph-carousel" description="Carousel metaball hiệu ứng liquid vẽ bằng Skia — iOS, Android, web" href="https://anhtuank7c.github.io/expo-morph-carousel/" />
+  <LinkCard title="expo-morph-menu" description="Nút FAB biến hình thành thẻ menu và route toàn màn hình" href="https://anhtuank7c.github.io/expo-morph-menu/" />
+  <LinkCard title="expo-stt" description="Chuyển giọng nói thành văn bản với một API nhỏ trên iOS, Android, web" href="https://anhtuank7c.github.io/expo-stt/" />
+</CardGrid>

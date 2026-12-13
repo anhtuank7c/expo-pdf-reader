@@ -1,0 +1,136 @@
+/* Rust / terracotta, to match the reader's accent. */
+:root {
+  --sl-color-accent-low: #3a1a0e;
+  --sl-color-accent: #c85a2c;
+  --sl-color-accent-high: #f3cbb6;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f4dccc;
+  --sl-color-accent: #a5371a;
+  --sl-color-accent-high: #491a0b;
+}
+
+/* Numbered "how it works" steps next to a demo. */
+.side ol {
+  padding-left: 1.25rem;
+}
+.side ol li {
+  margin-bottom: 0.5rem;
+}
+
+/* A live demo (recorded on a real device) next to its explanation. */
+.demo {
+  display: flex;
+  gap: 2rem;
+  align-items: flex-start;
+  margin: 1.5rem 0;
+  flex-wrap: wrap;
+}
+.phone-wrap {
+  margin: 0;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+.phone {
+  --w: 260px;
+  width: calc(var(--w) + 16px);
+  padding: 8px;
+  border-radius: 40px;
+  background: #111;
+  box-shadow:
+    0 0 0 2px #2a2a2e,
+    0 24px 48px -12px rgb(0 0 0 / 0.45);
+}
+.phone .screen {
+  width: var(--w);
+  border-radius: 32px;
+  overflow: hidden;
+  background: #efe7dd;
+  display: block;
+}
+.phone .screen img,
+.phone .screen video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.phone-wrap figcaption {
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+  display: flex;
+  gap: 0.75rem;
+}
+.side {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+/* The home hero clip, in a phone frame. */
+.hero-phone {
+  padding: 10px;
+  border-radius: 44px;
+  background: #111;
+  box-shadow:
+    0 0 0 2px #2a2a2e,
+    0 30px 60px -16px rgb(0 0 0 / 0.5);
+  max-width: 260px;
+}
+.hero-phone img {
+  display: block;
+  width: 100%;
+  border-radius: 34px;
+}
+
+/* A grid of device screenshots on the home page. */
+.shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 1.25rem;
+  margin: 1.5rem 0;
+}
+.shots figure {
+  margin: 0;
+}
+.shots img {
+  display: block;
+  width: 100%;
+  border-radius: 1.25rem;
+  border: 1px solid var(--sl-color-gray-5);
+  background: #111;
+}
+.shots figcaption {
+  margin-top: 0.5rem;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+  text-align: center;
+}
+
+/* Small stat row (benchmark highlights). */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.stats li {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.9rem;
+  padding: 1rem 1.1rem;
+  background: var(--sl-color-gray-6);
+}
+.stats .n {
+  display: block;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--sl-color-text-accent);
+  line-height: 1.1;
+}
+.stats .l {
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}

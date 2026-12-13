@@ -1,0 +1,81 @@
+---
+title: Benchmarks
+description: expo-pdf-reader measured against react-native-better-pdf and react-native-pdf on a real device — the method, the numbers, what went well and what did not.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+One app links all three libraries and opens the same PDFs the same way; the computer measures the app from outside, identically for each. The runner, the fixtures and the raw medians are in the repository: [benchmark/README.md](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/benchmark/README.md) and [benchmark/results/](https://github.com/anhtuank7c/expo-pdf-reader/tree/main/benchmark/results).
+
+**Redmi Note 8 Pro, Android 11** (arm64-v8a, 8 cores, 5.5 GB RAM). Medians of 3 runs, 20 flings per run, 2026‑12‑13.
+`expo-pdf-reader` 0.1.0, `react-native-better-pdf` 1.3.1, `react-native-pdf` 7.0.5, `react-native` 0.88.1, `expo` 58.0.26.
+
+<Aside type="note">
+These are one device. An emulator compares the libraries but does not give a phone's times — run the benchmark on the phones you support.
+</Aside>
+
+## Methodology
+
+The point was a **fair, reproducible** comparison, not a flattering one.
+
+- **One build, all three engines.** The benchmark app links expo-pdf-reader, react-native-better-pdf and react-native-pdf at once, so the device, OS, RAM and React Native version are identical. (This is only possible because expo-pdf-reader loads its PDFium as `libpdfepr.so`, not `libpdfium.so`, so it doesn't collide with react-native-pdf's own PDFium in the same APK.)
+- **Measured from outside.** A run is driven by deep link and measured with Android's own tools — `dumpsys meminfo` for memory, `/proc/<pid>/stat` for CPU, `dumpsys gfxinfo` for frames — not by code inside any library. The same script measures all three.
+- **Deterministic documents.** The fixtures are generated from a fixed seed, so anyone gets the same bytes: 10 pages of text (33 KB), 100 pages of images (41 MB), and scanned books of 500 pages (264 MB) and 1,000 pages (529 MB). Every page embeds its own image object, so no reader can share decoding between pages.
+- **The same gesture.** After load, wait 2 s, then 20 flings (`input swipe`, 80 ms each), then read the frame stats. Each document runs 3 times per library, the libraries in a new order each round; the tables are medians.
+- **URLs read over the wire.** A local HTTP server serves the files with `Range` support, throttled to 40 Mbit/s, `Cache-Control: no-store`, reached from the phone through `adb reverse`. It counts the bytes each library pulls.
+
+## Opening and reading a local file
+
+| Document | Library | Load | Peak memory | CPU flinging | Janky | p90 / p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 pages, text (33 KB) | **expo-pdf-reader** | 39 ms | 194 MB | 8 % | 0.0 % | 5 / 5 ms |
+| | react-native-better-pdf | 61 ms | 111 MB | 10 % | 0.0 % | 5 / 5 ms |
+| | react-native-pdf | 141 ms | 145 MB | 15 % | 0.0 % | 8 / 11 ms |
+| 100 pages, images (41 MB) | **expo-pdf-reader** | 36 ms | 302 MB | 68 % | 0.0 % | 5 / 8 ms |
+| | react-native-better-pdf | 63 ms | 186 MB | 73 % | 0.0 % | 5 / 7 ms |
+| | react-native-pdf | 252 ms | 230 MB | 115 % | 0.0 % | 5 / 7 ms |
+| 500 pages, scans (264 MB) | **expo-pdf-reader** | 57 ms | 294 MB | 80 % | 0.0 % | 6 / 8 ms |
+| | react-native-better-pdf | 63 ms | 209 MB | 101 % | 0.0 % | 5 / 7 ms |
+| | react-native-pdf | 898 ms | 680 MB | 124 % | 0.0 % | 5 / 6 ms |
+| 1,000 pages, scans (529 MB) | **expo-pdf-reader** | 96 ms | 305 MB | 81 % | 0.0 % | 6 / 8 ms |
+| | react-native-better-pdf | 62 ms | 198 MB | 102 % | 0.0 % | 5 / 7 ms |
+| | react-native-pdf | 1,307 ms | 1,214 MB | 124 % | 0.0 % | 5 / 6 ms |
+
+## Opening from a URL (throttled to 40 Mbit/s)
+
+| Document | Library | Load | Read to open | Read in the run | Peak memory |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100 pages, images (41 MB) | **expo-pdf-reader** | 130 ms | 0.6 MB | 11.4 MB | 173 MB |
+| | react-native-better-pdf | 8,702 ms | 41.1 MB | 41.1 MB | 186 MB |
+| | react-native-pdf | 9,137 ms | 41.1 MB | 41.1 MB | 228 MB |
+| 1,000 pages, scans (529 MB) | **expo-pdf-reader** | 134 ms | 0.7 MB | 12.2 MB | 190 MB |
+| | react-native-better-pdf | 111,141 ms | 528.9 MB | 528.9 MB | 201 MB |
+| | react-native-pdf | 117,643 ms | 528.9 MB | 528.9 MB | 1,221 MB |
+
+## What went well
+
+- **Ranged opening is the headline.** A 529 MB book opens in **134 ms reading 0.7 MB** — the cross-reference table and the first page — whatever the file's layout. The other two download the whole file first: ~9 s for 41 MB, **~111 s** for 529 MB. Flinging through 20 pages then pulls only 11–12 MB, so the document is never fully downloaded.
+- **Memory stays flat.** 305 MB for the 529 MB book, the same order as for 100 pages. react-native-pdf climbs with the document — 680 MB at 500 pages, **1.2 GB** at 1,000 — enough to be killed on a smaller phone.
+- **Load time is independent of size.** 36–96 ms to open, because no page is laid out up front. react-native-pdf grows to ~1.3 s for 1,000 pages.
+- **Smooth everywhere.** Effectively no janky frames and frame times at the 5 ms floor for all three on this device — the engine choice shows up in load and memory, not in scrolling.
+
+## What did not go so well (and the honest caveats)
+
+- **Peak memory is higher than react-native-better-pdf** on image and scan files — ~300 MB vs ~190 MB — because the tiles are decoded RGBA in memory. It is the deliberate trade for sharp zoom and flat growth, but on a 41 MB document that plays to the platform engine, better-pdf is lighter.
+- **The load events are not identical.** Each library reports "loaded" at a slightly different point: better-pdf when `PdfRenderer` opens the file, expo-pdf-reader when PDFium has opened the document and laid out the first page, react-native-pdf when its PDFium has opened the file. The **URL rows are the cleanest comparison**, because the difference there (ranges vs. whole-file download) dwarfs any measurement skew.
+- **The fling distance differs.** Each library has its own fling physics, so 20 flings don't cover the same number of pages. The frame and CPU numbers are "the cost of flinging hard," not "the cost per page."
+- **App size is not in these tables.** One build links all three, so size per library is reported separately — expo-pdf-reader ships PDFium (6.6–6.9 MB per ABI, uncompressed), the biggest single cost of using it. See the [comparison](/expo-pdf-reader/comparison/).
+- **One phone, one Android version.** The emulator was deliberately avoided (it renders on the host), but a single mid-range device is still a single data point. The runner is in the repo so you can reproduce it on yours.
+
+## Reproduce it
+
+```bash
+npm install
+npm run fetch-pdfium -- android-arm64 android-x64
+npm run fixtures --workspace benchmark
+cd benchmark && npx expo prebuild -p android && cd android
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+cd ../.. && npm run run:android --workspace benchmark
+npm run report --workspace benchmark
+```

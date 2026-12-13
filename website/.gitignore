@@ -1,0 +1,9 @@
+# build output
+dist/
+# generated
+.astro/
+public/media/
+# deps
+node_modules/
+# misc
+.DS_Store

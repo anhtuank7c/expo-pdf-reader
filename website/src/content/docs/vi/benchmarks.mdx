@@ -1,0 +1,68 @@
+---
+title: Benchmark
+description: expo-pdf-reader đo với react-native-better-pdf và react-native-pdf trên máy thật — phương pháp, con số, điều gì tốt và điều gì chưa tốt.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Một app liên kết cả ba thư viện và mở cùng những file PDF theo cùng một cách; máy tính đo app từ bên ngoài, giống hệt nhau cho mỗi thư viện. Runner, fixtures và số trung vị thô nằm trong repo: [benchmark/README.md](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/benchmark/README.md) và [benchmark/results/](https://github.com/anhtuank7c/expo-pdf-reader/tree/main/benchmark/results).
+
+**Redmi Note 8 Pro, Android 11** (arm64-v8a, 8 nhân, 5,5 GB RAM). Trung vị của 3 lượt, 20 cú vuốt mỗi lượt, 13‑12‑2026.
+`expo-pdf-reader` 0.1.0, `react-native-better-pdf` 1.3.1, `react-native-pdf` 7.0.5, `react-native` 0.88.1, `expo` 58.0.26.
+
+<Aside type="note">
+Đây là một thiết bị. Máy ảo giúp so sánh các thư viện nhưng không cho ra thời gian của điện thoại thật — hãy chạy trên những máy bạn hỗ trợ.
+</Aside>
+
+## Phương pháp
+
+Mục tiêu là so sánh **công bằng, tái lập được**, không phải để làm đẹp.
+
+- **Một bản dựng, cả ba engine.** App benchmark liên kết expo-pdf-reader, react-native-better-pdf và react-native-pdf cùng lúc, nên thiết bị, hệ điều hành, RAM và phiên bản React Native giống hệt. (Chỉ làm được vì expo-pdf-reader nạp PDFium của nó dưới tên `libpdfepr.so`, không phải `libpdfium.so`, nên không đụng với PDFium riêng của react-native-pdf trong cùng APK.)
+- **Đo từ bên ngoài.** Mỗi lượt chạy được kích bằng deep link và đo bằng công cụ của Android — `dumpsys meminfo` cho bộ nhớ, `/proc/<pid>/stat` cho CPU, `dumpsys gfxinfo` cho khung hình — không phải bằng code bên trong thư viện nào.
+- **Tài liệu xác định.** Fixtures sinh từ một seed cố định nên ai cũng có cùng byte: 10 trang chữ (33 KB), 100 trang ảnh (41 MB), và sách scan 500 trang (264 MB) và 1.000 trang (529 MB). Mỗi trang nhúng object ảnh riêng, nên không reader nào chia sẻ giải mã giữa các trang.
+- **Cùng một thao tác.** Sau khi tải, chờ 2 giây, rồi 20 cú vuốt (`input swipe`, 80 ms mỗi cú), rồi đọc thống kê khung hình. Mỗi tài liệu chạy 3 lượt mỗi thư viện, thứ tự đổi mỗi vòng; bảng là trung vị.
+- **URL đọc qua mạng.** Một HTTP server cục bộ phục vụ file có hỗ trợ `Range`, giới hạn 40 Mbit/s, `Cache-Control: no-store`, truy cập từ điện thoại qua `adb reverse`, và đếm số byte mỗi thư viện kéo về.
+
+## Mở và đọc file cục bộ
+
+| Tài liệu | Thư viện | Tải | Bộ nhớ đỉnh | CPU khi vuốt | Giật | p90 / p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 trang, chữ (33 KB) | **expo-pdf-reader** | 39 ms | 194 MB | 8 % | 0,0 % | 5 / 5 ms |
+| | react-native-better-pdf | 61 ms | 111 MB | 10 % | 0,0 % | 5 / 5 ms |
+| | react-native-pdf | 141 ms | 145 MB | 15 % | 0,0 % | 8 / 11 ms |
+| 100 trang, ảnh (41 MB) | **expo-pdf-reader** | 36 ms | 302 MB | 68 % | 0,0 % | 5 / 8 ms |
+| | react-native-better-pdf | 63 ms | 186 MB | 73 % | 0,0 % | 5 / 7 ms |
+| | react-native-pdf | 252 ms | 230 MB | 115 % | 0,0 % | 5 / 7 ms |
+| 500 trang, scan (264 MB) | **expo-pdf-reader** | 57 ms | 294 MB | 80 % | 0,0 % | 6 / 8 ms |
+| | react-native-better-pdf | 63 ms | 209 MB | 101 % | 0,0 % | 5 / 7 ms |
+| | react-native-pdf | 898 ms | 680 MB | 124 % | 0,0 % | 5 / 6 ms |
+| 1.000 trang, scan (529 MB) | **expo-pdf-reader** | 96 ms | 305 MB | 81 % | 0,0 % | 6 / 8 ms |
+| | react-native-better-pdf | 62 ms | 198 MB | 102 % | 0,0 % | 5 / 7 ms |
+| | react-native-pdf | 1.307 ms | 1.214 MB | 124 % | 0,0 % | 5 / 6 ms |
+
+## Mở từ URL (giới hạn 40 Mbit/s)
+
+| Tài liệu | Thư viện | Tải | Đọc để mở | Đọc trong cả lượt | Bộ nhớ đỉnh |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100 trang, ảnh (41 MB) | **expo-pdf-reader** | 130 ms | 0,6 MB | 11,4 MB | 173 MB |
+| | react-native-better-pdf | 8.702 ms | 41,1 MB | 41,1 MB | 186 MB |
+| | react-native-pdf | 9.137 ms | 41,1 MB | 41,1 MB | 228 MB |
+| 1.000 trang, scan (529 MB) | **expo-pdf-reader** | 134 ms | 0,7 MB | 12,2 MB | 190 MB |
+| | react-native-better-pdf | 111.141 ms | 528,9 MB | 528,9 MB | 201 MB |
+| | react-native-pdf | 117.643 ms | 528,9 MB | 528,9 MB | 1.221 MB |
+
+## Điều gì tốt
+
+- **Mở theo đoạn là điểm nhấn.** Sách 529 MB mở trong **134 ms đọc 0,7 MB** — bảng tham chiếu chéo và trang đầu — bất kể cách file sắp xếp. Hai thư viện kia tải cả file trước: ~9 giây cho 41 MB, **~111 giây** cho 529 MB. Vuốt qua 20 trang sau đó chỉ kéo 11–12 MB, nên cả tài liệu không bao giờ bị tải hết.
+- **Bộ nhớ ổn định.** 305 MB cho sách 529 MB, cùng cỡ với 100 trang. react-native-pdf leo theo tài liệu — 680 MB ở 500 trang, **1,2 GB** ở 1.000 — đủ để bị hệ thống tắt trên máy nhỏ hơn.
+- **Thời gian tải không phụ thuộc kích cỡ.** 36–96 ms để mở, vì không dàn trang nào trước. react-native-pdf tăng tới ~1,3 giây cho 1.000 trang.
+- **Mượt ở mọi nơi.** Gần như không có khung giật và thời gian khung ở mức sàn 5 ms cho cả ba trên máy này — khác biệt engine nằm ở lúc tải và bộ nhớ, không ở cuộn.
+
+## Điều gì chưa tốt (và những lưu ý thành thật)
+
+- **Bộ nhớ đỉnh cao hơn react-native-better-pdf** với file ảnh và scan — ~300 MB so với ~190 MB — vì các ô được giải mã RGBA trong bộ nhớ. Đó là đánh đổi có chủ ý để zoom sắc nét và bộ nhớ ổn định, nhưng với file 41 MB vốn hợp engine hệ thống thì better-pdf nhẹ hơn.
+- **Các sự kiện tải không giống hệt nhau.** Mỗi thư viện báo "đã tải" ở thời điểm hơi khác. Các **dòng URL là so sánh rõ nhất**, vì khác biệt ở đó (đọc theo đoạn vs. tải cả file) lớn hơn nhiều so với sai lệch đo.
+- **Khoảng cách vuốt khác nhau.** Mỗi thư viện có vật lý fling riêng, nên 20 cú vuốt không đi qua cùng số trang. Số CPU và khung hình là "chi phí vuốt mạnh", không phải "chi phí mỗi trang".
+- **Kích cỡ app không nằm trong các bảng này.** Một bản dựng liên kết cả ba, nên kích cỡ theo từng thư viện được tính riêng — expo-pdf-reader đóng gói PDFium (6,6–6,9 MB mỗi ABI). Xem [so sánh](/expo-pdf-reader/vi/comparison/).
+- **Một máy, một phiên bản Android.** Đã tránh máy ảo có chủ ý, nhưng một máy tầm trung vẫn chỉ là một điểm dữ liệu. Runner có trong repo để bạn tái lập trên máy mình.

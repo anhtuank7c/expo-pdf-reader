@@ -58,6 +58,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   var contentH: CGFloat = 0
   var zoom: CGFloat = 1
   var scroll = CGPoint.zero
+  private var restSince: TimeInterval?
+  private var restAt: [CGFloat] = []
   private var lastPage = -1
   private var pendingPage = -1
   /// Where the reader was when it left the window: there again when it is back.
@@ -721,7 +723,17 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
 
     if !moving {
       markRead(visible)
-      if !autoScroll, tool != "ink", targetsLoading.isEmpty, let p = visible.first(where: { targets[$0] == nil }) { loadTargets(p) }
+      if !autoScroll, tool != "ink", targetsLoading.isEmpty, let p = visible.first(where: { targets[$0] == nil }) {
+        // Links and codes are looked for on a page that stays: once the pages
+        // have been still for 0.6 s, not at every short stop between flings
+        // (each look renders the page large and scans it for codes).
+        let at = [scroll.x, scroll.y, zoom]
+        if restSince == nil || at != restAt { restSince = now; restAt = at }
+        let wait = (restSince ?? now) + 0.6 - now
+        if wait <= 0 { loadTargets(p) } else { redrawLater(wait) }
+      }
+    } else {
+      restSince = nil
     }
     let page = currentPage()
     if page != lastPage {

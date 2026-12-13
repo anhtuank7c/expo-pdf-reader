@@ -5,7 +5,8 @@ import android.graphics.Bitmap
 /** Thin JNI layer over PDFium (android/src/main/cpp/pdfreader.cpp). */
 internal object Pdfium {
   init {
-    System.loadLibrary("pdfium")
+    // Our PDFium, named apart from any other library's libpdfium.so (fetch-pdfium.mjs).
+    System.loadLibrary("pdfepr")
     System.loadLibrary("expopdfreader")
   }
 

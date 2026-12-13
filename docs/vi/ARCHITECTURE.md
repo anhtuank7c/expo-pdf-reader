@@ -216,7 +216,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 | Phần | Android | iOS |
 | --- | --- | --- |
 | Vẽ | Một Canvas | Layer GPU cho mỗi trang |
-| PDFium | JNI, `arm64-v8a` và `x86_64` | xcframework (máy thật arm64, simulator arm64 và x86_64), iOS 17 |
+| PDFium | JNI, `arm64-v8a` và `x86_64`, nạp dưới tên `libpdfepr.so` (đổi tên để không bao giờ trùng `libpdfium.so` của thư viện khác) | xcframework (máy thật arm64, simulator arm64 và x86_64), iOS 17 |
 | Mã trên trang | ZXing | Vision |
 | Khoá thiết bị | Android Keystore (StrongBox hoặc TEE), key attestation | Secure Enclave (ký), Keychain (mở bọc), App Attest |
 | Khoá nội dung | Nhập vào Keystore từ Android 9: không bao giờ nằm trong bộ nhớ của app | Mở bọc trong RAM |
@@ -234,7 +234,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 
 ## 15. Hạn chế đã biết
 
-- Trạng thái: thử nghiệm. Package là `private`, phiên bản 0.0.1; API còn có thể đổi.
+- Phiên bản 0.x: trước 1.0, một bản minor có thể đổi API (ghi ở mục **Breaking** trong [changelog](../../CHANGELOG.md)).
 - PDF có mật khẩu chưa mở được (mật khẩu luôn rỗng).
 - Nguồn URL chỉ giữ chunk trong RAM: không cache đĩa, không prefetch, reader không gửi header.
 - Một khoá PDFium cho cả tiến trình: hai reader render lần lượt. Lượt render đã bắt đầu không huỷ được, và tác vụ điều khiển dài (tìm trên nhiều trang) chạy trước các lượt render đang chờ.

@@ -14,4 +14,6 @@ First public release.
 - `expo-pdf-reader/ui`: `Reader`, a whole reading screen (contents, search, annotations, signatures, settings, the assistant), with its parts to change.
 - Search, text selection, highlights, notes, ink, outline, bookmarks, thumbnails, links checked before opening, reading progress, undo and redo, annotation backup.
 - PDF signing (PAdES) with a visible stamp, and signature verification.
+- Links, numbers, dates and QR codes are looked for on a page once the pages have been still for 0.6 s, not at each short stop between flings: flinging through a document no longer renders and scans every page it passes.
+- Android: PDFium is loaded as `libpdfepr.so`, so the app also builds with libraries that ship their own `libpdfium.so` (react-native-pdf, for one), each on its own PDFium.
 - Protected books: device keys, device-bound licenses, signed requests, sealed AES-256-GCM chunks, TLS pinning, offline reading until a license expires.

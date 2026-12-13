@@ -216,7 +216,7 @@ Every link goes through two checks before it opens:
 | Area | Android | iOS |
 | --- | --- | --- |
 | Drawing | One Canvas | GPU layers per page |
-| PDFium | JNI, `arm64-v8a` and `x86_64` | xcframework (device arm64, simulator arm64 and x86_64), iOS 17 |
+| PDFium | JNI, `arm64-v8a` and `x86_64`, loaded as `libpdfepr.so` (renamed, so it never collides with another library's `libpdfium.so`) | xcframework (device arm64, simulator arm64 and x86_64), iOS 17 |
 | Codes on the page | ZXing | Vision |
 | Device keys | Android Keystore (StrongBox or TEE), key attestation | Secure Enclave (signing), Keychain (unwrapping), App Attest |
 | Content keys | Imported into the Keystore on Android 9+: never in the app's memory | Unwrapped in memory |
@@ -234,7 +234,7 @@ Every link goes through two checks before it opens:
 
 ## 15. Known limitations
 
-- Status: spike. The package is `private`, version 0.0.1; the APIs can change.
+- Version 0.x: until 1.0, a minor version can change the APIs (listed under **Breaking** in the [changelog](../../CHANGELOG.md)).
 - Password-protected PDFs do not open (the password is always empty).
 - A URL source keeps chunks in memory only: no disk cache, no prefetch, no request headers from the reader.
 - One PDFium lock for the whole process: two reader views render one after the other. A render that has started cannot be cancelled, and long control tasks (a search over many pages) run before the queued renders.

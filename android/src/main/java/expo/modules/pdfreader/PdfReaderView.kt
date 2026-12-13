@@ -54,6 +54,9 @@ import kotlin.math.roundToInt
  * bookmarks, the text selection, and the minimap (where you are, what you
  * have read, where your notes are; drag it to go anywhere).
  */
+/** How long the pages stay still before links and codes are looked for on them. */
+private const val TARGETS_AFTER_MS = 600L
+
 class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onLoad by EventDispatcher()
   private val onPageChange by EventDispatcher()
@@ -468,6 +471,12 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     targetsLoading.clear()
     invalidate()
   }
+
+  // Links and codes are looked for on a page that stays: once the pages have
+  // been still for TARGETS_AFTER_MS, not at every short stop between flings
+  // (each look renders the page at 14 MB and scans it for codes).
+  private var restSince = 0L
+  private var restAt = Triple(0f, 0f, 0f)
 
   private fun loadTargets(page: Int) {
     if (page in targets || page in targetsLoading || renderer == null) return
@@ -2779,7 +2788,18 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       markRead(visible)
       // Not while the pages move by themselves: each takes a 14 MB render and a
       // scan for codes, which pile up behind a fast auto scroll. One at a time otherwise.
-      if (!autoScroll && tool != "ink" && targetsLoading.isEmpty()) visible.firstOrNull { it !in targets }?.let(::loadTargets)
+      if (!autoScroll && tool != "ink" && targetsLoading.isEmpty()) visible.firstOrNull { it !in targets }?.let { p ->
+        val now = android.os.SystemClock.uptimeMillis()
+        val at = Triple(scrollXf, scrollYf, zoom)
+        if (restSince == 0L || at != restAt) {
+          restSince = now
+          restAt = at
+        }
+        val wait = restSince + TARGETS_AFTER_MS - now
+        if (wait <= 0) loadTargets(p) else postInvalidateDelayed(wait)
+      }
+    } else {
+      restSince = 0L
     }
 
     val page = currentPage()

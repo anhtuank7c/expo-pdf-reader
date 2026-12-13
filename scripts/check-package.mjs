@@ -84,7 +84,10 @@ const out = execSync('npm pack --dry-run --json --ignore-scripts', {
   encoding: 'utf8',
   maxBuffer: 64 * 1024 * 1024,
 });
-const [pack] = JSON.parse(out.slice(out.indexOf('[')));
+// npm's --json: older npm prints an array `[ {…} ]`, npm 10+ prints an object
+// keyed by the package name `{ "name": {…} }`. Take the single entry either way.
+const parsed = JSON.parse(out.slice(out.search(/[[{]/)));
+const pack = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0];
 const files = pack.files.map((f) => f.path.replace(/\\/g, '/'));
 const set = new Set(files);
 

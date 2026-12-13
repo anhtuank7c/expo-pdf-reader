@@ -2,9 +2,11 @@
 
 [Tiếng Việt](README.vi.md)
 
-[![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
+[![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![docs](https://img.shields.io/badge/docs-website-b5451f)](https://anhtuank7c.github.io/expo-pdf-reader/) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
 
 A PDF reader for Expo built for very large books (scans of several hundred MB): PDFium in native code on Android and iOS, tiled rendering, ranged streaming from your server with an encrypted cache, and reading tools — highlights, notes, handwriting, search, signing — that work the same on every Android version.
+
+**[Documentation and live demo →](https://anhtuank7c.github.io/expo-pdf-reader/)**
 
 ![expo-pdf-reader at a glance](docs/diagrams/svg/en/0-overview.svg)
 

@@ -2,9 +2,11 @@
 
 [English](README.md)
 
-[![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
+[![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![docs](https://img.shields.io/badge/docs-website-b5451f)](https://anhtuank7c.github.io/expo-pdf-reader/) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
 
 Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản scan vài trăm MB): PDFium chạy native trên Android và iOS, render theo tile, đọc từng đoạn từ server của bạn kèm cache mã hóa, và các công cụ đọc (highlight, ghi chú, viết tay, tìm kiếm, ký số) chạy như nhau trên mọi phiên bản Android.
+
+**[Tài liệu và demo trực tiếp →](https://anhtuank7c.github.io/expo-pdf-reader/)**
 
 ![expo-pdf-reader trong một hình](docs/diagrams/svg/vi/0-overview.svg)
 

@@ -68,20 +68,39 @@
   min-width: 0;
 }
 
-/* The home hero clip, in a phone frame. */
+/* The home hero clips: two phone frames, one per platform. */
+.hero-phones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.25rem;
+}
+.hero-device {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+.hero-device figcaption {
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: var(--sl-color-gray-3);
+}
 .hero-phone {
-  padding: 10px;
-  border-radius: 44px;
+  padding: 8px;
+  border-radius: 38px;
   background: #111;
   box-shadow:
     0 0 0 2px #2a2a2e,
     0 30px 60px -16px rgb(0 0 0 / 0.5);
-  max-width: 260px;
+  max-width: 200px;
 }
-.hero-phone img {
+.hero-phone img,
+.hero-phone video {
   display: block;
   width: 100%;
-  border-radius: 34px;
+  border-radius: 30px;
 }
 
 /* A grid of device screenshots on the home page. */

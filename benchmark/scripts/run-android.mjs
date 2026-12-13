@@ -103,8 +103,14 @@ const server = http.createServer((req, res) => {
   // resumed only once neither holds, so a drain cannot skip the throttle.
   let full = false;
   let aheadUntil = 0;
+  let timer = null;
   const resume = () => {
-    if (!full && Date.now() >= aheadUntil) stream.resume();
+    timer = null;
+    if (full) return; // the drain resumes it
+    const wait = aheadUntil - Date.now();
+    // Timers can fire a little early: try again rather than stall for good.
+    if (wait > 0) timer = setTimeout(resume, wait + 1);
+    else stream.resume();
   };
   stream.on('data', (chunk) => {
     sent += chunk.length;
@@ -118,7 +124,7 @@ const server = http.createServer((req, res) => {
     if (due > 0) {
       aheadUntil = Date.now() + due;
       stream.pause();
-      setTimeout(resume, due);
+      if (!timer) timer = setTimeout(resume, due + 1);
     }
   });
   res.on('drain', () => {
@@ -126,7 +132,10 @@ const server = http.createServer((req, res) => {
     resume();
   });
   stream.on('end', () => res.end());
-  res.on('close', () => stream.destroy());
+  res.on('close', () => {
+    if (timer) clearTimeout(timer);
+    stream.destroy();
+  });
 });
 
 // --- the phone's side ----------------------------------------------------------------

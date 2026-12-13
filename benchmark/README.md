@@ -48,7 +48,7 @@ On Windows, the native builds need ninja 1.12 or later (`PDF_READER_NINJA=C:/pat
 
 ## Caveats
 
-- **The load events do not mean the same thing.** react-native-better-pdf's `onLoad` comes when Android's `PdfRenderer` has opened the file, before any page is drawn. expo-pdf-reader's `onLoad` comes when PDFium has opened the document and laid out the size of every page, also before any page is drawn. react-native-pdf's `onLoadComplete` comes when its PDFium has opened the file. For a URL, react-native-better-pdf and react-native-pdf download the whole file first; expo-pdf-reader reads ranges.
+- **The load events do not mean the same thing.** react-native-better-pdf's `onLoad` comes when Android's `PdfRenderer` has opened the file, before any page is drawn. expo-pdf-reader's `onLoad` comes when PDFium has opened the document and laid out the pages, also before any page is drawn: with every page's size for a file, with the first page's for a URL (the others are read as they come near). react-native-pdf's `onLoadComplete` comes when its PDFium has opened the file. For a URL, react-native-better-pdf and react-native-pdf download the whole file first; expo-pdf-reader reads ranges.
 - **An emulator compares the libraries; it does not give a phone's times.** Rendering runs on the host's CPU, and graphics through the host's GPU. Run it on the phones you support.
 - **The gesture is the same, the distance is not.** Each library has its own fling physics, so 20 flings do not cover the same number of pages (the raw results have the last page reached).
 - **One build for all three** means the app links all three libraries; app size per library is given separately in [docs/en/BENCHMARKS.md](../docs/en/BENCHMARKS.md).

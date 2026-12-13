@@ -8,7 +8,7 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
 
 ![expo-pdf-reader at a glance](docs/diagrams/svg/en/0-overview.svg)
 
-- **Opens before the download ends.** A URL is read with `Range` requests: a 455 MB scanned book opens after 2.2 MB.
+- **Reads a URL by ranges.** No full download first: a 455 MB scanned book opened after 2.2 MB. How much is read to open depends on the file's layout: when every page's object sits between large images, opening still reads about half the file today ([benchmarks](docs/en/BENCHMARKS.md); being fixed).
 - **The same on every phone.** PDFium (Chrome's engine) is in the package, prebuilt, so search, selection and annotations do not depend on the Android version.
 - **For reading, not only viewing.** Highlights, notes, handwriting, bookmarks with undo and sync; accent-insensitive search; a minimap; a reflowed reading mode; auto scroll at the reader's pace.
 - **Signing.** PAdES signatures with a visible stamp, and verification of the signatures already in the file.
@@ -43,7 +43,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | --- | --- | --- |
 | Engine | PDFium, in the package, Android and iOS | The platform's: `PdfRenderer` (Android), PDFKit (iOS) |
 | Search, selection, annotations on Android | Every version | Android 15+ (or 12–14 with SDK extension 13) |
-| Large PDF from a URL | Ranged reads: opens before the download ends | Downloaded whole first |
+| Large PDF from a URL | Ranged reads, no full download (how much is read depends on the file's layout) | Downloaded whole first |
 | Annotations | Create, edit, undo, sync | Shown, not editable |
 | Digital signatures | Sign (PAdES) and verify | Not signable |
 | Protected books (DRM) | Yes | – |

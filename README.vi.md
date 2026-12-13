@@ -8,7 +8,7 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
 
 ![expo-pdf-reader trong một hình](docs/diagrams/svg/vi/0-overview.svg)
 
-- **Mở trước khi tải xong.** URL được đọc bằng request `Range`: cuốn sách scan 455 MB mở được sau 2,2 MB.
+- **Đọc URL theo từng đoạn.** Không tải cả file trước: cuốn sách scan 455 MB mở được sau 2,2 MB. Lượng dữ liệu cần đọc để mở tùy cách file được sắp xếp: khi object của từng trang nằm xen giữa các ảnh lớn, hiện vẫn phải đọc khoảng nửa file ([benchmark](docs/vi/BENCHMARKS.md); đang sửa).
 - **Như nhau trên mọi máy.** PDFium (engine của Chrome) nằm sẵn trong package, đã dựng sẵn, nên tìm kiếm, chọn chữ và chú thích không phụ thuộc phiên bản Android.
 - **Để đọc, không chỉ để xem.** Highlight, ghi chú, viết tay, bookmark có hoàn tác và đồng bộ; tìm kiếm không phân biệt dấu; minimap; chế độ đọc dàn lại chữ; tự cuộn theo tốc độ người đọc.
 - **Ký số.** Chữ ký PAdES có con dấu hiển thị, và kiểm tra các chữ ký đã có trong file.
@@ -43,7 +43,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | --- | --- | --- |
 | Engine | PDFium, có sẵn trong package, Android và iOS | Của hệ điều hành: `PdfRenderer` (Android), PDFKit (iOS) |
 | Tìm kiếm, chọn chữ, chú thích trên Android | Mọi phiên bản | Android 15+ (hoặc 12–14 có SDK extension 13) |
-| PDF lớn từ URL | Đọc theo đoạn: mở trước khi tải xong | Tải cả file trước |
+| PDF lớn từ URL | Đọc theo đoạn, không tải cả file (lượng đọc tùy cách file được sắp xếp) | Tải cả file trước |
 | Chú thích | Tạo, sửa, hoàn tác, đồng bộ | Chỉ hiển thị |
 | Chữ ký số | Ký (PAdES) và kiểm tra | Không ký được |
 | Sách bảo vệ (DRM) | Có | – |

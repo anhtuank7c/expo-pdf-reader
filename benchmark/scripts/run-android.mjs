@@ -99,18 +99,32 @@ const server = http.createServer((req, res) => {
   const stream = fs.createReadStream(file, { start, end, highWaterMark: 64 * 1024 });
   const began = Date.now();
   let sent = 0;
+  // Paused for either reason (the socket is full, or ahead of the rate):
+  // resumed only once neither holds, so a drain cannot skip the throttle.
+  let full = false;
+  let aheadUntil = 0;
+  const resume = () => {
+    if (!full && Date.now() >= aheadUntil) stream.resume();
+  };
   stream.on('data', (chunk) => {
     sent += chunk.length;
     if (!raw) served += chunk.length;
-    if (!res.write(chunk)) stream.pause();
+    if (!res.write(chunk)) {
+      full = true;
+      stream.pause();
+    }
     if (raw) return;
     const due = (sent * 8) / (MBPS * 1e6) * 1000 - (Date.now() - began);
     if (due > 0) {
+      aheadUntil = Date.now() + due;
       stream.pause();
-      setTimeout(() => stream.resume(), due);
+      setTimeout(resume, due);
     }
   });
-  res.on('drain', () => stream.resume());
+  res.on('drain', () => {
+    full = false;
+    resume();
+  });
   stream.on('end', () => res.end());
   res.on('close', () => stream.destroy());
 });

@@ -83,7 +83,7 @@ Measured during the 60-page tour: 60 MB native heap, 103 MB graphics memory. Bar
 | Idea | Why not yet |
 | --- | --- |
 | Cancelling a render that has started (`fpdf_progressive`) | A page renders in about 0.6 s at most; dropping queued work covers most flings |
-| A disk cache and prefetch for URL sources | The protected book path has both; plain URLs are a spike |
+| A disk cache and prefetch for URL sources | The protected book path has both; plain URLs come next |
 | Several PDFium instances (one per view) | PDFium is not thread-safe: one lock for the process is the safe choice. Two readers on screen render one after the other |
 | Shrinking the page cache while a document is open | It grows to what the screen needs; it is freed on close |
 | Saving the list of sealed chunks present during reading | It is saved on close; after a crash, chunks on disk are fetched again |

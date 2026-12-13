@@ -149,7 +149,7 @@ Sent with registration and every license check: a debugger attached, the process
 | `GET /v1/books/:id/chunks` | Sealed chunks |
 | `POST /v1/annotations/sync`, `POST /v1/ai/ask`, `POST /v1/links/check` | Backup, the assistant, link checks |
 
-It listens on 127.0.0.1 only and has no TLS: put it behind a TLS proxy for anything but a phone over `adb reverse`. Sessions, nonces and rate buckets are in memory; users, devices, books, keys and licenses are in `data/db.json`. 83 tests (`npm test --workspace server`) cover the attacks above, the DRM, attestation, Play Integrity and App Attest, sync, the assistant, links and the forensic mark.
+It listens on 127.0.0.1 only and has no TLS: put it behind a TLS proxy for anything but a phone over `adb reverse`. Sessions, nonces and rate buckets are in memory; users, devices, books, keys and licenses are in `data/db.json`. 100 tests (`npm test --workspace server`) cover the attacks above, the DRM, attestation, Play Integrity and App Attest, sync, the assistant, links and the forensic mark.
 
 ## 12. What it does not stop
 

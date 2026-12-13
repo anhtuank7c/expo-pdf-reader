@@ -2,11 +2,57 @@
 
 [English](README.md)
 
-> Đang phát triển. Đây là giai đoạn đo đạc: chưa có reader nào dùng được.
+[![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
 
-Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản scan vài trăm MB): PDFium chạy native, render theo tile, tải từng phần từ server của bạn kèm cache phía client, và các công cụ đọc (lật trang, zoom, highlight, bookmark).
+Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản scan vài trăm MB): PDFium chạy native trên Android và iOS, render theo tile, đọc từng đoạn từ server của bạn kèm cache mã hóa, và các công cụ đọc (highlight, ghi chú, viết tay, tìm kiếm, ký số) chạy như nhau trên mọi phiên bản Android.
 
 ![expo-pdf-reader trong một hình](docs/diagrams/svg/vi/0-overview.svg)
+
+- **Mở trước khi tải xong.** URL được đọc bằng request `Range`: cuốn sách scan 455 MB mở được sau 2,2 MB.
+- **Như nhau trên mọi máy.** PDFium (engine của Chrome) nằm sẵn trong package, đã dựng sẵn, nên tìm kiếm, chọn chữ và chú thích không phụ thuộc phiên bản Android.
+- **Để đọc, không chỉ để xem.** Highlight, ghi chú, viết tay, bookmark có hoàn tác và đồng bộ; tìm kiếm không phân biệt dấu; minimap; chế độ đọc dàn lại chữ; tự cuộn theo tốc độ người đọc.
+- **Ký số.** Chữ ký PAdES có con dấu hiển thị, và kiểm tra các chữ ký đã có trong file.
+- **Sách được bảo vệ.** Giấy phép gắn thiết bị, request có chữ ký, chunk niêm phong AES-256-GCM, TLS pinning, chặn chụp màn hình, watermark truy vết, kèm server mẫu.
+- **Màn hình dựng sẵn hoặc tự làm.** `expo-pdf-reader/ui` là cả một trình đọc; `PdfReaderView` chỉ là phần trang.
+
+## Cài đặt
+
+```bash
+npx expo install expo-pdf-reader
+```
+
+Cần [development build](https://docs.expo.dev/develop/development-builds/introduction/) (không chạy trong Expo Go). Android `arm64-v8a` / `x86_64`, iOS 17+. PDFium có sẵn, dựng sẵn và cố định bằng SHA-256: không phải tải gì thêm. Chi tiết: [Hướng dẫn tích hợp](docs/vi/INTEGRATION.md).
+
+```tsx
+import { PdfReaderView } from 'expo-pdf-reader';
+
+<PdfReaderView style={{ flex: 1 }} source={{ uri: 'https://example.com/book.pdf' }} onLoad={(e) => console.log(e.pageCount)} />
+```
+
+Hoặc cả màn hình đọc (cần `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation`, `expo-status-bar`):
+
+```tsx
+import { Reader } from 'expo-pdf-reader/ui';
+
+<Reader title="Hợp đồng" source={{ uri }} onClose={() => router.back()} />
+```
+
+## So với react-native-better-pdf
+
+| | expo-pdf-reader | react-native-better-pdf |
+| --- | --- | --- |
+| Engine | PDFium, có sẵn trong package, Android và iOS | Của hệ điều hành: `PdfRenderer` (Android), PDFKit (iOS) |
+| Tìm kiếm, chọn chữ, chú thích trên Android | Mọi phiên bản | Android 15+ (hoặc 12–14 có SDK extension 13) |
+| PDF lớn từ URL | Đọc theo đoạn: mở trước khi tải xong | Tải cả file trước |
+| Chú thích | Tạo, sửa, hoàn tác, đồng bộ | Chỉ hiển thị |
+| Chữ ký số | Ký (PAdES) và kiểm tra | Không ký được |
+| Sách bảo vệ (DRM) | Có | – |
+| Biểu mẫu, mật khẩu, in, trình đọc màn hình | Chưa | Có |
+| Dung lượng app mỗi ABI Android | Lớn hơn (PDFium ≈ 6,6 MB chưa nén) | ≈ 2,1 MB |
+
+Đủ mọi dòng, kèm nguồn: [docs/vi/COMPARISON.md](docs/vi/COMPARISON.md).
+
+<!-- benchmark-summary -->
 
 ## Tài liệu
 
@@ -17,39 +63,10 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
 | [Kiến trúc](docs/vi/ARCHITECTURE.md) | Các tầng, luồng render, nguồn byte, lớp phủ, chữ, ghi chú, ký, link, Android và iOS |
 | [Sách bảo vệ](docs/vi/PROTECTED-BOOKS.md) | Khoá thiết bị, yêu cầu có chữ ký, giấy phép, chunk niêm phong, đọc offline, rò rỉ, server mẫu |
 | [Hiệu năng](docs/vi/PERFORMANCE.md) | Các tối ưu, số đo, bộ nhớ, cách đo |
+| [Benchmark](docs/vi/BENCHMARKS.md) | So với react-native-better-pdf và react-native-pdf: cùng app, cùng máy, cùng file PDF |
+| [So sánh](docs/vi/COMPARISON.md) | Tính năng của expo-pdf-reader và react-native-better-pdf, từng dòng |
 
 Sơ đồ và cách sửa: [docs/README.vi.md](docs/README.vi.md).
-
-## Giai đoạn hiện tại: thử nghiệm
-
-- `android/`: PDFium (bản dựng sẵn, `npm run fetch-pdfium`) sau một lớp JNI nhỏ, cùng client của server an toàn:
-  - khoá thiết bị nằm trong Android Keystore (ECDSA P-256 để ký, RSA để gỡ bọc khoá nội dung), không xuất ra ngoài được;
-  - request lấy đoạn sách có ký, tự chờ khi gặp giới hạn tốc độ ngắn;
-  - các đoạn đã mã hoá được lưu xuống đĩa nguyên như lúc tải về, nên cache là bản mã AES-256-GCM; PDFium đọc chúng qua `SealedRangeSource`, chỉ giải mã trong bộ nhớ;
-  - license được lưu cùng khoá nội dung vẫn ở dạng đã bọc, để đọc offline tới khi hết hạn;
-  - DRM nâng cao: xác thực khoá, khoá nội dung nhập thẳng vào Keystore (không bao giờ nằm trong app), dấu hiệu can thiệp, R8, `FLAG_SECURE`, và dấu ẩn pháp chứng truy từ ảnh chụp màn hình bị lộ về license của nó.
-- `PdfReaderView` (Android): view đọc sách. Một view native vẽ mọi trang bằng Canvas; một thread render sở hữu tài liệu, render trang đang xem trước rồi tới các trang kề, bỏ những trang đã trôi khỏi màn hình. Cuộn dọc hoặc lật trang ngang, véo và chạm hai lần để zoom với tile 512 px sắc nét khi dừng tay, bitmap phần cứng (GPU) được đẩy lên ở thread render, và ảnh nhỏ của mọi trang đã xem được lưu trên đĩa (mã hoá bằng khoá của sách với sách an toàn), nên lướt ngược lại không bao giờ thấy trang trắng.
-- `example/`: app đăng nhập vào server mẫu, mở từng cuốn sách đã mã hoá trong reader và đo hiệu năng.
-- `server/`: server sách mẫu. License gắn với thiết bị, request có ký và sách được mã hoá AES-256-GCM theo từng đoạn, nên lộ link hay lộ token phiên cũng không lấy được sách; 73 bài test bao DRM, tin cậy thiết bị, sao lưu ghi chú, trợ lý AI, kiểm tra link, luồng hợp lệ và các kiểu tấn công. Xem [server/README.vi.md](server/README.vi.md).
-
-```bash
-npm install
-npm run fetch-pdfium                                   # PDFium cho Android và iOS, kiểm tra SHA-256
-npm run setup-demo --workspace server -- book.pdf      # user demo, sách đã mã hoá, example/.env.local
-npm run server                                         # http://127.0.0.1:3100
-adb reverse tcp:3100 tcp:3100
-npm run android                                        # cần development build, không chạy trong Expo Go
-```
-
-Test module Android với tài liệu, chữ ký và chứng chỉ giả mạo, chạy trên máy tính và trên điện thoại hoặc emulator. Hãy chạy cả hai: bộ kiểm chứng chỉ của Android không phải bộ của máy tính, và mỗi phiên bản Android lại khác nhau.
-
-```bash
-cd example && npx expo prebuild -p android && cd android
-./gradlew :expo-pdf-reader:testDebugUnitTest
-./gradlew :expo-pdf-reader:connectedDebugAndroidTest
-```
-
-`PLAIN_BOOKS_DIR=/duong/dan/pdf npm run server` phục vụ thêm PDF chưa mã hoá cho benchmark PDFium thuần. Sách trong `fixtures/`, mọi file `*.pdf`, `server/data/` và `example/.env.local` đều bị git bỏ qua.
 
 ## Công cụ đọc
 
@@ -265,6 +282,40 @@ Cuốn sách scan 455 MB (1.041 trang) qua API an toàn, bản release:
 | Số đoạn | 119 đoạn từ mạng | 77 đoạn từ đĩa, 0 từ mạng |
 
 Reader lật 60 trang của cùng cuốn sách (`pdfreader://read?…&tour=1`): 1.277 khung hình, 2 khung bị giật (0,16%), p99 9 ms, không lỡ nhịp màn hình, không có lần đẩy bitmap chậm; native heap 60 MB, bộ nhớ đồ hoạ 103 MB.
+
+## Phát triển
+
+Repo gồm module, app mẫu, server sách mẫu và app benchmark.
+
+- `android/`: PDFium (bản dựng sẵn; trong bản clone, `npm run fetch-pdfium`) sau một lớp JNI nhỏ, cùng client của server an toàn:
+  - khoá thiết bị nằm trong Android Keystore (ECDSA P-256 để ký, RSA để gỡ bọc khoá nội dung), không xuất ra ngoài được;
+  - request lấy đoạn sách có ký, tự chờ khi gặp giới hạn tốc độ ngắn;
+  - các đoạn đã mã hoá được lưu xuống đĩa nguyên như lúc tải về, nên cache là bản mã AES-256-GCM; PDFium đọc chúng qua `SealedRangeSource`, chỉ giải mã trong bộ nhớ;
+  - license được lưu cùng khoá nội dung vẫn ở dạng đã bọc, để đọc offline tới khi hết hạn;
+  - DRM nâng cao: xác thực khoá, khoá nội dung nhập thẳng vào Keystore (không bao giờ nằm trong app), dấu hiệu can thiệp, R8, `FLAG_SECURE`, và dấu ẩn pháp chứng truy từ ảnh chụp màn hình bị lộ về license của nó.
+- `PdfReaderView`: view đọc sách (mô tả theo Android; iOS vẽ bằng các lớp GPU). Một view native vẽ mọi trang bằng Canvas; một thread render sở hữu tài liệu, render trang đang xem trước rồi tới các trang kề, bỏ những trang đã trôi khỏi màn hình. Cuộn dọc hoặc lật trang ngang, véo và chạm hai lần để zoom với tile 512 px sắc nét khi dừng tay, bitmap phần cứng (GPU) được đẩy lên ở thread render, và ảnh nhỏ của mọi trang đã xem được lưu trên đĩa (mã hoá bằng khoá của sách với sách an toàn), nên lướt ngược lại không bao giờ thấy trang trắng.
+- `example/`: app đăng nhập vào server mẫu, mở từng cuốn sách đã mã hoá trong reader và đo hiệu năng.
+- `benchmark/`: app so sánh và script chạy ([benchmark/README.md](benchmark/README.md)).
+- `server/`: server sách mẫu. License gắn với thiết bị, request có ký và sách được mã hoá AES-256-GCM theo từng đoạn, nên lộ link hay lộ token phiên cũng không lấy được sách; 100 bài test bao DRM, tin cậy thiết bị, sao lưu ghi chú, trợ lý AI, kiểm tra link, luồng hợp lệ và các kiểu tấn công. Xem [server/README.vi.md](server/README.vi.md).
+
+```bash
+npm install
+npm run fetch-pdfium                                   # PDFium cho Android và iOS, kiểm tra SHA-256
+npm run setup-demo --workspace server -- book.pdf      # user demo, sách đã mã hoá, example/.env.local
+npm run server                                         # http://127.0.0.1:3100
+adb reverse tcp:3100 tcp:3100
+npm run android                                        # cần development build, không chạy trong Expo Go
+```
+
+Test module Android với tài liệu, chữ ký và chứng chỉ giả mạo, chạy trên máy tính và trên điện thoại hoặc emulator. Hãy chạy cả hai: bộ kiểm chứng chỉ của Android không phải bộ của máy tính, và mỗi phiên bản Android lại khác nhau.
+
+```bash
+cd example && npx expo prebuild -p android && cd android
+./gradlew :expo-pdf-reader:testDebugUnitTest
+./gradlew :expo-pdf-reader:connectedDebugAndroidTest
+```
+
+`PLAIN_BOOKS_DIR=/duong/dan/pdf npm run server` phục vụ thêm PDF chưa mã hoá cho benchmark PDFium thuần. Sách trong `fixtures/`, mọi file `*.pdf`, `server/data/` và `example/.env.local` đều bị git bỏ qua.
 
 ## Giấy phép
 

@@ -149,7 +149,7 @@ Gửi kèm khi đăng ký và mỗi lần kiểm giấy phép: có debugger, ti�
 | `GET /v1/books/:id/chunks` | Chunk niêm phong |
 | `POST /v1/annotations/sync`, `POST /v1/ai/ask`, `POST /v1/links/check` | Sao lưu, trợ lý, kiểm tra link |
 
-Server chỉ nghe ở 127.0.0.1 và không có TLS: đặt sau một proxy TLS cho mọi trường hợp ngoài việc nối điện thoại qua `adb reverse`. Phiên, nonce và bộ đếm tốc độ nằm trong RAM; người dùng, thiết bị, sách, khoá và giấy phép nằm trong `data/db.json`. 83 test (`npm test --workspace server`) phủ các tấn công ở trên, DRM, attestation, Play Integrity và App Attest, đồng bộ, trợ lý, link và dấu vết ẩn.
+Server chỉ nghe ở 127.0.0.1 và không có TLS: đặt sau một proxy TLS cho mọi trường hợp ngoài việc nối điện thoại qua `adb reverse`. Phiên, nonce và bộ đếm tốc độ nằm trong RAM; người dùng, thiết bị, sách, khoá và giấy phép nằm trong `data/db.json`. 100 test (`npm test --workspace server`) phủ các tấn công ở trên, DRM, attestation, Play Integrity và App Attest, đồng bộ, trợ lý, link và dấu vết ẩn.
 
 ## 12. Những gì không chặn được
 

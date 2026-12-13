@@ -9,7 +9,7 @@ npm install                                   # in the repository root
 npm run setup-demo --workspace server -- ../fixtures/book.pdf   # demo user + sealed book
 npm run server                                # http://127.0.0.1:3100
 npm run demo --workspace server -- ../fixtures/book.pdf         # plays the phone, checks the bytes
-npm test --workspace server                   # 83 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
+npm test --workspace server                   # 100 tests: DRM, device trust, annotation backup, AI assistant, link checks, the legitimate path, the attacks
 ```
 
 `setup-demo` creates `reader@example.test` with a generated password, written to `server/data/demo-user.json`. Everything under `server/data/` (users, wrapped keys, sealed books, demo secrets, audit log) is ignored by git.

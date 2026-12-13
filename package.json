@@ -64,7 +64,8 @@
   },
   "workspaces": [
     "example",
-    "server"
+    "server",
+    "benchmark"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

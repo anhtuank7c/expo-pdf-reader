@@ -1,0 +1,9 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "paths": { "expo-pdf-reader": ["../src/index.ts"] }
+  },
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["android", "ios"]
+}

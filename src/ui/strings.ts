@@ -39,6 +39,8 @@ export const READER_STRINGS = {
   redo: 'Redo',
   sign: 'Sign',
   certificate: 'Certificate',
+  /** The certificate action when the subscription grants trusted signing (a server-issued, timestamped signature). */
+  trustedCertificate: 'Trusted signature',
   noCertificate: 'No certificate chosen',
   signed: 'Signed',
   signedCount: (n: number) => `Signed ${n}`,

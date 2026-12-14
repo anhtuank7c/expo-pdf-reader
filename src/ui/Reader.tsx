@@ -15,6 +15,7 @@ import {
   onFileProgress,
   ReaderIconsProvider,
   searchDocument,
+  secureSubscription,
   setNavigationBar,
   useReaderIcons,
   type OutlineItem,
@@ -168,6 +169,14 @@ export type ReaderProps = {
   onPageChange?: (page: number, pageCount: number) => void;
   /** A .p12 to sign with when no certificate of the phone is chosen. */
   p12?: { path: string; password: string };
+  /**
+   * Offer subscription-backed trusted signing (a server-issued, timestamped
+   * certificate instead of the phone's). Needs {@link secureLogin} and the
+   * `signing` feature; the reader checks the live subscription
+   * ({@link secureSubscription}) and only shows it when granted, else the
+   * certificate button falls back to a phone certificate or `p12`.
+   */
+  trustedSigning?: boolean;
   /** Opens another file (a signed copy). Without it, signing and writing into the PDF still make the copy. */
   onOpenFile?: (path: string, title: string) => void;
   /** Called before the assistant or the backup talks to the server (to sign in again). */
@@ -267,7 +276,7 @@ type Sheet =
 /** What an action did, or that it failed. `undo`: the document's last step, or this very action. */
 type Toast = { text: string; kind: 'info' | 'done' | 'error'; undo?: boolean | (() => Promise<unknown>) };
 
-type Cert = { alias?: string; pkcs12?: string; password?: string };
+type Cert = { alias?: string; pkcs12?: string; password?: string; trusted?: true };
 
 const TITLE_ROW = 52;
 const TABS_ROW = 44;
@@ -365,6 +374,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [ink, setInk] = useState(INK[0]);
   const [inkWidth, setInkWidth] = useState(INK_WIDTHS[2]);
   const [placing, setPlacing] = useState<Cert | null>(null);
+  /** Trusted signing is offered (opted in with `trustedSigning` and the account has the `signing` feature). */
+  const [canTrust, setCanTrust] = useState(false);
   const [signingByHand, setSigningByHand] = useState(false);
   /** The signature held on the page (moved, resized). */
   const [held, setHeld] = useState<string | null>(null);
@@ -809,6 +820,19 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
 
   /* --- signing ------------------------------------------------------------------ */
 
+  // Does the account have trusted signing? Checked once the app opts in and
+  // there is something to sign; a reader that is not signed in (or is offline
+  // and free) simply keeps the phone-certificate path.
+  const trustChecked = useRef(false);
+  const mayTrust = !!doc?.isFile && has.sign && !!more.trustedSigning;
+  useEffect(() => {
+    if (!mayTrust || trustChecked.current) return;
+    trustChecked.current = true;
+    secureSubscription()
+      .then((sub) => setCanTrust(sub.features.signing === true))
+      .catch(() => {});
+  }, [mayTrust]);
+
   const signAt = async (p: number, x: number, y: number, cert: Cert) => {
     if (!path) return null;
     const w = 0.42;
@@ -818,7 +842,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     const output = copyName('signed');
     const base = { page: p, rect: [left, top, left + w, top + h] as [number, number, number, number], reason: T.signReason || undefined, location: T.signLocation || undefined, doc: doc?.key };
     const stamp = { ...base, stampLabels: T.stamp };
-    const r = await signPdf(path, output, cert.alias ? { ...stamp, alias: cert.alias } : { ...stamp, pkcs12: cert.pkcs12!, password: cert.password ?? '' });
+    const r = await signPdf(
+      path,
+      output,
+      cert.trusted ? { ...stamp, trusted: true } : cert.alias ? { ...stamp, alias: cert.alias } : { ...stamp, pkcs12: cert.pkcs12!, password: cert.password ?? '' },
+    );
     return { output, signer: r.signer };
   };
 
@@ -1273,11 +1301,14 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   {
                     key: 'certificate',
                     icon: 'certificate' as const,
-                    label: T.certificate,
+                    label: canTrust ? T.trustedCertificate : T.certificate,
                     on: !!placing,
                     onPress: async () => {
                       setTool('none');
                       setSigningByHand(false);
+                      // With the subscription's trusted signing, sign with the
+                      // server-issued certificate; otherwise a phone one or p12.
+                      if (canTrust) return setPlacing({ trusted: true });
                       const alias = await chooseCertificate();
                       if (alias) setPlacing({ alias });
                       else if (p12) setPlacing({ pkcs12: p12.path, password: p12.password });

@@ -167,8 +167,12 @@ lớp phủ riêng tư (`POST /v1/billing/stripe/webhook`) ánh xạ các sự k
 thuê bao lên chính những bản ghi thuê bao mà admin ghi — một lần thanh toán, chứ
 không phải con người, cấp và thu hồi tính năng. Chữ ký được xác minh bằng Node
 crypto (không cần Stripe SDK); cấu hình bằng `STRIPE_WEBHOOK_SECRET` + map
-`STRIPE_PRICES`. **Còn lại:** endpoint tạo phiên checkout + cổng khách hàng (gọi
-Stripe API), và danh mục gói/giá trong sản phẩm.
+`STRIPE_PRICES`. **Giai đoạn 3b xong:** `POST /v1/billing/checkout` khởi tạo
+phiên Stripe Checkout cho một gói mà máy chủ bán (mang theo id tài khoản để
+webhook liên kết khách hàng), và `POST /v1/billing/portal` mở cổng khách hàng
+Stripe cho tài khoản đã liên kết — cả hai đều yêu cầu đăng nhập, đều dùng `fetch`
+mã hoá form (vẫn không cần SDK), URL quay lại do env ấn định. **Còn lại:** đưa
+danh mục gói/giá vào sản phẩm.
 
 **Giai đoạn 4 — Gia cố.** Thu hồi chứng chỉ (OCSP/CRL), xác thực dài hạn (LTV), đo
 mức dùng, và tinh chỉnh thời gian ân hạn offline.

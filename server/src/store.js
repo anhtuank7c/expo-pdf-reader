@@ -34,14 +34,16 @@ export function createStore(dir) {
   const file = path.join(dir, 'db.json');
   const db = fs.existsSync(file)
     ? JSON.parse(fs.readFileSync(file, 'utf8'))
-    : { users: {}, devices: {}, books: {}, keys: {}, entitlements: {}, licenses: {} };
+    : { users: {}, devices: {}, books: {}, keys: {}, entitlements: {}, licenses: {}, subscriptions: {} };
+  // Subscriptions (paid feature access) were added after the first databases.
+  db.subscriptions ??= {};
   // Older databases: entitlements were a list of book ids per user.
   for (const [userId, value] of Object.entries(db.entitlements)) {
     if (Array.isArray(value)) {
       db.entitlements[userId] = Object.fromEntries(value.map((bookId) => [bookId, { ...DEFAULT_GRANT, grantedAt: 0 }]));
     }
   }
-  for (const k of ['users', 'devices', 'books', 'keys', 'entitlements', 'licenses', 'annotations', 'aiUsage']) if (db[k]) db[k] = map(db[k]);
+  for (const k of ['users', 'devices', 'books', 'keys', 'entitlements', 'licenses', 'subscriptions', 'annotations', 'aiUsage']) if (db[k]) db[k] = map(db[k]);
   for (const k of ['entitlements', 'aiUsage']) for (const id of Object.keys(db[k] ?? {})) db[k][id] = map(db[k][id]);
   for (const mine of Object.values(db.annotations ?? {})) {
     mine.items = map(mine.items);
@@ -82,6 +84,8 @@ export function createStore(dir) {
     userByEmail: (email) => Object.values(db.users).find((u) => u.email === email.toLowerCase()),
     devicesOf: (userId) => Object.values(db.devices).filter((d) => d.userId === userId && !d.revokedAt),
     grantOf: (userId, bookId) => (Object.hasOwn(db.entitlements, userId) && Object.hasOwn(db.entitlements[userId], bookId) ? db.entitlements[userId][bookId] : null),
+    /** The account's subscription record, or null. Paid feature access (subscriptions.js). */
+    subscriptionOf: (userId) => (Object.hasOwn(db.subscriptions, userId) ? db.subscriptions[userId] : null),
     /**
      * Something that looks wrong (failed attestation, hooking tools, the
      * daily quota): appended to alerts.jsonl, listed by GET /admin/alerts.

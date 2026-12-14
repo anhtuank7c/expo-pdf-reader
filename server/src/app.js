@@ -43,6 +43,7 @@ import { mountAnnotations } from './annotations.js';
 import { mountLinks } from './links.js';
 import { grantActive, maskEmail } from './licenses.js';
 import { secureKeyWrapper } from './securekey.js';
+import { activeFeatures, entitlementDocument } from './subscriptions.js';
 
 export const DEFAULT_LIMITS = {
   sessionMs: 60 * 60 * 1000,
@@ -74,6 +75,8 @@ export const DEFAULT_LIMITS = {
   maxChallengesPerUser: 8,
   /** Annotation backup kept per user (annotations.js). */
   annotationBytesPerUser: 64 * 1024 * 1024,
+  /** Offline lease of a subscription entitlement token (subscriptions.js), re-fetched online. */
+  entitlementMs: 7 * 24 * 60 * 60 * 1000,
 };
 
 /**
@@ -95,6 +98,12 @@ export function createApp({
   attestation = { mode: 'log' },
   /** 'log' (record and alert) or 'require' (no license while a debugger or hooking tool runs). */
   integrityMode = 'log',
+  /**
+   * Paid feature gate (subscriptions.js): 'off' (every account may use DRM, as
+   * before — the demo and tests) or 'require' (DRM needs an active `drm`
+   * subscription). Production runs 'require'.
+   */
+  subscriptionMode = 'off',
   /**
    * Play Integrity / App Attest at registration (platform-integrity.js):
    * { mode: off|log|require, verifiers: { play?, appattest? } }.
@@ -482,6 +491,32 @@ export function createApp({
     res.json({ algorithm: 'ECDSA P-256 SHA-256 over canonical JSON (sorted keys)', publicKey: signer.publicKey });
   });
 
+  /**
+   * In 'require' mode, refuses an account without an active paid `feature`
+   * (subscriptions.js). Returns true when refused (the response is sent). 'off'
+   * always allows, so the demo and existing tests are unchanged.
+   */
+  const needsSubscription = (req, res, feature) => {
+    if (subscriptionMode !== 'require') return false;
+    if (activeFeatures(store.subscriptionOf(req.userId), now())[feature]) return false;
+    res.status(403).json({ error: 'subscription_required', feature });
+    return true;
+  };
+
+  // A short-lived, device-bound token of the account's paid features, signed
+  // like a license (same key, served at /v1/license-key) so the app checks it
+  // offline. A free account gets a valid token too: tier "free", no features.
+  app.get('/v1/subscription', requireSession, requireDevice, (req, res) => {
+    const document = entitlementDocument({
+      userId: req.userId,
+      deviceId: req.device.id,
+      sub: store.subscriptionOf(req.userId),
+      now: now(),
+      leaseMs: L.entitlementMs,
+    });
+    res.json({ ...document, signature: signer.sign(document) });
+  });
+
   app.get('/v1/books', requireSession, (req, res) => {
     const books = Object.entries(db.entitlements[req.userId] ?? {})
       .filter(([id, g]) => grantActive(g, now()) && db.books[id] && !db.books[id].deletedAt)
@@ -496,6 +531,7 @@ export function createApp({
     const book = db.books[req.params.id];
     const g = book && !book.deletedAt ? store.grantOf(req.userId, book.id) : null;
     if (!g || g.revokedAt) return res.sendStatus(404);
+    if (needsSubscription(req, res, 'drm')) return;
     if (untrusted(req.device)) return res.status(403).json({ error: 'device_not_trusted', problems: req.device.attestation?.problems ?? ['not attested'] });
     if (refuseTampering(req, res, book.id)) return;
     if (!grantActive(g, now())) return res.status(403).json({ error: 'rental_ended', endedAt: g.expiresAt });
@@ -592,6 +628,7 @@ export function createApp({
     if (license.revokedAt) return deny(res, 'license revoked', 403, 'license_revoked');
     if (license.expiresAt < now()) return deny(res, 'license expired', 403, 'license_expired');
     if (book.deletedAt || !grantActive(store.grantOf(req.userId, book.id), now())) return deny(res, 'right to read removed or ended', 403, 'access_ended');
+    if (needsSubscription(req, res, 'drm')) return;
 
     const from = Number(req.query.from);
     const count = Number(req.query.count ?? 1);

@@ -8,6 +8,7 @@
 | [Custom UI](en/CUSTOM-UI.md) | Features, words and languages, colors, icons, your own buttons, your own screen around `PdfReaderView` |
 | [Architecture](en/ARCHITECTURE.md) | Layers, the render thread, where the bytes come from, overlays, text, annotations, signing, links, Android and iOS |
 | [Protected books](en/PROTECTED-BOOKS.md) | Device keys, signed requests, licenses, sealed chunks, offline reading, screenshots and leaks, the sample server |
+| [Monetization](en/MONETIZATION.md) | Open-core model, the entitlement token, DRM and trusted signing as a subscription, the build phases |
 | [Performance](en/PERFORMANCE.md) | Where the cost is, optimizations, measurements, memory, how to measure |
 
 ## Diagrams

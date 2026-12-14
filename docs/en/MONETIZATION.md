@@ -181,16 +181,19 @@ features, and name/amount/interval from the Stripe API) the app lists instead
 of hardcoding price ids. The whole loop works: pay → webhook → features,
 checkout, portal, catalog.
 
-**Phase 4 — Hardening (in progress).** **Phase 4a done:** certificate
-revocation via a CRL. The CA records every issued signing cert and signs a
-revocation list (`GET /v1/signing/crl`, DER, served publicly) over the serials
-an admin (in production, the billing webhook on cancellation) revokes by
-account or device; issued certs carry a CRL distribution point when a public
-URL is configured. End-entity certs are short-lived, so this covers mid-session
-cancellation and feeds the next step, long-term validation, which embeds the
-revocation data into the signed PDF. **Remaining:** long-term validation
-(PAdES-LT/LTA — a DSS in the PDF plus an archive timestamp), usage metering,
-and offline-grace tuning.
+**Phase 4 — Hardening (in progress).** **Phase 4a:** certificate revocation via
+a CRL. The CA records every issued signing cert and signs a revocation list
+(`GET /v1/signing/crl`, DER, served publicly) over the serials an admin (in
+production, the billing webhook on cancellation) revokes by account or device;
+issued certs carry a CRL distribution point when a public URL is configured.
+**Phase 4b done:** long-term validation (PAdES-LT). The server bundles the
+validation material — the CA chain, the TSA leaf and the current CRL
+(`GET /v1/signing/validation`, base64 DER) — and the app embeds it, with its
+own signing leaf, as a **Document Security Store** in the signed PDF, in the
+same incremental update as the signature. So a trusted signature verifies
+offline long after its short-lived certificate expires, without fetching
+anything. **Remaining:** PAdES-LTA (a renewable document timestamp over the
+DSS), usage metering, and offline-grace tuning.
 
 ## 7. Data model
 

@@ -280,6 +280,7 @@ public class PdfReaderModule: Module {
         try requireNewFile(i, o)
         let identity: PdfSigner.Identity
         var timestamp: ([UInt8]) -> [UInt8]? = { _ in nil }
+        var dss: PdfSigner.Dss?
         if options["trusted"] as? Bool == true {
           // Trusted signing: the device key is certified on demand by the
           // server's CA (the `signing` feature), and the signature is
@@ -291,13 +292,21 @@ public class PdfReaderModule: Module {
           if let rest = issued["chain"] as? [String] { chain.append(contentsOf: rest) }
           identity = try DocSigner.identity(chain)
           timestamp = { hash in (try? c.timestamp(Data(hash))).flatMap { $0 }.flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) } }
+          // Long-term validation (PAdES-LT): embed the signer's own chain plus
+          // the server bundle (CA + TSA leaf, and the CRL), deduped, as a DSS.
+          if let (vCerts, vCrls) = try c.validationMaterial() {
+            var seen = Set<[UInt8]>()
+            let own = identity.chain.map { [UInt8](SecCertificateCopyData($0) as Data) }
+            let certs = (own + vCerts).filter { seen.insert($0).inserted }
+            dss = PdfSigner.Dss(certs: certs, crls: vCrls)
+          }
         } else if let a = options["alias"] as? String { identity = try PdfSigner.fromKeychain(label: a) } else if let k = options["pkcs12"] as? String {
           identity = try PdfSigner.fromPkcs12(path: plainPath(k), password: options["password"] as? String ?? "")
         } else { throw PdfError("Pass a certificate: trusted (the subscription CA), alias (chooseCertificate) or pkcs12 + password") }
         let r = (options["rect"] as? [Any])?.compactMap { AnnotationStore.number($0) } ?? []
         let page = AnnotationStore.int(options["page"]) ?? 0
         let rect = r.count == 4 ? CGRect(x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1]) : nil
-        let name = try PdfSigner.signDigital(input: i, output: o, identity: identity, options: PdfSigner.Options(page: page, rect: rect, reason: options["reason"] as? String ?? "", location: options["location"] as? String ?? "", contact: options["contact"] as? String ?? "", stamp: (options["stampLabels"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }), timestamp: timestamp, progress: self.progress(output))
+        let name = try PdfSigner.signDigital(input: i, output: o, identity: identity, options: PdfSigner.Options(page: page, rect: rect, reason: options["reason"] as? String ?? "", location: options["location"] as? String ?? "", contact: options["contact"] as? String ?? "", stamp: (options["stampLabels"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }), dss: dss, timestamp: timestamp, progress: self.progress(output))
         try self.store.setOrigin(o, action: "sign", input: i, items: [], signer: name, page: page)
         if let doc = options["doc"] as? String { self.store.history.pushFile(doc, AnnotationHistory.FileStep(action: "sign", input: i, output: o, restore: [])) }
         return ["path": output, "signer": name]

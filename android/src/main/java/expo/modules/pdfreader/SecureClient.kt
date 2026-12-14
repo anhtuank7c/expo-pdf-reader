@@ -427,6 +427,20 @@ class SecureClient(
   }
 
   /**
+   * The long-term-validation bundle (PAdES-LT): the CA chain and the TSA leaf
+   * certificates, and the current CRL, as DER — what a signer embeds in a PDF
+   * DSS so the signature verifies offline after its short-lived cert expires.
+   * Null if the server (an open one without the overlay) has no such route.
+   */
+  fun validationMaterial(): Pair<List<ByteArray>, List<ByteArray>>? {
+    val r = request("GET", "/v1/signing/validation")
+    if (r.status == 404) return null
+    val j = check(r, "validation material").json()
+    fun der(name: String) = j.optJSONArray(name)?.let { a -> (0 until a.length()).map { Base64.decode(a.getString(it), Base64.DEFAULT) } } ?: emptyList()
+    return der("certs") to der("crls")
+  }
+
+  /**
    * The stored license if its signature holds and it is valid for a while,
    * otherwise a new one. A stored license that was edited (or is from before
    * signed licenses) is thrown away.

@@ -6,8 +6,9 @@ Liên quan: [Kiến trúc](ARCHITECTURE.md), [Sách bảo vệ](PROTECTED-BOOKS.
 
 Cách `expo-pdf-reader` vẫn là mã nguồn mở trong khi hai tính năng nâng cao của nó —
 **DRM** (sách được bảo vệ) và **ký số tin cậy** — được bán theo gói thuê bao. Tài
-liệu này là thiết kế mà mã nguồn bám theo; giai đoạn đầu (bộ khung quyền tính năng)
-đi kèm cùng nó.
+liệu này là thiết kế mà mã nguồn bám theo. Bộ khung quyền tính năng (các hook ở máy
+chủ + client) đã sẵn sàng; phần logic trả phí nằm trong một lớp phủ (overlay) riêng
+tư, không publish.
 
 ## Mục lục
 
@@ -22,17 +23,23 @@ liệu này là thiết kế mà mã nguồn bám theo; giai đoạn đầu (b�
 
 ## 1. Mô hình: mã mở, dịch vụ thương mại
 
-SDK (gói npm, native module và UI đọc) vẫn giữ giấy phép **MIT** và miễn phí. Ai
-cũng có thể đọc, fork và đưa vào ứng dụng của mình. Doanh thu đến từ một **dịch vụ
-được host** mà chỉ người bảo trì vận hành:
+SDK (gói npm, native module và UI đọc) vẫn giữ giấy phép **MIT** và miễn phí. **Máy
+chủ DRM** (workspace `server/`) cũng là mã nguồn mở — ai cũng có thể tự host để bảo
+vệ nội dung của mình. Doanh thu đến từ một **dịch vụ được host** mà chỉ người bảo trì
+vận hành, và từ một **lớp phủ riêng tư** nhỏ biến máy chủ mở đó thành một hoạt động
+kinh doanh thuê bao:
 
-- **Backend DRM** — workspace `server/`, không bao giờ publish — niêm phong sách,
-  cấp license gắn với thiết bị, và truyền các chunk đã mã hoá.
+- **Backend DRM** — workspace `server/` mã mở — niêm phong sách, cấp license gắn với
+  thiết bị, và truyền các chunk đã mã hoá.
+- **Lớp phủ thuê bao (subscription overlay)** — một lớp riêng tư, không publish
+  (`server/private/`) — cấp token quyền tính năng và chặn các tính năng trả phí. Máy
+  chủ mở chỉ phơi ra hai hook trung lập (`access`, `extraRoutes`) để lớp này cắm vào;
+  bản thân nó không chứa mã thuê bao nào.
 - **Cơ quan ký (signing authority)** — một cơ quan chứng thực (CA) và dịch vụ dấu
   thời gian (TSA) cấp vật liệu ký tin cậy cho người thuê bao.
 
 Bạn không bán mã nguồn. Bạn bán quyền truy cập các máy chủ mà mã nguồn trò chuyện
-cùng. Chính vì vậy mã nguồn có thể mở hoàn toàn.
+cùng, mở khoá bằng lớp phủ riêng tư. Chính vì vậy mã nguồn có thể mở hoàn toàn.
 
 ## 2. Vì sao MIT vẫn an toàn ở đây
 
@@ -51,8 +58,11 @@ soát**, nơi việc xoá kiểm tra ở client chẳng mang lại gì.
   miễn phí vẫn tự ký được, nhưng không tạo nổi chữ ký xác thực được với CA của người
   bảo trì hay mang dấu thời gian của họ — đó mới là phần doanh nghiệp trả tiền.
 
-Các phần riêng tư vẫn riêng tư: workspace `server/` bị loại khỏi gói đã publish
-(`files` trong `package.json`), còn CA/TSA là dịch vụ, không phải mã ai cũng tải về.
+Các phần riêng tư vẫn riêng tư mà không che giấu phần mở. Máy chủ DRM là mã mở,
+nhưng **lớp phủ thuê bao** thương mại hoá nó (`server/private/`, bị gitignore) thì
+không publish, các **khoá** ký chỉ nằm trong môi trường hoặc KMS của bản triển khai,
+và CA/TSA là dịch vụ chứ không phải mã ai cũng tải về. Một bản clone mở chạy DRM đầy
+đủ cho dự án của chính nó; nó chỉ không có gói trả phí để bán.
 
 ## 3. Cái gì miễn phí, cái gì trả phí
 
@@ -107,10 +117,12 @@ hoạt động trong vòng một lease ngay cả khi hoàn toàn offline.
 
 ## 5. Thực thi
 
-- **DRM** được thực thi ở máy chủ. Khi chế độ thuê bao là `require`, các route cấp
-  license sách và truyền chunk sẽ từ chối tài khoản không có tính năng `drm` còn
-  hiệu lực (`403 subscription_required`). Không thay đổi nào ở client vượt qua được —
-  không có nội dung và không có khoá nếu không có máy chủ.
+- **DRM** được thực thi ở máy chủ. Máy chủ mở gọi một hook `access(req, action)`
+  trước khi cấp license sách hay truyền chunk; mặc định nó cho phép mọi thứ (DRM mở
+  cho người tự host). Lớp phủ riêng tư cung cấp cổng chặn mà, ở chế độ `require`, từ
+  chối tài khoản không có tính năng `drm` còn hiệu lực (`403 subscription_required`).
+  Không thay đổi nào ở client vượt qua được — không có nội dung và không có khoá nếu
+  không có máy chủ.
 - **Ký tin cậy** được thực thi bằng cách *giữ lại mỏ neo tin cậy*: CA chỉ cấp chứng
   chỉ ký, và TSA chỉ cấp dấu thời gian, cho tài khoản có quyền `signing`. Client
   cũng kiểm tra token để báo lỗi sớm rõ ràng, nhưng kiểm tra đó là tiện ích, không
@@ -118,20 +130,24 @@ hoạt động trong vòng một lease ngay cả khi hoàn toàn offline.
 - Token quyền tính năng được ký, gắn thiết bị, và ngắn hạn: không thể sửa, không thể
   chuyển sang thiết bị khác, không thể duy trì sau khi huỷ.
 
-Chế độ thuê bao là một cài đặt máy chủ (`subscriptionMode`, mặc định `off` để demo
-và các test hiện có chạy nguyên vẹn); môi trường production chạy `require`.
+Chế độ thuê bao được đặt trên lớp phủ (`SUBSCRIPTIONS=off|require`, mặc định `off`
+để máy chủ mở trần và các test chạy nguyên vẹn); môi trường production chạy
+`require`. Khi hoàn toàn không có lớp phủ, máy chủ mở đơn giản phục vụ DRM cho mọi
+người.
 
 ## 6. Các giai đoạn
 
-**Giai đoạn 1 — Bộ khung quyền tính năng (đi kèm tài liệu này).** Bản ghi thuê bao,
-`GET /v1/subscription` (token đã ký, gắn thiết bị), các endpoint admin để đặt và xoá
-thuê bao, và cổng chặn DRM nối sau `subscriptionMode`. Tái dùng hạ tầng khoá thiết
-bị, yêu cầu đã ký và ký license sẵn có trong máy chủ. Xem
-[`subscriptions.js`](../../server/src/subscriptions.js).
+**Giai đoạn 1 — Bộ khung quyền tính năng (xong).** Máy chủ mở có thêm hai hook trung
+lập — `access` (chặn một hành động được bảo vệ) và một `extraRoutes` giàu ngữ cảnh
+hơn — cùng một không gian lưu trữ bền `store.ext(...)`. Lớp thuê bao dùng chúng (bản
+ghi, `GET /v1/subscription`, admin đặt/xoá, cổng chặn DRM) nằm trong **lớp phủ riêng
+tư** (`server/private/`), được máy chủ nạp tuỳ chọn để một bản clone sạch chạy hoàn
+toàn mở. Tái dùng hạ tầng khoá thiết bị, yêu cầu đã ký và ký license sẵn có.
 
-**Giai đoạn 1b — Nối client.** Native lấy token qua đường yêu cầu đã ký sẵn có,
-cache offline và xác minh với khoá license đã ghim (mở rộng `LicenseVerifier`), phơi
-ra dưới dạng `features` để SDK và UI `Reader` ẩn/hiện ký tin cậy và báo lỗi sớm.
+**Giai đoạn 1b — Nối client (xong).** `secureSubscription()` lấy token qua đường yêu
+cầu đã ký sẵn có, cache offline và xác minh với khoá license đã ghim (tái dùng
+`LicenseVerifier`), phơi ra dưới dạng `features` để SDK và UI `Reader` ẩn/hiện ký tin
+cậy và báo lỗi sớm. Với máy chủ mở không có lớp phủ, nó trả về gói miễn phí.
 
 **Giai đoạn 2 — Ký tin cậy.** Cặp khoá sinh trên thiết bị (Keystore / Secure
 Enclave) → CSR → CA của máy chủ cấp chứng chỉ ngắn hạn cho người thuê bao `signing`;
@@ -146,7 +162,9 @@ mức dùng, và tinh chỉnh thời gian ân hạn offline.
 
 ## 7. Mô hình dữ liệu
 
-Một bản ghi thuê bao cho mỗi tài khoản (`db.subscriptions[userId]`):
+Một bản ghi thuê bao cho mỗi tài khoản, do lớp phủ riêng tư giữ trong không gian mở
+rộng của máy chủ mở (`store.ext('subscriptions')[userId]`, được lưu cùng phần còn
+lại của db):
 
 ```jsonc
 {
@@ -159,8 +177,8 @@ Một bản ghi thuê bao cho mỗi tài khoản (`db.subscriptions[userId]`):
 ```
 
 Đặt bằng `PUT /admin/users/:userId/subscription` và xoá bằng
-`DELETE /admin/users/:userId/subscription`. Ở production những thao tác này do
-webhook thanh toán điều khiển, không phải làm tay.
+`DELETE /admin/users/:userId/subscription` — cả hai do lớp phủ thêm vào. Ở production
+những thao tác này do webhook thanh toán điều khiển, không phải làm tay.
 
 ## 8. Câu hỏi còn mở
 

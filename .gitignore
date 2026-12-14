@@ -15,6 +15,8 @@ build-bench.log
 benchmark-run.log
 server/bench-results.jsonl
 server/data/
+# Private, proprietary server overlay (subscriptions / paid features): never published.
+server/private/
 .env*.local
 # Secrets: certificates, keys, environment files.
 .env

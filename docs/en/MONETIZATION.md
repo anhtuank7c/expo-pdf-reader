@@ -6,8 +6,9 @@ Related: [Architecture](ARCHITECTURE.md), [Protected books](PROTECTED-BOOKS.md),
 
 How `expo-pdf-reader` stays open source while its two advanced capabilities —
 **DRM** (protected books) and **trusted digital signing** — are sold as a
-subscription. This document is the design the code is built against; the first
-phase (the entitlement backbone) ships with it.
+subscription. This document is the design the code is built against. The
+entitlement backbone (server hooks + client) is in place; the paid logic itself
+lives in a private, unpublished overlay.
 
 ## Contents
 
@@ -23,16 +24,22 @@ phase (the entitlement backbone) ships with it.
 ## 1. The model: open code, commercial service
 
 The SDK (the npm package, native modules, and reading UI) stays **MIT** and
-free. Anyone can read it, fork it, and ship it in their own app. Revenue comes
-from a **hosted service** that only the maintainer runs:
+free. The **DRM server** (the `server/` workspace) is open source too — anyone
+can self-host it to protect their own content. Revenue comes from a **hosted
+service** that only the maintainer runs, and from a small **private overlay**
+that turns that open server into a subscription business:
 
-- The **DRM backend** — the `server/` workspace, never published — seals books,
-  issues device-bound licenses, and streams encrypted chunks.
+- The **DRM backend** — the open `server/` workspace — seals books, issues
+  device-bound licenses, and streams encrypted chunks.
+- A **subscription overlay** — a private, unpublished layer (`server/private/`)
+  — issues the entitlement tokens and gates paid features. The open server
+  exposes only two neutral hooks (`access`, `extraRoutes`) for it to plug into;
+  it carries no subscription code itself.
 - A **signing authority** — a certificate authority (CA) and timestamp service
   (TSA) that issue trusted signing material to subscribers.
 
 You are not selling the code. You are selling access to servers the code talks
-to. That is why the code can be fully open.
+to, keyed by the private overlay. That is why the code can be fully open.
 
 ## 2. Why MIT is safe here
 
@@ -52,9 +59,12 @@ controls**, where removing the client check gains nothing.
   verifies against the maintainer's CA or carries its timestamp, which is the
   part enterprises pay for.
 
-The private pieces stay private: the `server/` workspace is excluded from the
-published package (`files` in `package.json`), and the CA/TSA are services, not
-code anyone downloads.
+The private pieces stay private without hiding the open ones. The DRM server is
+open, but the **subscription overlay** that monetizes it (`server/private/`,
+gitignored) is not published, the signing **keys** live only in the deployment's
+environment or KMS, and the CA/TSA are services, not code anyone downloads. An
+open clone runs fully functional DRM for its own project; it just has no paid
+tier to sell.
 
 ## 3. What is free and what is paid
 
@@ -110,10 +120,12 @@ subscription stops working within one lease even fully offline.
 
 ## 5. Enforcement
 
-- **DRM** is enforced on the server. When subscription mode is `require`, the
-  routes that issue a book license and stream chunks refuse an account without
-  an active `drm` feature (`403 subscription_required`). No client change can
-  bypass it — there is no content and no key without the server.
+- **DRM** is enforced on the server. The open server calls an `access(req,
+  action)` hook before issuing a book license or streaming chunks; by default it
+  allows everything (open DRM for self-hosters). The private overlay supplies a
+  gate that, in `require` mode, refuses an account without an active `drm`
+  feature (`403 subscription_required`). No client change can bypass it — there
+  is no content and no key without the server.
 - **Trusted signing** is enforced by *withholding the trust anchor*: the CA will
   only issue a signing certificate, and the TSA a timestamp, to an account whose
   entitlement carries `signing`. The client also checks the token to fail early
@@ -121,21 +133,26 @@ subscription stops working within one lease even fully offline.
 - The entitlement token is signed, device-bound, and short-lived: it cannot be
   edited, moved to another device, or kept alive after cancellation.
 
-Subscription mode is a server setting (`subscriptionMode`, default `off` so the
-demo and existing tests run unchanged); production runs it `require`.
+Subscription mode is set on the overlay (`SUBSCRIPTIONS=off|require`, default
+`off` so the bare open server and the tests run unchanged); production runs it
+`require`. Without the overlay present at all, the open server simply serves DRM
+to everyone.
 
 ## 6. Phases
 
-**Phase 1 — Entitlement backbone (ships with this doc).** Subscription records,
-`GET /v1/subscription` (signed, device-bound token), admin endpoints to set and
-clear a subscription, and the DRM gate wired behind `subscriptionMode`. Reuses
-the device-key, signed-request, and license-signing infrastructure already in
-the server. See [`subscriptions.js`](../../server/src/subscriptions.js).
+**Phase 1 — Entitlement backbone (done).** The open server gained two neutral
+hooks — `access` (gate a protected action) and an enriched `extraRoutes` — plus
+a persisted `store.ext(...)` namespace. The subscription layer that uses them
+(records, `GET /v1/subscription`, admin set/clear, the DRM gate) lives in the
+**private overlay** (`server/private/`), loaded optionally by the server so a
+clean clone runs fully open. Reuses the device-key, signed-request, and
+license-signing infrastructure already in the server.
 
-**Phase 1b — Client wiring.** Native fetch of the token through the existing
-signed-request path, offline-cached and verified against the pinned license key
-(extend `LicenseVerifier`), exposed as `features` so the SDK and `Reader` UI can
-show/hide trusted signing and fail early.
+**Phase 1b — Client wiring (done).** `secureSubscription()` fetches the token
+through the existing signed-request path, offline-cached and verified against
+the pinned license key (reusing `LicenseVerifier`), exposed as `features` so the
+SDK and `Reader` UI can show/hide trusted signing and fail early. Against an
+open server with no overlay it resolves to the free tier.
 
 **Phase 2 — Trusted signing.** On-device keypair (Keystore / Secure Enclave) →
 CSR → the server's CA issues a short-lived certificate for `signing`
@@ -150,7 +167,9 @@ validation, usage metering, and offline-grace tuning.
 
 ## 7. Data model
 
-A subscription record per account (`db.subscriptions[userId]`):
+A subscription record per account, kept by the private overlay in the open
+server's extension namespace (`store.ext('subscriptions')[userId]`, persisted
+with the rest of the db):
 
 ```jsonc
 {
@@ -163,8 +182,8 @@ A subscription record per account (`db.subscriptions[userId]`):
 ```
 
 Set by `PUT /admin/users/:userId/subscription` and removed by
-`DELETE /admin/users/:userId/subscription`. In production these are driven by the
-billing webhook, not by hand.
+`DELETE /admin/users/:userId/subscription` — both added by the overlay. In
+production these are driven by the billing webhook, not by hand.
 
 ## 8. Open questions
 

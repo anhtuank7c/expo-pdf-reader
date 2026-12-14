@@ -389,6 +389,8 @@ class SecureClient(
       return keptSubscription(file) ?: freeSubscription()
     }
     if (r.status >= 500 || r.status == 408 || r.status == 429) keptSubscription(file)?.let { return it }
+    // An open server without the subscription overlay has no such route: the free tier.
+    if (r.status == 404) return freeSubscription()
     val doc = check(r, "subscription").json()
     // Trust only a correctly signed token; a tampered one is no better than none.
     if (!signed(doc)) return keptSubscription(file) ?: freeSubscription()

@@ -4,6 +4,10 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- Printing through the system print dialog (iOS `UIPrintInteractionController`, Android `PrintManager`). `printPdf(path, options?)` prints a local file; `print(options?)` on the `PdfReaderView` ref prints the open document — a file or URL directly, a protected book only when its license grants it (`canPrint`). The built-in `Reader` UI shows a **Print** item in the More menu (the `print` feature, hidden for protected books that disallow it). `getDocumentInfo()` now reports `canPrint`.
+
 ## [0.1.0] - 2026-12-13
 
 First public release.

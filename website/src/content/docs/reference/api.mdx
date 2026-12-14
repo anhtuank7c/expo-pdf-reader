@@ -24,7 +24,7 @@ The native view that draws the pages. Key props:
 
 Events: `onLoad` (gives `docKey`, page count, rights), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onHistoryChange`.
 
-Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSearchHits(hits, current)`, `placeSignature(...)`, `pageForAI(page)`, and more.
+Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSearchHits(hits, current)`, `placeSignature(...)`, `pageForAI(page)`, `print(options?)`, and more.
 
 ## Annotations
 
@@ -60,6 +60,16 @@ verifyPdf(path, trustedRoots?)             // check a file's signatures
 writeInkToPdf(input, output, doc, ids?)    // burn handwriting into the PDF
 fileOrigin(path) / revertFile(path) / markSent(path)
 ```
+
+## Printing
+
+```ts
+import { printPdf } from 'expo-pdf-reader';
+printPdf(path, { jobName })        // a local file, through the system print dialog
+await ref.current.print({ jobName }) // the open document: file or URL directly, a protected book only if its license allows
+```
+
+The OS print dialog is iOS `UIPrintInteractionController` and Android `PrintManager`. The ref's `print()` reads a URL or a sealed book in full first; it rejects a protected book whose license withholds printing. `getDocumentInfo()` reports `canPrint` so UI can hide the action. Both resolve to `{ completed }` (false if the dialog was dismissed; on Android, true once it is shown). The built-in `Reader` has a **Print** item in its More menu (the `print` feature).
 
 ## Links
 

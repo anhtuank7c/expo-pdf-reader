@@ -81,6 +81,8 @@ export type ReaderFeatures = {
   assistant?: boolean;
   /** "Back up notes and bookmarks" in More. Off by default. */
   backup?: boolean;
+  /** "Print" in More — a file or plain URL always, a protected book only when its license allows it. */
+  print?: boolean;
   search?: boolean;
   /** Contents, bookmarks and notes. */
   contents?: boolean;
@@ -271,7 +273,7 @@ const TITLE_ROW = 52;
 const TABS_ROW = 44;
 const BOTTOM_ROW = 62;
 
-const ALL: Required<ReaderFeatures> = { annotate: true, sign: true, assistant: false, backup: false, search: true, contents: true, autoScroll: true, textView: true, viewSettings: true };
+const ALL: Required<ReaderFeatures> = { annotate: true, sign: true, assistant: false, backup: false, print: true, search: true, contents: true, autoScroll: true, textView: true, viewSettings: true };
 
 /**
  * A whole reading screen around PdfReaderView: the title bar, the tabs of
@@ -344,7 +346,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string[]>([]);
-  const [doc, setDoc] = useState<{ key: string; isFile: boolean; signatures: number; allowAI: boolean; canCopy: boolean; reader: number } | null>(null);
+  const [doc, setDoc] = useState<{ key: string; isFile: boolean; signatures: number; allowAI: boolean; canCopy: boolean; canPrint: boolean; reader: number } | null>(null);
   const [section, setSection] = useState<Section>('read');
   // Opened sideways: straight to full screen.
   const [chrome, setChrome] = useState(() => !(landscape && prefs.landscapeFull));
@@ -1387,6 +1389,8 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
             signatures: e.signatureCount,
             allowAI: e.isFile || !!(r && 'allowAI' in r && r.allowAI),
             canCopy: e.isFile || !!(r && 'canCopy' in r && r.canCopy),
+            // A file or a plain URL prints; a sealed book only when its license grants it.
+            canPrint: r && 'kind' in r ? r.canPrint : true,
             reader: e.reader,
           });
           const parts: string[] = [];
@@ -2171,6 +2175,21 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                 />
               )}
               {(hasSignatures || canSign) && <MenuItem styles={styles} icon="verify" label={T.digitalSignatures} detail={hasSignatures ? T.inThisDocument(doc!.signatures) : T.noneYet} onPress={openSignatures} />}
+              {has.print && doc?.canPrint && (
+                <MenuItem
+                  styles={styles}
+                  icon="print"
+                  label={T.print}
+                  onPress={async () => {
+                    setSheet(null);
+                    try {
+                      await ref.current?.print({ jobName: title });
+                    } catch (e) {
+                      fail(e);
+                    }
+                  }}
+                />
+              )}
               {more.menuItems?.map((a) => (
                 <MenuItem
                   key={a.key}

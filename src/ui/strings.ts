@@ -252,6 +252,7 @@ export const READER_STRINGS = {
   digitalSignatures: 'Digital signatures',
   inThisDocument: (n: number) => `${n} in this document`,
   noneYet: 'None yet',
+  print: 'Print',
   closeDocument: 'Close the document',
   license: (kind: string, until: Date | null) => `License: ${kind}${until ? ` until ${until.toLocaleDateString()}` : ''}`,
   pagesRead: (count: number, read: number) => `${count} pages, ${read} read`,

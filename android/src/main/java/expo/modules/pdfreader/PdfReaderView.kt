@@ -3013,6 +3013,44 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   val currentDocument: ReaderDocument? get() = doc
   fun currentPageIndex() = currentPage()
 
+  /** A file and a plain URL always print; a sealed book only when its license grants it. */
+  val canPrint: Boolean
+    get() = doc?.let { it.licenseId == null || it.rights["canPrint"] == true } ?: false
+
+  /**
+   * Prints the open document through [PdfPrint]. A file prints straight from its
+   * path; a URL or a sealed book is read in full into a temporary file first.
+   */
+  fun printDocument(activity: android.app.Activity, jobName: String?, done: (Boolean) -> Unit, fail: (Throwable) -> Unit) {
+    val d = doc ?: return fail(IllegalStateException("No document is open"))
+    if (!canPrint) return fail(SecurityException("Printing is not allowed for this book"))
+    val name = jobName ?: d.path?.substringAfterLast('/') ?: "Document"
+    val path = d.path
+    if (path != null) {
+      activity.runOnUiThread { PdfPrint.print(activity, java.io.File(path), name, done) }
+      return
+    }
+    io.execute {
+      try {
+        val tmp = java.io.File.createTempFile("print-", ".pdf", context.cacheDir)
+        java.io.FileOutputStream(tmp).use { out ->
+          var pos = 0L
+          val chunk = 1 shl 20
+          while (pos < d.length) {
+            val n = minOf(chunk.toLong(), d.length - pos).toInt()
+            val part = d.read(pos, n)
+            if (part.isEmpty()) break
+            out.write(part)
+            pos += part.size
+          }
+        }
+        activity.runOnUiThread { PdfPrint.print(activity, tmp, name) { ok -> tmp.delete(); done(ok) } }
+      } catch (e: Throwable) {
+        activity.runOnUiThread { fail(e) }
+      }
+    }
+  }
+
   /** Runs on the render thread with the open document. */
   fun <T> withDocument(work: (ReaderDocument) -> T, done: (T?, Throwable?) -> Unit) {
     val r = renderer ?: return done(null, IllegalStateException("No document"))

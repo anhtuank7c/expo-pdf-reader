@@ -414,6 +414,14 @@ class PdfReaderModule : Module() {
       }
     } }
 
+    AsyncFunction("printPdf") { source: String, options: Map<String, Any?>?, promise: Promise ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject("ERR_PRINT", "No activity to print from", null)
+      val file = java.io.File(source.removePrefix("file://"))
+      if (!file.isFile) return@AsyncFunction promise.reject("ERR_PRINT", "No PDF file at ${file.path}", null)
+      val name = (options?.get("jobName") as? String) ?: file.name
+      activity.runOnUiThread { PdfPrint.print(activity, file, name) { completed -> promise.resolve(mapOf("completed" to completed)) } }
+    }
+
     View(PdfReaderView::class) {
       Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit")
       Prop("source") { view: PdfReaderView, source: Map<String, Any?>? -> view.setSource(source) }
@@ -508,7 +516,16 @@ class PdfReaderModule : Module() {
       }.runOnQueue(Queues.MAIN)
       AsyncFunction("getDocumentInfo") { view: PdfReaderView ->
         val d = view.currentDocument ?: return@AsyncFunction null
-        mapOf("docKey" to d.docKey, "path" to d.path, "pageCount" to d.pageCount, "page" to view.currentPageIndex(), "signatureCount" to d.signatureCount)
+        mapOf("docKey" to d.docKey, "path" to d.path, "pageCount" to d.pageCount, "page" to view.currentPageIndex(), "signatureCount" to d.signatureCount, "canPrint" to view.canPrint)
+      }.runOnQueue(Queues.MAIN)
+      AsyncFunction("print") { view: PdfReaderView, options: Map<String, Any?>?, promise: Promise ->
+        val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject("ERR_PRINT", "No activity to print from", null)
+        view.printDocument(
+          activity,
+          options?.get("jobName") as? String,
+          { completed -> promise.resolve(mapOf("completed" to completed)) },
+          { e -> promise.reject("ERR_PRINT", e.message, e) },
+        )
       }.runOnQueue(Queues.MAIN)
     }
 

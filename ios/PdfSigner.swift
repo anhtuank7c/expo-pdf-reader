@@ -184,6 +184,19 @@ enum PdfSigner {
     throw PdfFile.Invalid("No key in \(path)")
   }
 
+  /// Certificates from PEM (the server-issued signing cert first, then the CA chain).
+  static func parseChain(_ pem: [String]) throws -> [SecCertificate] {
+    try pem.map { p in
+      let body = p.replacingOccurrences(of: "-----BEGIN CERTIFICATE-----", with: "")
+        .replacingOccurrences(of: "-----END CERTIFICATE-----", with: "")
+        .components(separatedBy: .whitespacesAndNewlines).joined()
+      guard let der = Data(base64Encoded: body), let cert = SecCertificateCreateWithData(nil, der as CFData) else {
+        throw PdfFile.Invalid("A certificate in the chain could not be read")
+      }
+      return cert
+    }
+  }
+
   private static func parts(_ id: SecIdentity) throws -> (SecKey, SecCertificate) {
     var key: SecKey?
     var cert: SecCertificate?
@@ -213,8 +226,10 @@ enum PdfSigner {
 
   private static let contentsBytes = 16384
 
-  /// Signs `input` into `output`. Returns the signer's name.
-  static func signDigital(input: String, output: String, identity: Identity, options o: Options, progress: (Float) -> Void) throws -> String {
+  /// Signs `input` into `output`. Returns the signer's name. `timestamp`, given
+  /// the SHA-256 of the signature value, may return an RFC-3161 token to embed
+  /// (PAdES-T); without one the signature is CAdES-BES.
+  static func signDigital(input: String, output: String, identity: Identity, options o: Options, timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
     guard let signer = identity.chain.first else { throw PdfFile.Invalid("No certificate") }
     let subject = try PdfSignatures.names(signer)
     let name = subject["CN"] ?? subject["O"] ?? "?"
@@ -314,7 +329,7 @@ enum PdfSigner {
       catalog["AcroForm"] = d
       up.add(root.num, pdf.genOf(root.num), try pdf.serialize(root.num, catalog))
     }
-    let place16k = PdfUpdate.Hole(num: sigNum, contentsBytes: contentsBytes) { try Cms.sign($0, identity.key, identity.chain) }
+    let place16k = PdfUpdate.Hole(num: sigNum, contentsBytes: contentsBytes) { try Cms.sign($0, identity.key, identity.chain, timestamp) }
     try up.write(output, hole: place16k, progress: progress)
     try check(input, output, 1)
     return name
@@ -465,9 +480,12 @@ enum PdfSigner {
 
   // MARK: - CMS
 
-  /// CMS SignedData for PAdES (CAdES-BES, detached): what goes into /Contents.
+  /// CMS SignedData for PAdES (CAdES-BES, or -T with a timestamp): what goes into /Contents.
   private enum Cms {
-    static func sign(_ documentHash: [UInt8], _ key: SecKey, _ chain: [SecCertificate]) throws -> [UInt8] {
+    /// id-aa-timeStampToken: the RFC-3161 token, as an unsigned attribute (PAdES-T).
+    static let timestampToken = "1.2.840.113549.1.9.16.2.14"
+
+    static func sign(_ documentHash: [UInt8], _ key: SecKey, _ chain: [SecCertificate], _ timestamp: ([UInt8]) -> [UInt8]? = { _ in nil }) throws -> [UInt8] {
       let ders = chain.map { [UInt8](SecCertificateCopyData($0) as Data) }
       guard let first = ders.first else { throw PdfFile.Invalid("No certificate") }
       let signer = try PdfSignatures.Cert(first)
@@ -492,13 +510,20 @@ enum PdfSigner {
       let sigAlg = signer.isEc ? Der.seq(Der.oid("1.2.840.10045.4.3.2")) : Der.seq(Der.oid("1.2.840.113549.1.1.11"), Der.nul())
       var signedAttrs = attrsSet
       signedAttrs[0] = 0xA0
-      let signerInfo = Der.seq(
+      // A trusted timestamp over the signature value, when the TSA answers: the
+      // signature then verifies even after its short-lived certificate expires.
+      var parts: [[UInt8]] = [
         Der.integer([1]),
         Der.seq(signer.issuer.raw, Der.integer(signer.serial)),
         digestAlg,
         signedAttrs,
         sigAlg,
-        Der.octets([UInt8](signature)))
+        Der.octets([UInt8](signature)),
+      ]
+      if let token = timestamp([UInt8](SHA256.hash(data: signature))) {
+        parts.append(Der.implicitSet(1, [Der.seq(Der.oid(timestampToken), Der.set(token))]))
+      }
+      let signerInfo = Der.tlv(Der.sequence, Array(parts.joined()))
       let signedData = Der.seq(
         Der.integer([1]),
         Der.set(digestAlg),

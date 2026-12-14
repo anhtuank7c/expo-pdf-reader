@@ -8,12 +8,14 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.security.KeyChain
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.Signature
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -153,6 +155,12 @@ object PdfSigner {
     return Identity(key, chain)
   }
 
+  /** Certificates from PEM (the server-issued signing cert first, then the CA chain). */
+  fun parseChain(pem: List<String>): List<X509Certificate> {
+    val cf = CertificateFactory.getInstance("X.509")
+    return pem.map { cf.generateCertificate(ByteArrayInputStream(it.toByteArray(Charsets.US_ASCII))) as X509Certificate }
+  }
+
   /** A PKCS #12 (.p12, .pfx) file: the first key in it. */
   fun fromPkcs12(path: String, password: String): Identity {
     val ks = KeyStore.getInstance("PKCS12")
@@ -179,8 +187,12 @@ object PdfSigner {
 
   private const val CONTENTS_BYTES = 16384
 
-  /** Signs [input] into [output]. Returns the signer's name. */
-  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, progress: (Float) -> Unit = {}): String {
+  /**
+   * Signs [input] into [output]. Returns the signer's name. [timestamp], given
+   * the SHA-256 of the signature value, may return an RFC-3161 token to embed
+   * (PAdES-T); without one the signature is CAdES-BES.
+   */
+  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
     val file = File(input)
     val signer = id.chain.first()
     val subject = PdfSignatures.names(signer.subjectX500Principal.encoded)
@@ -281,7 +293,7 @@ object PdfSigner {
           up.add(pdf.rootRef.num, pdf.genOf(pdf.rootRef.num), pdf.serialize(pdf.rootRef.num, catalog))
         }
       }
-      up.write(File(output), PdfUpdate.Hole(sigNum, CONTENTS_BYTES) { Cms.sign(it, id.key, id.chain) }, progress)
+      up.write(File(output), PdfUpdate.Hole(sigNum, CONTENTS_BYTES) { Cms.sign(it, id.key, id.chain, timestamp) }, progress)
     }
     check(input, output, 1)
     return name
@@ -404,11 +416,13 @@ object PdfSigner {
   }
 }
 
-/** CMS SignedData for PAdES (CAdES-BES, detached): what goes into /Contents. */
+/** CMS SignedData for PAdES (CAdES-BES, or -T with a timestamp): what goes into /Contents. */
 object Cms {
   private const val SHA256 = "2.16.840.1.101.3.4.2.1"
+  /** id-aa-timeStampToken: the RFC-3161 token, as an unsigned attribute (PAdES-T). */
+  private const val TIMESTAMP_TOKEN = "1.2.840.113549.1.9.16.2.14"
 
-  fun sign(documentHash: ByteArray, key: PrivateKey, chain: List<X509Certificate>): ByteArray {
+  fun sign(documentHash: ByteArray, key: PrivateKey, chain: List<X509Certificate>, timestamp: (ByteArray) -> ByteArray? = { null }): ByteArray {
     val signer = chain.first()
     val digestAlg = Der.seq(Der.oid(SHA256))
     val certHash = MessageDigest.getInstance("SHA-256").digest(signer.encoded)
@@ -433,13 +447,20 @@ object Cms {
     }
     val sigAlg = if (ec) Der.seq(Der.oid("1.2.840.10045.4.3.2")) else Der.seq(Der.oid("1.2.840.113549.1.1.11"), Der.nul())
     val signedAttrs = attrsSet.copyOf().also { it[0] = 0xA0.toByte() }
+    // A trusted timestamp over the signature value, when the TSA answers: the
+    // signature then verifies even after its short-lived certificate expires.
+    val tsToken = timestamp(MessageDigest.getInstance("SHA-256").digest(signature))
+    val unsignedAttrs = tsToken?.let { Der.implicitSet(1, listOf(Der.seq(Der.oid(TIMESTAMP_TOKEN), Der.set(it)))) }
     val signerInfo = Der.seq(
-      Der.integer(1),
-      Der.seq(signer.issuerX500Principal.encoded, Der.integer(signer.serialNumber)),
-      digestAlg,
-      signedAttrs,
-      sigAlg,
-      Der.octets(signature),
+      *listOfNotNull(
+        Der.integer(1),
+        Der.seq(signer.issuerX500Principal.encoded, Der.integer(signer.serialNumber)),
+        digestAlg,
+        signedAttrs,
+        sigAlg,
+        Der.octets(signature),
+        unsignedAttrs,
+      ).toTypedArray(),
     )
     val signedData = Der.seq(
       Der.integer(1),

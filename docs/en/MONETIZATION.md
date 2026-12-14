@@ -154,10 +154,16 @@ the pinned license key (reusing `LicenseVerifier`), exposed as `features` so the
 SDK and `Reader` UI can show/hide trusted signing and fail early. Against an
 open server with no overlay it resolves to the free tier.
 
-**Phase 2 — Trusted signing.** On-device keypair (Keystore / Secure Enclave) →
-CSR → the server's CA issues a short-lived certificate for `signing`
-subscribers; `PdfSigner` signs locally and embeds a trusted RFC-3161 timestamp
-(and LTV). The free self-signed path is untouched.
+**Phase 2 — Trusted signing (done).** A self-managed CA (root + issuing
+intermediate, ECDSA P-256) and a self-run RFC-3161 TSA live in the private
+overlay. On-device keypair (Android Keystore / iOS Secure Enclave, non-exportable)
+→ CSR → the server issues a short-lived certificate to `signing` subscribers
+(`POST /v1/signing/certificate`), the server — not the CSR — setting the
+identity. `PdfSigner` signs locally with the hardware key and embeds a trusted
+timestamp (`POST /v1/signing/timestamp`) so the PAdES signature survives the
+short-lived cert (PAdES-T). A verifier pins the CA chain (`GET /v1/signing/ca`);
+exposed as `signPdf(..., { trusted: true })`. The `{ alias }` and `{ pkcs12 }`
+paths are untouched, and an open server with no overlay falls back to CAdES-BES.
 
 **Phase 3 — Billing.** A payment provider → webhook → subscription state →
 entitlement issuance, plus a customer portal. This is the revenue plumbing.
@@ -187,12 +193,14 @@ production these are driven by the billing webhook, not by hand.
 
 ## 8. Open questions
 
-Decisions that shape later phases, to settle before Phase 2/3:
+Decisions that shape later phases, to settle before Phase 3:
 
 1. **Payment provider** — Stripe (web), App Store / Play IAP via RevenueCat
    (mobile; note the 15–30 % platform cut on in-app digital subscriptions), or
    both.
-2. **CA strategy** — a self-managed intermediate CA, or reselling a commercial
-   CA's certificates. Affects how much a signature is trusted by third parties.
-3. **Timestamp authority** — run an own RFC-3161 TSA, or proxy a commercial one
-   under the subscription.
+2. **CA strategy** *(decided: self-managed intermediate CA)* — the overlay runs
+   its own root + issuing intermediate. A verifier trusts a signature by pinning
+   that CA; third-party trust (a publicly cross-signed CA) is a later option.
+3. **Timestamp authority** *(decided: self-run RFC-3161 TSA)* — the overlay runs
+   its own TSA, its cert chained to the same CA, rather than proxying a
+   commercial one.

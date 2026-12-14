@@ -214,6 +214,13 @@ export type SignOptions = {
    */
   stampLabels?: { signedBy?: string; date?: string; reason?: string; dateFormat?: string };
 } & (
+  /**
+   * Trusted signing: a key the device holds in secure hardware, certified on
+   * demand by the subscription server's CA (needs the `signing` feature, see
+   * {@link secureSubscription}), and timestamped so the signature stays valid
+   * after that short-lived certificate expires. Requires {@link secureLogin}.
+   */
+  | { trusted: true }
   /** A certificate of the system (Android) or the app's Keychain (iOS), from `chooseCertificate()`. */
   | { alias: string }
   /** A .p12 / .pfx file and its password. */

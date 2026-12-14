@@ -425,8 +425,14 @@ export const writeInkToPdf = (input: string, output: string, doc: string, ids?: 
 
 /**
  * Signs a PDF file digitally (PAdES, ETSI.CAdES.detached) with a visible
- * stamp, into `output`. The certificate: one of the system (Android) or the
- * app's Keychain (iOS), from `chooseCertificate`, or a .p12 file and its password.
+ * stamp, into `output`. The certificate is one of:
+ *
+ *  - `{ trusted: true }` — a key the device holds in secure hardware,
+ *    certified on demand by the subscription server's CA and timestamped
+ *    (PAdES-T). Needs {@link secureLogin} and the `signing` feature.
+ *  - `{ alias }` — a certificate of the system (Android) or the app's Keychain
+ *    (iOS), from {@link chooseCertificate}.
+ *  - `{ pkcs12, password }` — a .p12 / .pfx file and its password.
  */
 export const signPdf = (input: string, output: string, options: SignOptions) => native.signPdf(input, output, options);
 

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.graphics.RectF
 import android.security.KeyChain
+import android.util.Base64
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -385,10 +386,24 @@ class PdfReaderModule : Module() {
     AsyncFunction("signPdf") { input: String, output: String, options: Map<String, Any?>, promise: Promise -> heavy(promise) {
       requireNewFile(input, output)
       val ctx = appContext.reactContext ?: throw IllegalStateException("No context")
+      // Trusted signing: the device key is certified on demand by the server's
+      // CA (the `signing` feature), and the signature is timestamped so it
+      // outlasts that short-lived cert.
+      var timestamp: (ByteArray) -> ByteArray? = { null }
       val identity = when {
+        options["trusted"] == true -> {
+          val c = requireClient()
+          val issued = c.signingCertificate(DocSigner.csrPem())
+          val chain = buildList {
+            add(issued.getString("certificate"))
+            issued.optJSONArray("chain")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) }
+          }
+          timestamp = { hash -> c.timestamp(hash)?.let { Base64.decode(it, Base64.NO_WRAP) } }
+          DocSigner.identity(chain)
+        }
         options["alias"] is String -> PdfSigner.fromKeyChain(ctx, options["alias"] as String)
         options["pkcs12"] is String -> PdfSigner.fromPkcs12((options["pkcs12"] as String).removePrefix("file://"), options["password"] as? String ?: "")
-        else -> throw IllegalArgumentException("Pass a certificate: alias (chooseCertificate) or pkcs12 + password")
+        else -> throw IllegalArgumentException("Pass a certificate: trusted (the subscription CA), alias (chooseCertificate) or pkcs12 + password")
       }
       val rect = (options["rect"] as? List<*>)?.map { (it as Number).toFloat() }?.let { RectF(it[0], it[1], it[2], it[3]) }
       val name = PdfSigner.signDigital(
@@ -399,6 +414,7 @@ class PdfReaderModule : Module() {
           contact = options["contact"] as? String ?: "",
           stamp = (options["stampLabels"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
         ),
+        timestamp,
       ) { fileProgress(output, it) }
       store().setOrigin(output.removePrefix("file://"), "sign", input.removePrefix("file://"), emptyList(), name, (options["page"] as? Number)?.toInt() ?: 0)
       // A draft until sent (markSent): undoing it deletes the copy.

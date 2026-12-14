@@ -318,6 +318,21 @@ final class SecureClient {
     return doc
   }
 
+  // MARK: - trusted signing (server/private/signing.js)
+
+  /// A signing certificate for `csrPem`: `{ certificate, chain, expiresAt }`. Needs the `signing` feature.
+  func signingCertificate(_ csrPem: String) throws -> [String: Any] {
+    try check(try request("POST", "/v1/signing/certificate", json: ["csr": csrPem], signed: true), "signing certificate").json
+  }
+
+  /// An RFC-3161 timestamp token (base64) for `hash` (the SHA-256 of the signature value); nil if the server has no TSA.
+  func timestamp(_ hash: Data) throws -> String? {
+    let r = try request("POST", "/v1/signing/timestamp", json: ["hash": hash.base64EncodedString()], signed: true)
+    // An open server without the overlay has no TSA: the signature stays CAdES-BES.
+    if r.status == 404 { return nil }
+    return try check(r, "timestamp").json["timestamp"] as? String
+  }
+
   func license(_ book: String) throws -> [String: Any] {
     guard SealedRangeSource.isBookId(book) else { throw PdfError("Not a book id") }
     licensing.lock(); defer { licensing.unlock() }

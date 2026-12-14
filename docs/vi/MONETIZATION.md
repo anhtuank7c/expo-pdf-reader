@@ -177,8 +177,15 @@ name/amount/interval từ Stripe API) để ứng dụng liệt kê thay vì har
 id. Toàn bộ vòng đã chạy: thanh toán → webhook → tính năng, checkout, portal,
 catalog.
 
-**Giai đoạn 4 — Gia cố.** Thu hồi chứng chỉ (OCSP/CRL), xác thực dài hạn (LTV), đo
-mức dùng, và tinh chỉnh thời gian ân hạn offline.
+**Giai đoạn 4 — Gia cố (đang làm).** **Giai đoạn 4a xong:** thu hồi chứng chỉ
+bằng CRL. CA ghi lại mọi chứng chỉ ký đã cấp và ký một danh sách thu hồi
+(`GET /v1/signing/crl`, DER, phục vụ công khai) cho các serial mà admin (ở
+production là webhook thanh toán khi huỷ) thu hồi theo tài khoản hoặc theo
+thiết bị; chứng chỉ cấp ra mang điểm phân phối CRL khi cấu hình URL công khai.
+Chứng chỉ đầu cuối sống ngắn nên bước này lo cho việc huỷ giữa phiên và làm nền
+cho bước kế tiếp — xác thực dài hạn (LTV), nhúng dữ liệu thu hồi vào PDF đã ký.
+**Còn lại:** xác thực dài hạn (PAdES-LT/LTA — DSS trong PDF cùng dấu thời gian
+lưu trữ), đo mức dùng, và tinh chỉnh thời gian ân hạn offline.
 
 ## 7. Mô hình dữ liệu
 

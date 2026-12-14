@@ -8,6 +8,7 @@ import {
   benchmark,
   documentCover,
   localPdfs,
+  printPdf,
   secureBenchmark,
   secureBooks,
   secureClearCache,
@@ -295,6 +296,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         openFile(path, path.split('/').pop() ?? path, { initialPage: page ? Number(page) : undefined, demo, tour: TEST_HOOKS && /[?&]tour=1/.test(url) });
         return;
       }
+      // Test hook: pdfreader://print?path=<absolute .pdf> opens the system
+      // print dialog for a local file (exercises printPdf without the UI).
+      if (TEST_HOOKS && url?.startsWith('pdfreader://print')) {
+        const p = url.match(/[?&]path=([^&]+)/)?.[1];
+        if (!p) return;
+        const path = decodeURIComponent(p);
+        if (!path.startsWith('/') || !/\.pdf$/i.test(path) || path.split('/').includes('..')) return setError('Not a PDF file');
+        printPdf(path, { jobName: path.split('/').pop() })
+          .then((r) => void report({ book: 'print', result: r }))
+          .catch((e) => setError(String(e)));
+        return;
+      }
       const name = url?.match(/[?&]book=([^&]+)/)?.[1];
       if (!url || !name) return;
       const title = decodeURIComponent(name);
@@ -382,6 +395,21 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     const p = process.env.EXPO_PUBLIC_DEMO_OPEN;
     if (!TEST_HOOKS || !p) return;
     const t = setTimeout(() => openFile(p, p.split('/').pop() ?? p, { tour: true }), 2200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Demo: open the system print dialog for EXPO_PUBLIC_DEMO_PRINT (a .pdf path)
+  // in-app, so a simulator can screenshot the print sheet without the "Open
+  // in…?" prompt a deep link would raise.
+  useEffect(() => {
+    const p = process.env.EXPO_PUBLIC_DEMO_PRINT;
+    if (!TEST_HOOKS || !p) return;
+    const t = setTimeout(() => {
+      printPdf(p, { jobName: p.split('/').pop() })
+        .then((r) => void report({ book: 'print', result: r }))
+        .catch((e) => setError(String(e)));
+    }, 2500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

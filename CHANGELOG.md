@@ -7,6 +7,7 @@ All notable changes to this package are listed here. The format follows [Keep a 
 ### Added
 
 - `secureSubscription()`: the signed-in account's paid features (`drm`, `signing`) as a signed, device-bound token the app checks offline. A subscriber keeps their features until the lease expires (re-fetched online); a free or offline account resolves to `{ tier: 'free', features: { drm: false, signing: false } }`. See [Monetization](docs/en/MONETIZATION.md).
+- Trusted signing: `signPdf(input, output, { trusted: true })` signs with a key the device holds in secure hardware (Android Keystore / iOS Secure Enclave), certified on demand by the subscription server's CA and timestamped (RFC-3161) so the PAdES signature stays verifiable after that short-lived certificate expires (PAdES-T). Needs `secureLogin` and the `signing` feature. The private key never leaves secure storage; a verifier pins the CA chain (`GET /v1/signing/ca`). Against an open server without the overlay, the signature falls back to CAdES-BES (no timestamp). Joins the existing `{ alias }` and `{ pkcs12, password }` certificate sources.
 
 ## [0.2.0] - 2026-12-14
 

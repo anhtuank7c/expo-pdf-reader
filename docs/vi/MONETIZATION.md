@@ -149,10 +149,16 @@ cầu đã ký sẵn có, cache offline và xác minh với khoá license đã g
 `LicenseVerifier`), phơi ra dưới dạng `features` để SDK và UI `Reader` ẩn/hiện ký tin
 cậy và báo lỗi sớm. Với máy chủ mở không có lớp phủ, nó trả về gói miễn phí.
 
-**Giai đoạn 2 — Ký tin cậy.** Cặp khoá sinh trên thiết bị (Keystore / Secure
-Enclave) → CSR → CA của máy chủ cấp chứng chỉ ngắn hạn cho người thuê bao `signing`;
-`PdfSigner` ký cục bộ và nhúng dấu thời gian RFC-3161 tin cậy (và LTV). Đường tự ký
-miễn phí không bị đụng tới.
+**Giai đoạn 2 — Ký tin cậy (xong).** Một CA tự quản (gốc + trung gian cấp phát,
+ECDSA P-256) và một TSA RFC-3161 tự chạy nằm trong lớp phủ riêng tư. Cặp khoá sinh
+trên thiết bị (Android Keystore / iOS Secure Enclave, không xuất được) → CSR → máy
+chủ cấp chứng chỉ ngắn hạn cho người thuê bao `signing` (`POST /v1/signing/certificate`),
+máy chủ — chứ không phải CSR — đặt danh tính. `PdfSigner` ký cục bộ bằng khoá phần
+cứng và nhúng dấu thời gian tin cậy (`POST /v1/signing/timestamp`) để chữ ký PAdES
+còn hiệu lực sau khi chứng chỉ ngắn hạn hết hạn (PAdES-T). Người xác minh ghim chuỗi
+CA (`GET /v1/signing/ca`); phơi ra qua `signPdf(..., { trusted: true })`. Đường
+`{ alias }` và `{ pkcs12 }` không bị đụng tới, và máy chủ mở không có lớp phủ sẽ
+lui về CAdES-BES.
 
 **Giai đoạn 3 — Thanh toán.** Một nhà cung cấp thanh toán → webhook → trạng thái
 thuê bao → cấp quyền tính năng, cùng cổng khách hàng. Đây là đường ống doanh thu.
@@ -182,12 +188,13 @@ những thao tác này do webhook thanh toán điều khiển, không phải là
 
 ## 8. Câu hỏi còn mở
 
-Những quyết định định hình các giai đoạn sau, cần chốt trước Giai đoạn 2/3:
+Những quyết định định hình các giai đoạn sau, cần chốt trước Giai đoạn 3:
 
 1. **Nhà cung cấp thanh toán** — Stripe (web), App Store / Play IAP qua RevenueCat
    (di động; lưu mức cắt 15–30 % của nền tảng với thuê bao số trong ứng dụng), hoặc
    cả hai.
-2. **Chiến lược CA** — một CA trung gian tự quản, hoặc bán lại chứng chỉ của một CA
-   thương mại. Ảnh hưởng tới mức tin cậy của chữ ký với bên thứ ba.
-3. **Cơ quan dấu thời gian** — tự chạy một TSA RFC-3161, hoặc proxy một TSA thương
-   mại dưới gói thuê bao.
+2. **Chiến lược CA** *(đã chốt: CA trung gian tự quản)* — lớp phủ tự chạy gốc +
+   trung gian cấp phát. Người xác minh tin chữ ký bằng cách ghim CA đó; tin cậy bên
+   thứ ba (một CA được ký chéo công khai) là lựa chọn sau.
+3. **Cơ quan dấu thời gian** *(đã chốt: TSA RFC-3161 tự chạy)* — lớp phủ tự chạy
+   TSA, chứng chỉ của nó chuỗi tới cùng CA, thay vì proxy một TSA thương mại.

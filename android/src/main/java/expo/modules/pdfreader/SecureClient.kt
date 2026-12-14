@@ -409,6 +409,23 @@ class SecureClient(
       .put("expiresAt", 0L)
       .put("subscriptionEndsAt", 0L)
 
+  /* --- trusted signing (server/private/signing.js) ---------------------------------
+     The signing CA (private overlay) turns a device CSR into a short-lived
+     certificate and timestamps the signature, so a `signing` subscriber's PAdES
+     signature chains to a CA a verifier trusts and stays valid past the cert. */
+
+  /** A signing certificate for [csrPem]: `{ certificate, chain, expiresAt }`. Needs the `signing` feature. */
+  fun signingCertificate(csrPem: String): JSONObject =
+    check(request("POST", "/v1/signing/certificate", JSONObject().put("csr", csrPem), signed = true), "signing certificate").json()
+
+  /** An RFC-3161 timestamp token (base64) for [hash] (the SHA-256 of the signature value); null if the server has no TSA. */
+  fun timestamp(hash: ByteArray): String? {
+    val r = request("POST", "/v1/signing/timestamp", JSONObject().put("hash", Base64.encodeToString(hash, Base64.NO_WRAP)), signed = true)
+    // An open server without the overlay has no TSA: the signature stays CAdES-BES.
+    if (r.status == 404) return null
+    return check(r, "timestamp").json().getString("timestamp")
+  }
+
   /**
    * The stored license if its signature holds and it is valid for a while,
    * otherwise a new one. A stored license that was edited (or is from before

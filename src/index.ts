@@ -44,6 +44,24 @@ export type BenchmarkResult = {
 
 export type SecureBook = { id: string; title: string; fileSize: number; chunkCount: number };
 
+/** Paid features an account may use (server/src/subscriptions.js). */
+export type SubscriptionFeatures = { drm: boolean; signing: boolean };
+
+/**
+ * The account's subscription, from {@link secureSubscription}. A signed,
+ * device-bound token checked offline: a subscriber keeps their features until
+ * `expiresAt` (a lease, re-fetched online); a free account has `tier: 'free'`
+ * and no features.
+ */
+export type Subscription = {
+  tier: string;
+  features: SubscriptionFeatures;
+  /** When the cached token stops being trusted offline (ms epoch); 0 for the free tier. */
+  expiresAt: number;
+  /** When the subscription itself ends (ms epoch); 0 when none or no end. */
+  subscriptionEndsAt: number;
+};
+
 export type SecureBenchmarkResult = BenchmarkResult & {
   licenseMs: number;
   /** Getting the content key: imported into the Android Keystore, or unwrapped with the device's RSA key (iOS: Keychain). */
@@ -61,6 +79,7 @@ type NativeModule = {
   ): Promise<BenchmarkResult>;
   secureLogin(server: string, email: string, password: string, options?: SecureLoginOptions): Promise<SecureLogin>;
   secureBooks(): Promise<SecureBook[]>;
+  secureSubscription(): Promise<Subscription>;
   secureBenchmark(bookId: string, options: { width?: number }): Promise<SecureBenchmarkResult>;
   secureClearCache(): void;
   annotationsList(doc: string, light: boolean): Promise<Annotation[]>;
@@ -167,6 +186,14 @@ export const secureLogin = (server: string, email: string, password: string, opt
 
 /** Books the signed-in user owns; offline, those of the last time. The covers kept of other sealed books are deleted. */
 export const secureBooks = () => native.secureBooks();
+
+/**
+ * The signed-in account's paid features (DRM, trusted signing): a signed,
+ * device-bound token, cached so a subscriber keeps them offline until the lease
+ * expires. Offline with no valid cached token, or not subscribed, resolves to
+ * the free tier (`tier: 'free'`, no features). Call after {@link secureLogin}.
+ */
+export const secureSubscription = () => native.secureSubscription();
 
 /**
  * Opens a sealed book (license, Keystore unwrap, signed chunk requests,

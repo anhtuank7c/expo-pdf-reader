@@ -72,6 +72,19 @@ public class PdfReaderModule: Module {
         return list.map { b in b.filter { ["id", "title", "fileSize", "chunkCount"].contains($0.key) } }
       }
     }
+    AsyncFunction("secureSubscription") { (p: Promise) in
+      self.run(self.netQueue, p) {
+        let s = try self.client().subscription()
+        let f = s["features"] as? [String: Any] ?? [:]
+        return [
+          "tier": s["tier"] as? String ?? "free",
+          "features": ["drm": (f["drm"] as? Bool) ?? false, "signing": (f["signing"] as? Bool) ?? false],
+          "expiresAt": (s["expiresAt"] as? NSNumber)?.int64Value ?? 0,
+          "subscriptionEndsAt": (s["subscriptionEndsAt"] as? NSNumber)?.int64Value ?? 0,
+        ]
+      }
+    }
+
     AsyncFunction("secureBenchmark") { (book: String, options: [String: Any], p: Promise) in
       self.run(self.heavyQueue, p) {
         let c = try self.client()

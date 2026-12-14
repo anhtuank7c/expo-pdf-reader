@@ -376,6 +376,38 @@ class SecureClient(
       ?.takeIf { it.optString("user") == userKey && userKey.isNotEmpty() }?.optJSONArray("books")
 
   /**
+   * The account's paid features (server/src/subscriptions.js): a signed,
+   * device-bound token, cached so a subscriber keeps their features offline
+   * until the lease expires. Without the server, or without a validly signed
+   * token, the last good token still within its lease, else the free tier.
+   */
+  fun subscription(): JSONObject {
+    val file = File(dir, "subscription-u$userKey.json")
+    val r = try {
+      request("GET", "/v1/subscription", signed = true)
+    } catch (e: java.io.IOException) {
+      return keptSubscription(file) ?: freeSubscription()
+    }
+    if (r.status >= 500 || r.status == 408 || r.status == 429) keptSubscription(file)?.let { return it }
+    val doc = check(r, "subscription").json()
+    // Trust only a correctly signed token; a tampered one is no better than none.
+    if (!signed(doc)) return keptSubscription(file) ?: freeSubscription()
+    file.writeText(doc.toString())
+    return doc
+  }
+
+  private fun keptSubscription(f: File): JSONObject? =
+    f.takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
+      ?.takeIf { signed(it) && it.optLong("expiresAt") > System.currentTimeMillis() }
+
+  private fun freeSubscription(): JSONObject =
+    JSONObject()
+      .put("tier", "free")
+      .put("features", JSONObject().put("drm", false).put("signing", false))
+      .put("expiresAt", 0L)
+      .put("subscriptionEndsAt", 0L)
+
+  /**
    * The stored license if its signature holds and it is valid for a while,
    * otherwise a new one. A stored license that was edited (or is from before
    * signed licenses) is thrown away.

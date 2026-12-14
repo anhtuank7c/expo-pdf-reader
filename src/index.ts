@@ -3,7 +3,7 @@ import { Platform, StatusBar } from 'react-native';
 
 import type { PdfReaderViewRef } from './PdfReaderView';
 import type { PdfSource } from './PdfReaderView';
-import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PdfSignature, ReadingProgress, SignOptions, UndoResult } from './types';
+import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PdfSignature, PrintOptions, PrintResult, ReadingProgress, SignOptions, UndoResult } from './types';
 
 export type SyncResult = {
   sent: number;
@@ -94,6 +94,7 @@ type NativeModule = {
   writeInkToPdf(input: string, output: string, doc: string, ids: string[] | null): Promise<{ path: string; strokes: number }>;
   signPdf(input: string, output: string, options: SignOptions): Promise<{ path: string; signer: string }>;
   verifyPdf(path: string, roots: string[] | null): Promise<PdfSignature[]>;
+  printPdf(source: string, options: PrintOptions | null): Promise<PrintResult>;
   aiAsk(body: object): Promise<AssistantAnswer>;
   analyzeLink(url: string, shown: string | null): LinkSafety;
   checkLink(url: string): Promise<LinkCheck>;
@@ -408,7 +409,16 @@ export const onFileProgress = (listener: (p: { output: string; done: number }) =
 /** Checks the digital signatures of a PDF file. `trustedRoots`: PEM roots to trust besides the system's (Android or iOS). */
 export const verifyPdf = (path: string, trustedRoots?: string[]) => native.verifyPdf(path, trustedRoots ?? null);
 
-export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
+/**
+ * Prints a local PDF file through the system print dialog (iOS
+ * `UIPrintInteractionController`, Android `PrintManager`). `source` is a file
+ * path. To print the document open in a reader — including a URL or a protected
+ * book — call `print()` on the `PdfReaderView` ref instead. Resolves once the
+ * dialog closes; `completed` is false if the user dismissed it.
+ */
+export const printPdf = (source: string, options?: PrintOptions) => native.printPdf(source, options ?? null);
+
+export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, PrintOptions, PrintResult, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
 export { searchDocument, type SearchProgress } from './search';
 export { ReaderIconsProvider, ReaderIconView, renderReaderIcon, useReaderIcons, DEFAULT_READER_ICONS, type ReaderIcon, type ReaderIconName, type ReaderIcons, type ReaderIconRenderProps } from './icons';
 export { ReflowReader, type ReflowReaderProps, type ReflowTheme } from './ReflowReader';

@@ -149,6 +149,55 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   func removeFollower(_ v: ReaderFollower) { followers.remove(v) }
   var forbidsScreenshots: Bool { doc?.rights["allowScreenshots"] as? Bool == false }
 
+  /// A file and a plain URL always print; a sealed book only when its license grants it.
+  var canPrint: Bool {
+    guard let d = doc else { return false }
+    return d.licenseId == nil || (d.rights["canPrint"] as? Bool == true)
+  }
+
+  private static let printQueue = DispatchQueue(label: "expo.modules.pdfreader.print", qos: .userInitiated)
+
+  /// Prints the open document. A file prints straight from its path; a URL or a
+  /// sealed book is read in full into a temporary file first. `done(completed, error)`.
+  func printDocument(_ jobName: String?, _ done: @escaping (Bool, Error?) -> Void) {
+    guard let d = doc else { return done(false, PdfError("No document is open")) }
+    guard canPrint else { return done(false, PdfError("Printing is not allowed for this book")) }
+    let name = jobName ?? d.path.map { ($0 as NSString).lastPathComponent } ?? "Document"
+    if let path = d.path {
+      DispatchQueue.main.async { [weak self] in
+        PdfPrint.present(URL(fileURLWithPath: path), jobName: name, from: self, done)
+      }
+      return
+    }
+    Self.printQueue.async { [weak self] in
+      do {
+        let data = try Self.readAll(d)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("print-\(UUID().uuidString).pdf")
+        try data.write(to: tmp, options: .atomic)
+        DispatchQueue.main.async {
+          PdfPrint.present(tmp, jobName: name, from: self) { completed, error in
+            try? FileManager.default.removeItem(at: tmp)
+            done(completed, error)
+          }
+        }
+      } catch { DispatchQueue.main.async { done(false, error) } }
+    }
+  }
+
+  private static func readAll(_ d: ReaderDocument) throws -> Data {
+    var out = Data(capacity: Int(min(d.length, 1 << 24)))
+    let chunk: UInt64 = 1 << 20
+    var pos: UInt64 = 0
+    while pos < d.length {
+      let n = Int(min(chunk, d.length - pos))
+      let part = try d.read(pos, n)
+      if part.isEmpty { break }
+      out.append(part)
+      pos += UInt64(part.count)
+    }
+    return out
+  }
+
   required init(appContext: AppContext? = nil) {
     Self.numbers += 1
     number = Self.numbers

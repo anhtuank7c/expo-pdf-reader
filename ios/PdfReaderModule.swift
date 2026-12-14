@@ -278,6 +278,20 @@ public class PdfReaderModule: Module {
         return ["path": output, "signer": name]
       }
     }
+    AsyncFunction("printPdf") { (source: String, options: [String: Any]?, p: Promise) in
+      let path = plainPath(source)
+      var isDir: ObjCBool = false
+      guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else {
+        return p.reject("ERR_PRINT", "No PDF file at \(path)")
+      }
+      let url = URL(fileURLWithPath: path)
+      let name = (options?["jobName"] as? String) ?? url.lastPathComponent
+      DispatchQueue.main.async {
+        PdfPrint.present(url, jobName: name, from: nil) { completed, error in
+          if let e = error { p.reject("ERR_PRINT", e.localizedDescription) } else { p.resolve(["completed": completed]) }
+        }
+      }
+    }
     AsyncFunction("verifyPdf") { (path: String, roots: [String]?, p: Promise) in
       self.run(self.heavyQueue, p, "ERR_FILE") {
         let f = plainPath(path)
@@ -346,7 +360,12 @@ public class PdfReaderModule: Module {
         }
       }
       AsyncFunction("getDocumentInfo") { (v: PdfReaderView) -> [String: Any]? in
-        v.doc.map { ["docKey": $0.docKey, "path": $0.path ?? NSNull(), "pageCount": $0.pageCount, "page": v.currentPage(), "signatureCount": $0.signatureCount] }
+        v.doc.map { ["docKey": $0.docKey, "path": $0.path ?? NSNull(), "pageCount": $0.pageCount, "page": v.currentPage(), "signatureCount": $0.signatureCount, "canPrint": v.canPrint] }
+      }
+      AsyncFunction("print") { (v: PdfReaderView, options: [String: Any]?, p: Promise) in
+        v.printDocument(options?["jobName"] as? String) { completed, error in
+          if let e = error { p.reject("ERR_PRINT", e.localizedDescription) } else { p.resolve(["completed": completed]) }
+        }
       }
     }
 

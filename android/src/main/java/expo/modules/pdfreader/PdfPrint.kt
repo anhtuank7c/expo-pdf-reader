@@ -1,0 +1,76 @@
+package expo.modules.pdfreader
+
+import android.content.Context
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Prints a PDF file through the system print framework (`PrintManager`). The
+ * module prints a file by path; the view prints whatever is open, reading a URL
+ * or a sealed book into a temporary file first.
+ *
+ * The framework does not tell the adapter whether the user confirmed or
+ * cancelled the dialog, so `done(true)` fires once the dialog is dismissed and
+ * `done(false)` only when writing the document failed.
+ */
+object PdfPrint {
+  /** Call on the UI thread with an Activity context. */
+  fun print(context: Context, file: File, jobName: String, done: (Boolean) -> Unit) {
+    val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+    val once = AtomicBoolean(false)
+    fun finish(ok: Boolean) { if (once.compareAndSet(false, true)) done(ok) }
+    val adapter = object : PrintDocumentAdapter() {
+      override fun onLayout(
+        oldAttributes: PrintAttributes?,
+        newAttributes: PrintAttributes,
+        cancellationSignal: CancellationSignal?,
+        callback: LayoutResultCallback,
+        extras: Bundle?,
+      ) {
+        if (cancellationSignal?.isCanceled == true) { callback.onLayoutCancelled(); return }
+        val info = PrintDocumentInfo.Builder(jobName)
+          .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+          .build()
+        callback.onLayoutFinished(info, oldAttributes != newAttributes)
+      }
+
+      override fun onWrite(
+        pages: Array<out PageRange>?,
+        destination: ParcelFileDescriptor,
+        cancellationSignal: CancellationSignal?,
+        callback: WriteResultCallback,
+      ) {
+        try {
+          FileInputStream(file).use { input ->
+            FileOutputStream(destination.fileDescriptor).use { output ->
+              val buf = ByteArray(1 shl 16)
+              while (true) {
+                if (cancellationSignal?.isCanceled == true) { callback.onWriteCancelled(); return }
+                val n = input.read(buf)
+                if (n < 0) break
+                output.write(buf, 0, n)
+              }
+            }
+          }
+          callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+        } catch (e: Exception) {
+          callback.onWriteFailed(e.message)
+          finish(false)
+        }
+      }
+
+      override fun onFinish() { finish(true) }
+    }
+    manager.print(jobName, adapter, PrintAttributes.Builder().build())
+  }
+}

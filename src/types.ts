@@ -190,6 +190,14 @@ export type PdfSignature = {
   docMdp?: number | null;
 };
 
+export type PrintOptions = {
+  /** Name of the print job, shown in the system print dialog and the printer queue. Defaults to the file name. */
+  jobName?: string;
+};
+
+/** The outcome of a print request: `completed` is false when the user dismissed the dialog without printing. */
+export type PrintResult = { completed: boolean };
+
 export type SignOptions = {
   /** Page of the visible stamp (0-based). */
   page: number;

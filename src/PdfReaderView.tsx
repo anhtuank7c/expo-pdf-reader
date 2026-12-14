@@ -2,7 +2,7 @@ import { requireNativeViewManager } from 'expo-modules-core';
 import { forwardRef, useImperativeHandle, useMemo, useRef, type ComponentType, type ReactNode, type Ref } from 'react';
 import { Platform, View, processColor, type ColorValue, type NativeSyntheticEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
-import type { Annotation, PageTarget, PdfSignature, SavedSignature } from './types';
+import type { Annotation, PageTarget, PdfSignature, PrintOptions, PrintResult, SavedSignature } from './types';
 
 export type PdfSource =
   /** A sealed book of the secure server (call `secureLogin` first). */
@@ -272,7 +272,15 @@ export type PdfReaderViewRef = {
   }>;
   /** Checks the document's digital signatures. `trustedRoots`: PEM roots to trust besides the system's (Android or iOS). */
   getSignatures(trustedRoots?: string[]): Promise<PdfSignature[]>;
-  getDocumentInfo(): Promise<{ docKey: string; path: string | null; pageCount: number; page: number; signatureCount: number } | null>;
+  getDocumentInfo(): Promise<{ docKey: string; path: string | null; pageCount: number; page: number; signatureCount: number; canPrint: boolean } | null>;
+  /**
+   * Prints the open document through the system print dialog (iOS
+   * `UIPrintInteractionController`, Android `PrintManager`). A file prints
+   * directly; a URL or a protected book is read in full first. Protected books
+   * print only when the license grants it (`canPrint`); otherwise this rejects.
+   * Resolves once the dialog closes — `completed` is false if it was dismissed.
+   */
+  print(options?: PrintOptions): Promise<PrintResult>;
   /** Faster (factor > 1) or slower auto scrolling; remembered as the reader's pace. */
   nudgePace(factor: number): Promise<void>;
   readingPace(): Promise<ReadingPaceInfo>;
@@ -437,6 +445,7 @@ export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(fu
     getPageBlocks: (page) => call((n) => n.getPageBlocks(page), { page, scan: false, unreadable: false, blocks: [] }),
     getSignatures: (roots) => call((n) => n.getSignatures(roots ?? null), []),
     getDocumentInfo: () => call((n) => n.getDocumentInfo(), null),
+    print: (options) => call((n) => n.print(options), { completed: false }),
     simulateDoubleTap: (x, y) => call((n) => n.simulateDoubleTap(x, y), undefined),
     simulateSwipe: (x0, y0, x1, y1, ms) => call((n) => n.simulateSwipe(x0, y0, x1, y1, ms), undefined),
     simulateRibbonTap: () => call((n) => n.simulateRibbonTap(), false),

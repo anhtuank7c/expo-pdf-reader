@@ -51,6 +51,7 @@ export type ReaderIconName =
   | 'done'
   | 'error'
   | 'copy'
+  | 'print'
   | 'previous'
   | 'next'
   | 'outline'
@@ -104,6 +105,7 @@ const GLYPHS: Record<ReaderIconName, [MciName, MciName?]> = {
   done: ['check-circle'],
   error: ['alert-circle'],
   copy: ['content-copy'],
+  print: ['printer-outline'],
   previous: ['chevron-up'],
   next: ['chevron-down'],
   outline: ['format-list-bulleted'],

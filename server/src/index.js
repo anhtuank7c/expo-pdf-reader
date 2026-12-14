@@ -97,14 +97,26 @@ console.log(`link checks: block list${safeBrowsingKey ? ' + Google Safe Browsing
 // TRUST_PROXY: behind a proxy, how many hops (or "loopback") to trust for the
 // client's address, which the login limits count per address.
 const trustProxy = /^\d+$/.test(process.env.TRUST_PROXY ?? '') ? Number(process.env.TRUST_PROXY) : (process.env.TRUST_PROXY ?? false);
-const extraRoutes = (app) => {
+// Optional private overlay (gitignored server/private/): if ./private/overlay.js
+// is present it can gate paid features and add routes; without it (a clean
+// public clone) the server runs fully open. SUBSCRIPTIONS=off|require.
+let overlay = null;
+try {
+  const makeOverlay = (await import('./private/overlay.js')).default;
+  overlay = makeOverlay({ store, now: () => Date.now(), mode: process.env.SUBSCRIPTIONS ?? 'off' });
+  console.log(`private overlay loaded (subscriptions: ${process.env.SUBSCRIPTIONS ?? 'off'})`);
+} catch (e) {
+  if (e?.code !== 'ERR_MODULE_NOT_FOUND') throw e;
+}
+const extraRoutes = (app, ctx) => {
   if (process.env.BENCH_LOG || process.env.PLAIN_BOOKS_DIR) mountBenchLog(app);
   if (process.env.PLAIN_BOOKS_DIR) {
     mountPlainBooks(app, path.resolve(process.env.PLAIN_BOOKS_DIR));
     console.warn(`WARNING: serving ${process.env.PLAIN_BOOKS_DIR} unencrypted under /books (benchmark only)`);
   }
+  overlay?.routes(app, ctx);
 };
-const app = createApp({ store, keys, signer, adminTokens, attestation, integrityMode, platformIntegrity, ai, safeBrowsingKey, trustProxy, extraRoutes });
+const app = createApp({ store, keys, signer, adminTokens, attestation, integrityMode, platformIntegrity, ai, safeBrowsingKey, trustProxy, access: overlay?.access, extraRoutes });
 
 // Localhost only. In production put it behind HTTPS (and pin the certificate
 // in the app); this sample has no TLS of its own.

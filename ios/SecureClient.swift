@@ -309,6 +309,8 @@ final class SecureClient {
     let r: Response
     do { r = try request("GET", "/v1/subscription", signed: true) } catch is URLError { return kept() ?? free }
     if r.status >= 500 || r.status == 408 || r.status == 429, let k = kept() { return k }
+    // An open server without the subscription overlay has no such route: the free tier.
+    if r.status == 404 { return free }
     let doc = try JSONSerialization.jsonObject(with: try check(r, "subscription").body) as? [String: Any] ?? [:]
     // Trust only a correctly signed token; a tampered one is no better than none.
     guard verifier.get?.verify(doc) == true else { return kept() ?? free }

@@ -160,8 +160,15 @@ CA (`GET /v1/signing/ca`); phơi ra qua `signPdf(..., { trusted: true })`. Đư�
 `{ alias }` và `{ pkcs12 }` không bị đụng tới, và máy chủ mở không có lớp phủ sẽ
 lui về CAdES-BES.
 
-**Giai đoạn 3 — Thanh toán.** Một nhà cung cấp thanh toán → webhook → trạng thái
-thuê bao → cấp quyền tính năng, cùng cổng khách hàng. Đây là đường ống doanh thu.
+**Giai đoạn 3 — Thanh toán (đang làm).** Nhà cung cấp **Stripe** (web/SaaS:
+người thuê bao là nhà phát triển/doanh nghiệp mua quyền truy cập backend lưu trữ,
+nên không bị nền tảng cắt phí). **Giai đoạn 3a xong:** một webhook Stripe trong
+lớp phủ riêng tư (`POST /v1/billing/stripe/webhook`) ánh xạ các sự kiện vòng đời
+thuê bao lên chính những bản ghi thuê bao mà admin ghi — một lần thanh toán, chứ
+không phải con người, cấp và thu hồi tính năng. Chữ ký được xác minh bằng Node
+crypto (không cần Stripe SDK); cấu hình bằng `STRIPE_WEBHOOK_SECRET` + map
+`STRIPE_PRICES`. **Còn lại:** endpoint tạo phiên checkout + cổng khách hàng (gọi
+Stripe API), và danh mục gói/giá trong sản phẩm.
 
 **Giai đoạn 4 — Gia cố.** Thu hồi chứng chỉ (OCSP/CRL), xác thực dài hạn (LTV), đo
 mức dùng, và tinh chỉnh thời gian ân hạn offline.
@@ -188,11 +195,13 @@ những thao tác này do webhook thanh toán điều khiển, không phải là
 
 ## 8. Câu hỏi còn mở
 
-Những quyết định định hình các giai đoạn sau, cần chốt trước Giai đoạn 3:
+Những quyết định định hình các giai đoạn sau:
 
-1. **Nhà cung cấp thanh toán** — Stripe (web), App Store / Play IAP qua RevenueCat
-   (di động; lưu mức cắt 15–30 % của nền tảng với thuê bao số trong ứng dụng), hoặc
-   cả hai.
+1. **Nhà cung cấp thanh toán** *(đã chốt: Stripe, web/SaaS)* — người thuê bao là
+   nhà phát triển/doanh nghiệp mua quyền truy cập backend lưu trữ (một thương vụ
+   SaaS B2B), nên không bị nền tảng cắt phí và có sẵn cổng khách hàng. App Store /
+   Play IAP (qua RevenueCat, cắt 15–30 %) chỉ cần nếu bán cho người dùng cuối
+   trong một ứng dụng tiêu dùng; có thể thêm sau, song song với Stripe, nếu cần.
 2. **Chiến lược CA** *(đã chốt: CA trung gian tự quản)* — lớp phủ tự chạy gốc +
    trung gian cấp phát. Người xác minh tin chữ ký bằng cách ghim CA đó; tin cậy bên
    thứ ba (một CA được ký chéo công khai) là lựa chọn sau.

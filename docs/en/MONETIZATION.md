@@ -165,8 +165,15 @@ short-lived cert (PAdES-T). A verifier pins the CA chain (`GET /v1/signing/ca`);
 exposed as `signPdf(..., { trusted: true })`. The `{ alias }` and `{ pkcs12 }`
 paths are untouched, and an open server with no overlay falls back to CAdES-BES.
 
-**Phase 3 — Billing.** A payment provider → webhook → subscription state →
-entitlement issuance, plus a customer portal. This is the revenue plumbing.
+**Phase 3 — Billing (in progress).** Provider **Stripe** (web/SaaS: the
+subscriber is a developer/business buying access to the hosted backend, so no
+app-store cut). **Phase 3a done:** a Stripe webhook in the private overlay
+(`POST /v1/billing/stripe/webhook`) maps subscription lifecycle events onto the
+same subscription records admin writes — a payment, not a human, now grants and
+revokes features. Signature verified with Node crypto (no Stripe SDK);
+configured with `STRIPE_WEBHOOK_SECRET` + a `STRIPE_PRICES` map. **Remaining:**
+a checkout-session + customer-portal endpoint (these call the Stripe API), and
+the plan/price catalog in the product.
 
 **Phase 4 — Hardening.** Certificate revocation (OCSP/CRL), long-term
 validation, usage metering, and offline-grace tuning.
@@ -193,11 +200,13 @@ production these are driven by the billing webhook, not by hand.
 
 ## 8. Open questions
 
-Decisions that shape later phases, to settle before Phase 3:
+Decisions that shape later phases:
 
-1. **Payment provider** — Stripe (web), App Store / Play IAP via RevenueCat
-   (mobile; note the 15–30 % platform cut on in-app digital subscriptions), or
-   both.
+1. **Payment provider** *(decided: Stripe, web/SaaS)* — the subscriber is a
+   developer/business buying access to the hosted backend (a B2B SaaS sale), so
+   no app-store cut and a built-in customer portal. App Store / Play IAP (via
+   RevenueCat, 15–30 % cut) would only be needed to sell to end users inside a
+   consumer app; it can be added later alongside Stripe if that case arises.
 2. **CA strategy** *(decided: self-managed intermediate CA)* — the overlay runs
    its own root + issuing intermediate. A verifier trusts a signature by pinning
    that CA; third-party trust (a publicly cross-signed CA) is a later option.

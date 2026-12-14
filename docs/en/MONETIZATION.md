@@ -192,8 +192,13 @@ validation material — the CA chain, the TSA leaf and the current CRL
 own signing leaf, as a **Document Security Store** in the signed PDF, in the
 same incremental update as the signature. So a trusted signature verifies
 offline long after its short-lived certificate expires, without fetching
-anything. **Remaining:** PAdES-LTA (a renewable document timestamp over the
-DSS), usage metering, and offline-grace tuning.
+anything. **Phase 4c done:** usage metering. Each signing cert issued and
+timestamp minted is counted against the account in `store.ext('usage')`,
+bucketed by UTC month; admin reads one account's usage or a monthly total
+across accounts. It records and reports only — the counters are what a per-plan
+quota would enforce on. **Remaining:** PAdES-LTA (a renewable document
+timestamp over the DSS), quota enforcement on the meters, and offline-grace
+tuning.
 
 ## 7. Data model
 

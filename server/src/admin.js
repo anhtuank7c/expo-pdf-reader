@@ -9,6 +9,8 @@
 //   GET    /admin/users
 //   PUT    /admin/users/:userId/books/:bookId  give the right to read, with a policy (licenses.js)
 //   DELETE /admin/users/:userId/books/:bookId  take it back: the user's licenses stop at once
+//   PUT    /admin/users/:userId/subscription   set paid feature access (subscriptions.js)
+//   DELETE /admin/users/:userId/subscription   remove it: the account falls back to the free tier
 //   POST   /admin/keys/rewrap                  re-wrap every book key under the active master key
 //   GET    /admin/devices                      devices with their attestation and integrity
 //   GET    /admin/alerts                       latest alerts (attestation, tampering, quota)
@@ -24,6 +26,7 @@ import { hashPassword, randomId } from './crypto.js';
 import { grant, ingest } from './ingest.js';
 import { rewrapAll } from './keys.js';
 import { normalizeGrant } from './licenses.js';
+import { normalizeSubscription } from './subscriptions.js';
 import { decodeMark, decodePng, fingerprint } from './watermark.js';
 
 const MAX_UPLOAD = 2 * 1024 ** 3;
@@ -133,6 +136,7 @@ export function adminRouter({ store, keys, tokens, now = () => Date.now(), log =
         createdAt,
         devices: store.devicesOf(id).length,
         books: db.entitlements[id] ?? {},
+        subscription: db.subscriptions[id] ?? null,
       })),
     );
   });
@@ -163,6 +167,35 @@ export function adminRouter({ store, keys, tokens, now = () => Date.now(), log =
     const revoked = revokeLicenses((l) => l.userId === userId && l.bookId === bookId);
     store.save();
     audit(req, 'grant.revoke', { userId, bookId, revokedLicenses: revoked });
+    res.sendStatus(204);
+  });
+
+  /* --- subscriptions (paid feature access) ------------------------------------- */
+
+  // Set or replace the account's subscription. In production the billing
+  // webhook calls this; by hand for the demo and support. Body: { tier?,
+  // features?: { drm?, signing? } | flat { drm?, signing? }, expiresAt? }.
+  router.put('/users/:userId/subscription', express.json(), (req, res) => {
+    const { userId } = req.params;
+    if (!db.users[userId]) return res.status(404).json({ error: 'no_user' });
+    let sub;
+    try {
+      sub = normalizeSubscription(req.body ?? {}, now());
+    } catch (e) {
+      return res.status(400).json({ error: 'bad_subscription', message: e.message });
+    }
+    db.subscriptions[userId] = sub;
+    store.save();
+    audit(req, 'subscription.set', { userId, tier: sub.tier, features: sub.features, expiresAt: sub.expiresAt });
+    res.json(sub);
+  });
+
+  router.delete('/users/:userId/subscription', (req, res) => {
+    const { userId } = req.params;
+    if (!db.subscriptions[userId]) return res.sendStatus(404);
+    delete db.subscriptions[userId];
+    store.save();
+    audit(req, 'subscription.clear', { userId });
     res.sendStatus(204);
   });
 

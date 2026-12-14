@@ -8,6 +8,7 @@
 | [Tuỳ biến UI](vi/CUSTOM-UI.md) | Tính năng, chữ và ngôn ngữ, màu, icon, nút riêng của app, màn hình riêng quanh `PdfReaderView` |
 | [Kiến trúc](vi/ARCHITECTURE.md) | Các tầng, luồng render, byte đến từ đâu, lớp phủ, chữ, ghi chú, ký, link, Android và iOS |
 | [Sách bảo vệ](vi/PROTECTED-BOOKS.md) | Khoá thiết bị, yêu cầu có chữ ký, giấy phép, chunk niêm phong, đọc offline, chụp màn hình và rò rỉ, server mẫu |
+| [Thương mại hoá](vi/MONETIZATION.md) | Mô hình open-core, token quyền tính năng, DRM và ký tin cậy dạng thuê bao, các giai đoạn |
 | [Hiệu năng](vi/PERFORMANCE.md) | Chi phí nằm ở đâu, các tối ưu, số đo, bộ nhớ, cách đo |
 
 ## Sơ đồ

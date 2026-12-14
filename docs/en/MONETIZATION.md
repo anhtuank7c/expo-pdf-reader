@@ -1,0 +1,179 @@
+# Monetization & entitlements
+
+**English** | [Tiếng Việt](../vi/MONETIZATION.md)
+
+Related: [Architecture](ARCHITECTURE.md), [Protected books](PROTECTED-BOOKS.md), [Integration guide](INTEGRATION.md)
+
+How `expo-pdf-reader` stays open source while its two advanced capabilities —
+**DRM** (protected books) and **trusted digital signing** — are sold as a
+subscription. This document is the design the code is built against; the first
+phase (the entitlement backbone) ships with it.
+
+## Contents
+
+1. [The model: open code, commercial service](#1-the-model-open-code-commercial-service)
+2. [Why MIT is safe here](#2-why-mit-is-safe-here)
+3. [What is free and what is paid](#3-what-is-free-and-what-is-paid)
+4. [The entitlement token](#4-the-entitlement-token)
+5. [Enforcement](#5-enforcement)
+6. [Phases](#6-phases)
+7. [Data model](#7-data-model)
+8. [Open questions](#8-open-questions)
+
+## 1. The model: open code, commercial service
+
+The SDK (the npm package, native modules, and reading UI) stays **MIT** and
+free. Anyone can read it, fork it, and ship it in their own app. Revenue comes
+from a **hosted service** that only the maintainer runs:
+
+- The **DRM backend** — the `server/` workspace, never published — seals books,
+  issues device-bound licenses, and streams encrypted chunks.
+- A **signing authority** — a certificate authority (CA) and timestamp service
+  (TSA) that issue trusted signing material to subscribers.
+
+You are not selling the code. You are selling access to servers the code talks
+to. That is why the code can be fully open.
+
+## 2. Why MIT is safe here
+
+A licence-key check compiled into open client code is worthless: anyone may
+delete it (MIT permits modification) and the check is right there in the source.
+A gate only has teeth when **the valuable part lives on a server the maintainer
+controls**, where removing the client check gains nothing.
+
+- **DRM** already satisfies this. The content is sealed (AES-256-GCM) and the
+  keys are issued per device by the private server. A patched client still has
+  no content and no key.
+- **Signing** must be *made* to satisfy it (see [§6 Phase 2](#6-phases)). Today
+  signing is fully client-side with a caller-supplied certificate, so it is
+  effectively free. The paid tier moves the *trust anchor* — a certificate that
+  chains to the maintainer's CA, plus a trusted RFC-3161 timestamp — onto the
+  server. A free client can still self-sign, but cannot produce a signature that
+  verifies against the maintainer's CA or carries its timestamp, which is the
+  part enterprises pay for.
+
+The private pieces stay private: the `server/` workspace is excluded from the
+published package (`files` in `package.json`), and the CA/TSA are services, not
+code anyone downloads.
+
+## 3. What is free and what is paid
+
+| Capability | Free (MIT, no server) | Subscription |
+| --- | --- | --- |
+| Render, scroll, zoom, paged/continuous | ✅ | ✅ |
+| Search, text selection, outline, bookmarks, thumbnails | ✅ | ✅ |
+| Annotations: highlights, notes, ink, undo/redo | ✅ | ✅ |
+| Reading progress, link safety checks | ✅ | ✅ |
+| Printing | ✅ | ✅ |
+| Self-signed (untrusted) signature with your own cert | ✅ | ✅ |
+| **Protected books (DRM)** — sealed content, device licenses | — | ✅ `drm` |
+| **Trusted signing** — CA-chained cert + trusted timestamp + LTV | — | ✅ `signing` |
+| Annotation backup, the reading assistant (server features) | — | server-gated |
+
+A developer who wants none of the paid features self-hosts nothing and ships the
+free SDK against their own content. A developer who wants DRM or trusted signing
+subscribes; their app talks to the maintainer's service.
+
+## 4. The entitlement token
+
+An account's subscription grants **features** (`drm`, `signing`) until it
+expires. The server hands the app a short-lived, **device-bound** entitlement
+token, signed with the **same key as a license** (ECDSA P-256, SHA-256 over
+canonical JSON — see [`licenses.js`](../../server/src/licenses.js)). The app
+verifies it offline against the public key from `GET /v1/license-key` and cannot
+grant itself a feature by editing the stored token.
+
+```jsonc
+// GET /v1/subscription  (Bearer session + signed device headers)
+{
+  "v": 1,
+  "subject": "<userId>",
+  "deviceId": "<deviceId>",
+  "issuedAt": 1765000000000,
+  "expiresAt": 1765604800000,   // offline lease, never past subscriptionEndsAt
+  "tier": "pro",                // "free" when no active subscription
+  "features": { "drm": true, "signing": true },
+  "subscriptionEndsAt": 1767600000000,
+  "signature": "<base64 ECDSA over canonical JSON of the above>"
+}
+```
+
+This is **separate** from a book *grant* (`db.entitlements`, which books an
+account owns). A grant says *what you own*; the subscription says *which paid
+machinery you may use at all*. A free account still gets a signed token — with
+`tier: "free"` and every feature `false` — so the client has a definite,
+offline answer rather than guessing.
+
+The token is a short **lease** (default 7 days), re-fetched online like a
+license, and never leased past the subscription's own end. So a cancelled
+subscription stops working within one lease even fully offline.
+
+## 5. Enforcement
+
+- **DRM** is enforced on the server. When subscription mode is `require`, the
+  routes that issue a book license and stream chunks refuse an account without
+  an active `drm` feature (`403 subscription_required`). No client change can
+  bypass it — there is no content and no key without the server.
+- **Trusted signing** is enforced by *withholding the trust anchor*: the CA will
+  only issue a signing certificate, and the TSA a timestamp, to an account whose
+  entitlement carries `signing`. The client also checks the token to fail early
+  with a clear message, but that check is a convenience, not the lock.
+- The entitlement token is signed, device-bound, and short-lived: it cannot be
+  edited, moved to another device, or kept alive after cancellation.
+
+Subscription mode is a server setting (`subscriptionMode`, default `off` so the
+demo and existing tests run unchanged); production runs it `require`.
+
+## 6. Phases
+
+**Phase 1 — Entitlement backbone (ships with this doc).** Subscription records,
+`GET /v1/subscription` (signed, device-bound token), admin endpoints to set and
+clear a subscription, and the DRM gate wired behind `subscriptionMode`. Reuses
+the device-key, signed-request, and license-signing infrastructure already in
+the server. See [`subscriptions.js`](../../server/src/subscriptions.js).
+
+**Phase 1b — Client wiring.** Native fetch of the token through the existing
+signed-request path, offline-cached and verified against the pinned license key
+(extend `LicenseVerifier`), exposed as `features` so the SDK and `Reader` UI can
+show/hide trusted signing and fail early.
+
+**Phase 2 — Trusted signing.** On-device keypair (Keystore / Secure Enclave) →
+CSR → the server's CA issues a short-lived certificate for `signing`
+subscribers; `PdfSigner` signs locally and embeds a trusted RFC-3161 timestamp
+(and LTV). The free self-signed path is untouched.
+
+**Phase 3 — Billing.** A payment provider → webhook → subscription state →
+entitlement issuance, plus a customer portal. This is the revenue plumbing.
+
+**Phase 4 — Hardening.** Certificate revocation (OCSP/CRL), long-term
+validation, usage metering, and offline-grace tuning.
+
+## 7. Data model
+
+A subscription record per account (`db.subscriptions[userId]`):
+
+```jsonc
+{
+  "tier": "pro",
+  "features": { "drm": true, "signing": true },
+  "expiresAt": 1767600000000,   // null = no end (until revoked)
+  "revokedAt": null,
+  "updatedAt": 1765000000000
+}
+```
+
+Set by `PUT /admin/users/:userId/subscription` and removed by
+`DELETE /admin/users/:userId/subscription`. In production these are driven by the
+billing webhook, not by hand.
+
+## 8. Open questions
+
+Decisions that shape later phases, to settle before Phase 2/3:
+
+1. **Payment provider** — Stripe (web), App Store / Play IAP via RevenueCat
+   (mobile; note the 15–30 % platform cut on in-app digital subscriptions), or
+   both.
+2. **CA strategy** — a self-managed intermediate CA, or reselling a commercial
+   CA's certificates. Affects how much a signature is trusted by third parties.
+3. **Timestamp authority** — run an own RFC-3161 TSA, or proxy a commercial one
+   under the subscription.

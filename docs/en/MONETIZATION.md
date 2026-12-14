@@ -171,9 +171,13 @@ app-store cut). **Phase 3a done:** a Stripe webhook in the private overlay
 (`POST /v1/billing/stripe/webhook`) maps subscription lifecycle events onto the
 same subscription records admin writes — a payment, not a human, now grants and
 revokes features. Signature verified with Node crypto (no Stripe SDK);
-configured with `STRIPE_WEBHOOK_SECRET` + a `STRIPE_PRICES` map. **Remaining:**
-a checkout-session + customer-portal endpoint (these call the Stripe API), and
-the plan/price catalog in the product.
+configured with `STRIPE_WEBHOOK_SECRET` + a `STRIPE_PRICES` map. **Phase 3b
+done:** `POST /v1/billing/checkout` starts a hosted Stripe Checkout for a plan
+the server sells (carrying the account id so the webhook links the customer),
+and `POST /v1/billing/portal` opens the Stripe billing portal for a linked
+account — both signed-in, both plain form-encoded `fetch` (still no SDK), with
+return URLs fixed by env. **Remaining:** surfacing the plan/price catalog in
+the product.
 
 **Phase 4 — Hardening.** Certificate revocation (OCSP/CRL), long-term
 validation, usage metering, and offline-grace tuning.

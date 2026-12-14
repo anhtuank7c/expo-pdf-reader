@@ -2,7 +2,7 @@
 
 All notable changes to this package are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor version (0.x.0) may contain breaking changes; they are listed under **Breaking**.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-14
 
 ### Added
 

@@ -160,19 +160,22 @@ CA (`GET /v1/signing/ca`); phơi ra qua `signPdf(..., { trusted: true })`. Đư�
 `{ alias }` và `{ pkcs12 }` không bị đụng tới, và máy chủ mở không có lớp phủ sẽ
 lui về CAdES-BES.
 
-**Giai đoạn 3 — Thanh toán (đang làm).** Nhà cung cấp **Stripe** (web/SaaS:
+**Giai đoạn 3 — Thanh toán (xong).** Nhà cung cấp **Stripe** (web/SaaS:
 người thuê bao là nhà phát triển/doanh nghiệp mua quyền truy cập backend lưu trữ,
-nên không bị nền tảng cắt phí). **Giai đoạn 3a xong:** một webhook Stripe trong
+nên không bị nền tảng cắt phí). **Giai đoạn 3a:** một webhook Stripe trong
 lớp phủ riêng tư (`POST /v1/billing/stripe/webhook`) ánh xạ các sự kiện vòng đời
 thuê bao lên chính những bản ghi thuê bao mà admin ghi — một lần thanh toán, chứ
 không phải con người, cấp và thu hồi tính năng. Chữ ký được xác minh bằng Node
 crypto (không cần Stripe SDK); cấu hình bằng `STRIPE_WEBHOOK_SECRET` + map
-`STRIPE_PRICES`. **Giai đoạn 3b xong:** `POST /v1/billing/checkout` khởi tạo
+`STRIPE_PRICES`. **Giai đoạn 3b:** `POST /v1/billing/checkout` khởi tạo
 phiên Stripe Checkout cho một gói mà máy chủ bán (mang theo id tài khoản để
 webhook liên kết khách hàng), và `POST /v1/billing/portal` mở cổng khách hàng
 Stripe cho tài khoản đã liên kết — cả hai đều yêu cầu đăng nhập, đều dùng `fetch`
-mã hoá form (vẫn không cần SDK), URL quay lại do env ấn định. **Còn lại:** đưa
-danh mục gói/giá vào sản phẩm.
+mã hoá form (vẫn không cần SDK), URL quay lại do env ấn định. **Giai đoạn 3c:**
+một catalog công khai `GET /v1/billing/plans` (price, features, cùng
+name/amount/interval từ Stripe API) để ứng dụng liệt kê thay vì hardcode price
+id. Toàn bộ vòng đã chạy: thanh toán → webhook → tính năng, checkout, portal,
+catalog.
 
 **Giai đoạn 4 — Gia cố.** Thu hồi chứng chỉ (OCSP/CRL), xác thực dài hạn (LTV), đo
 mức dùng, và tinh chỉnh thời gian ân hạn offline.

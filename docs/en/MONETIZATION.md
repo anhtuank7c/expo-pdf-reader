@@ -165,19 +165,21 @@ short-lived cert (PAdES-T). A verifier pins the CA chain (`GET /v1/signing/ca`);
 exposed as `signPdf(..., { trusted: true })`. The `{ alias }` and `{ pkcs12 }`
 paths are untouched, and an open server with no overlay falls back to CAdES-BES.
 
-**Phase 3 — Billing (in progress).** Provider **Stripe** (web/SaaS: the
+**Phase 3 — Billing (done).** Provider **Stripe** (web/SaaS: the
 subscriber is a developer/business buying access to the hosted backend, so no
-app-store cut). **Phase 3a done:** a Stripe webhook in the private overlay
+app-store cut). **Phase 3a:** a Stripe webhook in the private overlay
 (`POST /v1/billing/stripe/webhook`) maps subscription lifecycle events onto the
 same subscription records admin writes — a payment, not a human, now grants and
 revokes features. Signature verified with Node crypto (no Stripe SDK);
-configured with `STRIPE_WEBHOOK_SECRET` + a `STRIPE_PRICES` map. **Phase 3b
-done:** `POST /v1/billing/checkout` starts a hosted Stripe Checkout for a plan
-the server sells (carrying the account id so the webhook links the customer),
-and `POST /v1/billing/portal` opens the Stripe billing portal for a linked
-account — both signed-in, both plain form-encoded `fetch` (still no SDK), with
-return URLs fixed by env. **Remaining:** surfacing the plan/price catalog in
-the product.
+configured with `STRIPE_WEBHOOK_SECRET` + a `STRIPE_PRICES` map. **Phase 3b:**
+`POST /v1/billing/checkout` starts a hosted Stripe Checkout for a plan the
+server sells (carrying the account id so the webhook links the customer), and
+`POST /v1/billing/portal` opens the Stripe billing portal for a linked account —
+both signed-in, both plain form-encoded `fetch` (still no SDK), with return URLs
+fixed by env. **Phase 3c:** a public `GET /v1/billing/plans` catalog (price,
+features, and name/amount/interval from the Stripe API) the app lists instead
+of hardcoding price ids. The whole loop works: pay → webhook → features,
+checkout, portal, catalog.
 
 **Phase 4 — Hardening.** Certificate revocation (OCSP/CRL), long-term
 validation, usage metering, and offline-grace tuning.

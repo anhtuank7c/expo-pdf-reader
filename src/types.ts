@@ -218,7 +218,9 @@ export type SignOptions = {
    * Trusted signing: a key the device holds in secure hardware, certified on
    * demand by the subscription server's CA (needs the `signing` feature, see
    * {@link secureSubscription}), and timestamped so the signature stays valid
-   * after that short-lived certificate expires. Requires {@link secureLogin}.
+   * after that short-lived certificate expires. The chains and their revocation
+   * data are embedded in the PDF (a DSS), so it also verifies offline long after
+   * the certificate expires (PAdES-LT). Requires {@link secureLogin}.
    */
   | { trusted: true }
   /** A certificate of the system (Android) or the app's Keychain (iOS), from `chooseCertificate()`. */

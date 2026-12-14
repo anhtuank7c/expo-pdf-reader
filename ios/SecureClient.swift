@@ -333,6 +333,20 @@ final class SecureClient {
     return try check(r, "timestamp").json["timestamp"] as? String
   }
 
+  /// The long-term-validation bundle (PAdES-LT): the CA chain and TSA leaf
+  /// certificates, and the current CRL, as DER — what a signer embeds in a PDF
+  /// DSS so the signature verifies offline after its short-lived cert expires.
+  /// Nil if the server (an open one without the overlay) has no such route.
+  func validationMaterial() throws -> (certs: [[UInt8]], crls: [[UInt8]])? {
+    let r = try request("GET", "/v1/signing/validation")
+    if r.status == 404 { return nil }
+    let j = try check(r, "validation material").json
+    func der(_ name: String) -> [[UInt8]] {
+      (j[name] as? [Any])?.compactMap { ($0 as? String).flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) } } ?? []
+    }
+    return (der("certs"), der("crls"))
+  }
+
   func license(_ book: String) throws -> [String: Any] {
     guard SealedRangeSource.isBookId(book) else { throw PdfError("Not a book id") }
     licensing.lock(); defer { licensing.unlock() }

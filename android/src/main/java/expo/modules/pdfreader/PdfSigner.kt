@@ -148,6 +148,14 @@ object PdfSigner {
 
   class Identity(val key: PrivateKey, val chain: List<X509Certificate>)
 
+  /**
+   * Long-term-validation material to embed as a PDF Document Security Store: the
+   * certificates of every chain (the signer's own, the CA, the TSA) and the
+   * CRLs covering them, as DER. With it the signature verifies offline after
+   * the short-lived signing cert expires (PAdES-LT).
+   */
+  class Dss(val certs: List<ByteArray>, val crls: List<ByteArray>)
+
   /** The certificate the user installed in Android and allowed this app to use. Not on the main thread. */
   fun fromKeyChain(context: Context, alias: String): Identity {
     val key = KeyChain.getPrivateKey(context, alias) ?: throw IllegalStateException("No access to the key \"$alias\"")
@@ -192,7 +200,7 @@ object PdfSigner {
    * the SHA-256 of the signature value, may return an RFC-3161 token to embed
    * (PAdES-T); without one the signature is CAdES-BES.
    */
-  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
+  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, dss: Dss? = null, timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
     val file = File(input)
     val signer = id.chain.first()
     val subject = PdfSignatures.names(signer.subjectX500Principal.encoded)
@@ -268,6 +276,7 @@ object PdfSigner {
 
       // 5. The form lists the field, and says the document is signed.
       val catalog = pdf.obj(pdf.rootRef.num) as PdfFile.Dict
+      var catalogDirty = false
       fun addField(form: PdfFile.Dict) {
         form["SigFlags"] = PdfFile.Raw("3")
         when (val f = form["Fields"]) {
@@ -290,9 +299,28 @@ object PdfSigner {
           val d = (form as? PdfFile.Dict) ?: PdfFile.Dict()
           addField(d)
           catalog["AcroForm"] = d
-          up.add(pdf.rootRef.num, pdf.genOf(pdf.rootRef.num), pdf.serialize(pdf.rootRef.num, catalog))
+          catalogDirty = true
         }
       }
+
+      // 6. Long-term validation (PAdES-LT): a Document Security Store holding
+      // the certificates and CRLs the signature needs, so it verifies offline
+      // after the short-lived signing cert expires. The DSS is part of this
+      // same update, so the signature covers (and thus protects) it.
+      if (dss != null && (dss.certs.isNotEmpty() || dss.crls.isNotEmpty())) {
+        fun streams(items: List<ByteArray>) = items.map { der ->
+          val num = up.newNumber()
+          up.addStream(num, "", der)
+          PdfFile.Ref(num, 0)
+        }
+        val securityStore = PdfFile.Dict()
+        streams(dss.certs).takeIf { it.isNotEmpty() }?.let { securityStore["Certs"] = PdfFile.Arr(it.toMutableList()) }
+        streams(dss.crls).takeIf { it.isNotEmpty() }?.let { securityStore["CRLs"] = PdfFile.Arr(it.toMutableList()) }
+        catalog["DSS"] = securityStore
+        catalogDirty = true
+      }
+
+      if (catalogDirty) up.add(pdf.rootRef.num, pdf.genOf(pdf.rootRef.num), pdf.serialize(pdf.rootRef.num, catalog))
       up.write(File(output), PdfUpdate.Hole(sigNum, CONTENTS_BYTES) { Cms.sign(it, id.key, id.chain, timestamp) }, progress)
     }
     check(input, output, 1)

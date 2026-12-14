@@ -177,15 +177,19 @@ name/amount/interval từ Stripe API) để ứng dụng liệt kê thay vì har
 id. Toàn bộ vòng đã chạy: thanh toán → webhook → tính năng, checkout, portal,
 catalog.
 
-**Giai đoạn 4 — Gia cố (đang làm).** **Giai đoạn 4a xong:** thu hồi chứng chỉ
-bằng CRL. CA ghi lại mọi chứng chỉ ký đã cấp và ký một danh sách thu hồi
+**Giai đoạn 4 — Gia cố (đang làm).** **Giai đoạn 4a:** thu hồi chứng chỉ bằng
+CRL. CA ghi lại mọi chứng chỉ ký đã cấp và ký một danh sách thu hồi
 (`GET /v1/signing/crl`, DER, phục vụ công khai) cho các serial mà admin (ở
 production là webhook thanh toán khi huỷ) thu hồi theo tài khoản hoặc theo
 thiết bị; chứng chỉ cấp ra mang điểm phân phối CRL khi cấu hình URL công khai.
-Chứng chỉ đầu cuối sống ngắn nên bước này lo cho việc huỷ giữa phiên và làm nền
-cho bước kế tiếp — xác thực dài hạn (LTV), nhúng dữ liệu thu hồi vào PDF đã ký.
-**Còn lại:** xác thực dài hạn (PAdES-LT/LTA — DSS trong PDF cùng dấu thời gian
-lưu trữ), đo mức dùng, và tinh chỉnh thời gian ân hạn offline.
+**Giai đoạn 4b xong:** xác thực dài hạn (PAdES-LT). Máy chủ gói sẵn vật liệu
+xác thực — chuỗi CA, chứng chỉ TSA và CRL hiện hành (`GET /v1/signing/validation`,
+base64 DER) — và ứng dụng nhúng nó, cùng chứng chỉ ký của chính mình, thành một
+**Document Security Store** trong PDF đã ký, trong cùng lần cập nhật tăng dần với
+chữ ký. Nhờ đó một chữ ký tin cậy vẫn xác thực được offline rất lâu sau khi chứng
+chỉ sống ngắn hết hạn, không cần tải thêm gì. **Còn lại:** PAdES-LTA (dấu thời
+gian tài liệu có thể gia hạn phủ lên DSS), đo mức dùng, và tinh chỉnh thời gian
+ân hạn offline.
 
 ## 7. Mô hình dữ liệu
 

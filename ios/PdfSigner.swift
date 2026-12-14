@@ -142,6 +142,15 @@ enum PdfSigner {
     let chain: [SecCertificate]
   }
 
+  /// Long-term-validation material to embed as a PDF Document Security Store:
+  /// the certificates of every chain (the signer's own, the CA, the TSA) and
+  /// the CRLs covering them, as DER. With it the signature verifies offline
+  /// after the short-lived signing cert expires (PAdES-LT).
+  struct Dss {
+    let certs: [[UInt8]]
+    let crls: [[UInt8]]
+  }
+
   /// An identity of the keychain: `label` is its persistent reference, in base64. Not on the main thread.
   static func fromKeychain(label: String) throws -> Identity {
     guard let ref = Data(base64Encoded: label) else { throw PdfFile.Invalid("No access to the key \"\(label)\"") }
@@ -229,7 +238,7 @@ enum PdfSigner {
   /// Signs `input` into `output`. Returns the signer's name. `timestamp`, given
   /// the SHA-256 of the signature value, may return an RFC-3161 token to embed
   /// (PAdES-T); without one the signature is CAdES-BES.
-  static func signDigital(input: String, output: String, identity: Identity, options o: Options, timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
+  static func signDigital(input: String, output: String, identity: Identity, options o: Options, dss: Dss? = nil, timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
     guard let signer = identity.chain.first else { throw PdfFile.Invalid("No certificate") }
     let subject = try PdfSignatures.names(signer)
     let name = subject["CN"] ?? subject["O"] ?? "?"
@@ -319,6 +328,7 @@ enum PdfSigner {
       default: form["Fields"] = PdfFile.Arr([widgetRef])
       }
     }
+    var catalogDirty = false
     if let form = catalog["AcroForm"] as? PdfFile.Ref {
       let d = try pdf.dict(form.num)
       try addField(d)
@@ -327,8 +337,31 @@ enum PdfSigner {
       let d = catalog["AcroForm"] as? PdfFile.Dict ?? PdfFile.Dict()
       try addField(d)
       catalog["AcroForm"] = d
-      up.add(root.num, pdf.genOf(root.num), try pdf.serialize(root.num, catalog))
+      catalogDirty = true
     }
+
+    // 6. Long-term validation (PAdES-LT): a Document Security Store holding the
+    // certificates and CRLs the signature needs, so it verifies offline after
+    // the short-lived signing cert expires. The DSS is part of this same
+    // update, so the signature covers (and thus protects) it.
+    if let dss, !dss.certs.isEmpty || !dss.crls.isEmpty {
+      func streams(_ items: [[UInt8]]) throws -> [PdfFile.Ref] {
+        try items.map { der in
+          let num = up.newNumber()
+          try up.addStream(num, "", der)
+          return PdfFile.Ref(num, 0)
+        }
+      }
+      let securityStore = PdfFile.Dict()
+      let certRefs = try streams(dss.certs)
+      if !certRefs.isEmpty { securityStore["Certs"] = PdfFile.Arr(certRefs) }
+      let crlRefs = try streams(dss.crls)
+      if !crlRefs.isEmpty { securityStore["CRLs"] = PdfFile.Arr(crlRefs) }
+      catalog["DSS"] = securityStore
+      catalogDirty = true
+    }
+
+    if catalogDirty { up.add(root.num, pdf.genOf(root.num), try pdf.serialize(root.num, catalog)) }
     let place16k = PdfUpdate.Hole(num: sigNum, contentsBytes: contentsBytes) { try Cms.sign($0, identity.key, identity.chain, timestamp) }
     try up.write(output, hole: place16k, progress: progress)
     try check(input, output, 1)

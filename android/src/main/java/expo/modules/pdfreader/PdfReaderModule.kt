@@ -390,6 +390,7 @@ class PdfReaderModule : Module() {
       // CA (the `signing` feature), and the signature is timestamped so it
       // outlasts that short-lived cert.
       var timestamp: (ByteArray) -> ByteArray? = { null }
+      var dss: PdfSigner.Dss? = null
       val identity = when {
         options["trusted"] == true -> {
           val c = requireClient()
@@ -399,7 +400,15 @@ class PdfReaderModule : Module() {
             issued.optJSONArray("chain")?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) }
           }
           timestamp = { hash -> c.timestamp(hash)?.let { Base64.decode(it, Base64.NO_WRAP) } }
-          DocSigner.identity(chain)
+          val id = DocSigner.identity(chain)
+          // Long-term validation (PAdES-LT): embed the signer's own chain plus
+          // the server bundle (CA + TSA leaf, and the CRL), deduped, as a DSS.
+          c.validationMaterial()?.let { (vCerts, vCrls) ->
+            val seen = HashSet<String>()
+            val certs = (id.chain.map { it.encoded } + vCerts).filter { seen.add(Base64.encodeToString(it, Base64.NO_WRAP)) }
+            dss = PdfSigner.Dss(certs, vCrls)
+          }
+          id
         }
         options["alias"] is String -> PdfSigner.fromKeyChain(ctx, options["alias"] as String)
         options["pkcs12"] is String -> PdfSigner.fromPkcs12((options["pkcs12"] as String).removePrefix("file://"), options["password"] as? String ?: "")
@@ -414,6 +423,7 @@ class PdfReaderModule : Module() {
           contact = options["contact"] as? String ?: "",
           stamp = (options["stampLabels"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
         ),
+        dss,
         timestamp,
       ) { fileProgress(output, it) }
       store().setOrigin(output.removePrefix("file://"), "sign", input.removePrefix("file://"), emptyList(), name, (options["page"] as? Number)?.toInt() ?: 0)

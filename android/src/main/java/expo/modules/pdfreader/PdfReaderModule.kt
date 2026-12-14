@@ -64,6 +64,18 @@ class PdfReaderModule : Module() {
       }
     }
 
+    /** The account's paid features (subscriptions.js): a signed, device-bound token, cached for offline. */
+    AsyncFunction("secureSubscription") {
+      val s = requireClient().subscription()
+      val f = s.optJSONObject("features") ?: org.json.JSONObject()
+      mapOf(
+        "tier" to s.optString("tier", "free"),
+        "features" to mapOf("drm" to f.optBoolean("drm", false), "signing" to f.optBoolean("signing", false)),
+        "expiresAt" to s.optLong("expiresAt", 0L),
+        "subscriptionEndsAt" to s.optLong("subscriptionEndsAt", 0L),
+      )
+    }
+
     /** Opens a sealed book through the secure client and measures like `benchmark`. */
     AsyncFunction("secureBenchmark") { bookId: String, options: Map<String, Any?> ->
       val c = requireClient()

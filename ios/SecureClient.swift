@@ -294,6 +294,28 @@ final class SecureClient {
     return HttpError(status: 403, message: "Protected books cannot be opened while debugging or hooking tools run (\((r.json["flags"] as? [String] ?? []).joined(separator: ", ")))")
   }
 
+  /// The account's paid features (server/src/subscriptions.js): a signed,
+  /// device-bound token, cached so a subscriber keeps their features offline
+  /// until the lease expires. Without the server, or without a validly signed
+  /// token, the last good token still within its lease, else the free tier.
+  func subscription() throws -> [String: Any] {
+    let file = dir.appendingPathComponent("subscription-u\(userHash).json")
+    func kept() -> [String: Any]? {
+      guard let s = Self.readJson(file), verifier.get?.verify(s) == true,
+            ((s["expiresAt"] as? NSNumber)?.int64Value ?? 0) > nowMs() else { return nil }
+      return s
+    }
+    let free: [String: Any] = ["tier": "free", "features": ["drm": false, "signing": false], "expiresAt": 0, "subscriptionEndsAt": 0]
+    let r: Response
+    do { r = try request("GET", "/v1/subscription", signed: true) } catch is URLError { return kept() ?? free }
+    if r.status >= 500 || r.status == 408 || r.status == 429, let k = kept() { return k }
+    let doc = try JSONSerialization.jsonObject(with: try check(r, "subscription").body) as? [String: Any] ?? [:]
+    // Trust only a correctly signed token; a tampered one is no better than none.
+    guard verifier.get?.verify(doc) == true else { return kept() ?? free }
+    try? Self.write(try JSONSerialization.data(withJSONObject: doc), file)
+    return doc
+  }
+
   func license(_ book: String) throws -> [String: Any] {
     guard SealedRangeSource.isBookId(book) else { throw PdfError("Not a book id") }
     licensing.lock(); defer { licensing.unlock() }

@@ -2,6 +2,12 @@
 
 All notable changes to this package are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0.0, a minor version (0.x.0) may contain breaking changes; they are listed under **Breaking**.
 
+## [Unreleased]
+
+### Added
+
+- `secureSubscription()`: the signed-in account's paid features (`drm`, `signing`) as a signed, device-bound token the app checks offline. A subscriber keeps their features until the lease expires (re-fetched online); a free or offline account resolves to `{ tier: 'free', features: { drm: false, signing: false } }`. See [Monetization](docs/en/MONETIZATION.md).
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

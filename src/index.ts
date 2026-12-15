@@ -112,6 +112,7 @@ type NativeModule = {
   chooseCertificate(): Promise<string | null>;
   writeInkToPdf(input: string, output: string, doc: string, ids: string[] | null): Promise<{ path: string; strokes: number }>;
   signPdf(input: string, output: string, options: SignOptions): Promise<{ path: string; signer: string }>;
+  extendSignature(input: string, output: string): Promise<{ path: string }>;
   verifyPdf(path: string, roots: string[] | null): Promise<PdfSignature[]>;
   printPdf(source: string, options: PrintOptions | null): Promise<PrintResult>;
   aiAsk(body: object): Promise<AssistantAnswer>;
@@ -435,6 +436,17 @@ export const writeInkToPdf = (input: string, output: string, doc: string, ids?: 
  *  - `{ pkcs12, password }` — a .p12 / .pfx file and its password.
  */
 export const signPdf = (input: string, output: string, options: SignOptions) => native.signPdf(input, output, options);
+
+/**
+ * Archive-timestamp renewal (PAdES-LTA): appends a fresh validation revision
+ * (the current CRL) and a new document timestamp over an already-signed PDF, so
+ * it stays verifiable long after the previous timestamp's certificate ages out.
+ * Run it before that happens (e.g. on a schedule) to keep a chain of overlapping
+ * timestamps. Needs {@link secureLogin} and the `signing` feature; it uses the
+ * subscription server's TSA. Rejects (leaving no output) if the TSA is
+ * unreachable.
+ */
+export const extendSignature = (input: string, output: string) => native.extendSignature(input, output);
 
 /** How far `signPdf` or `writeInkToPdf` is with a file (`done` from 0 to 1), for large ones. */
 export const onFileProgress = (listener: (p: { output: string; done: number }) => void) => native.addListener('onFileProgress', listener);

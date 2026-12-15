@@ -204,7 +204,14 @@ RFC-3161 phủ toàn bộ tài liệu (gồm cả chữ ký và DSS), từ cùng
 (`POST /v1/signing/timestamp` trên digest của byte-range; không cần endpoint mới).
 Việc này neo tài liệu theo thời gian để có thể lưu trữ và đóng dấu lại khi thuật
 toán cũ đi. Tự động cho mọi chữ ký tin cậy; nếu TSA không trả lời, giữ tài liệu
-PAdES-LT.
+PAdES-LT. **Giai đoạn 4f xong:** gia hạn dấu thời gian lưu trữ.
+`extendSignature(input, output)` nối thêm một bản xác thực mới — CRL hiện hành,
+chứng minh chứng chỉ TSA của dấu thời gian trước chưa bị thu hồi — và một
+`/DocTimeStamp` mới phủ toàn bộ tài liệu, mở rộng (không thay) DSS cũ nên vật liệu
+trước vẫn được giữ. Chạy định kỳ, nó tạo một chuỗi dấu thời gian chồng lấn, nên
+chữ ký vẫn xác thực được vô thời hạn khi từng chứng chỉ TSA và thuật toán băm cũ
+đi. Cần `secureLogin` và tính năng `signing` (tạo một token TSA, được đo và kiểm
+hạn mức như mọi dấu thời gian).
 
 **Đã kiểm chứng bằng bên thứ ba.** Toàn bộ stack ký được kiểm bằng một trình xác
 thực độc lập. Bộ ký iOS thật (chính mã `PdfSigner`/CMS/cập-nhật-tăng-dần của nó,
@@ -219,10 +226,12 @@ phân phối CRL trong leaf, và EKU `id-kp-timeStamping` critical duy nhất c�
 chỉ TSA. Vậy chữ ký ứng dụng tạo ra là PAdES đúng cấu trúc và xác thực được bằng
 công cụ bên thứ ba theo chuẩn. Bản PAdES-LTA cũng được kiểm theo cách đó: trình
 `PADES_LTA` của pyHanko báo chữ ký `INTACT:TRUSTED, …, EXTENDED_WITH_LTA_UPDATES`
-và `/DocTimeStamp` nhúng là intact, valid, trusted.
+và `/DocTimeStamp` nhúng là intact, valid, trusted. Một tài liệu đã gia hạn (một
+`/DocTimeStamp` thứ hai do `extendSignature` thêm, trên một DSS đã mở rộng) cũng
+xác thực theo cách đó, với chuỗi dấu thời gian nguyên vẹn.
 
-**Còn lại:** gia hạn lưu trữ (đóng dấu thời gian lại cho tài liệu LTA trước khi
-chứng chỉ TSA của dấu thời gian cuối hết hạn) và tinh chỉnh thời gian ân hạn offline.
+**Còn lại:** tinh chỉnh thời gian ân hạn offline (bản quyền đã cache giữ một tính
+năng hoạt động được bao lâu mà không cần liên hệ lại máy chủ).
 
 ## 7. Mô hình dữ liệu
 

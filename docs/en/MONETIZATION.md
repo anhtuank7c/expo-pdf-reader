@@ -209,7 +209,15 @@ over the whole document (signature and DSS included), from the same TSA
 (`POST /v1/signing/timestamp` over the byte-range digest; no new endpoint). This
 anchors the document in time so it can be archived and re-timestamped as
 algorithms age. It is automatic for every trusted signature; if the TSA does not
-answer, the PAdES-LT document is kept.
+answer, the PAdES-LT document is kept. **Phase 4f done:** archive-timestamp
+renewal. `extendSignature(input, output)` appends a fresh validation revision —
+the current CRL, proving the previous timestamp's TSA certificate was not
+revoked — and a new `/DocTimeStamp` over the whole document, extending (not
+replacing) the existing DSS so earlier material is kept. Run on a schedule it
+builds a chain of overlapping timestamps, so a signature stays verifiable
+indefinitely as individual TSA certificates and digest algorithms age. It needs
+`secureLogin` and the `signing` feature (it mints a TSA token, metered and
+quota-checked like any timestamp).
 
 **Third-party validation (confirmed).** The whole signing stack was validated
 against an independent verifier. The real native iOS signer (its actual
@@ -226,10 +234,12 @@ sole critical `id-kp-timeStamping` EKU. So the signatures the app emits are
 structurally correct PAdES and verify in a standards-based third-party tool. The
 PAdES-LTA output was validated the same way: pyHanko's `PADES_LTA` validator
 reports the signature `INTACT:TRUSTED, …, EXTENDED_WITH_LTA_UPDATES` and the
-embedded `/DocTimeStamp` as intact, valid and trusted.
+embedded `/DocTimeStamp` as intact, valid and trusted. A renewed document (a
+second `/DocTimeStamp` added by `extendSignature`, over an extended DSS)
+validates the same way, with the timestamp chain intact.
 
-**Remaining:** archive renewal (re-timestamping an LTA document before the last
-document timestamp's TSA certificate ages out) and offline-grace tuning.
+**Remaining:** offline-grace tuning (how long a cached entitlement keeps a
+feature working without re-contacting the server).
 
 ## 7. Data model
 

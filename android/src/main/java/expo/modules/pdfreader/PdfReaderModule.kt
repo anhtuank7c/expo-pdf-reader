@@ -434,6 +434,26 @@ class PdfReaderModule : Module() {
       }
       mapOf("path" to output, "signer" to name)
     } }
+    /**
+     * Archive-timestamp renewal (PAdES-LTA): append a fresh DSS (the current
+     * CRL) and a new document timestamp over the whole document, so an
+     * already-signed file stays verifiable as its earlier timestamp's
+     * certificate ages. Uses the subscription TSA — needs secureLogin and the
+     * `signing` feature, like trusted signing.
+     */
+    AsyncFunction("extendSignature") { input: String, output: String, promise: Promise -> heavy(promise) {
+      requireNewFile(input, output)
+      val c = requireClient()
+      val timestamp: (ByteArray) -> ByteArray? = { hash -> c.timestamp(hash)?.let { Base64.decode(it, Base64.NO_WRAP) } }
+      val dss = c.validationMaterial()?.let { (vCerts, vCrls) -> PdfSigner.Dss(vCerts, vCrls) }
+      try {
+        PdfSigner.addDocTimestamp(input.removePrefix("file://"), output.removePrefix("file://"), timestamp, dss) { fileProgress(output, it) }
+      } catch (e: PdfSigner.NoTimestamp) {
+        throw IllegalStateException("The timestamp service did not answer — a signing subscription is required to extend a signature")
+      }
+      store().setOrigin(output.removePrefix("file://"), "extend", input.removePrefix("file://"), emptyList())
+      mapOf("path" to output)
+    } }
     /** Checks the digital signatures of a PDF file (see PdfSignatures). */
     AsyncFunction("verifyPdf") { path: String, roots: List<String>?, promise: Promise -> heavy(promise) {
       val p = path.removePrefix("file://")

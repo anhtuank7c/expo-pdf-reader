@@ -396,7 +396,14 @@ enum PdfSigner {
   /// imprints the SHA-256 of the signed byte ranges, so a verifier anchors the
   /// signature in time. `timestamp` returning nil (TSA unreachable) throws
   /// NoTimestamp, so the caller can keep the un-timestamped document.
-  static func addDocTimestamp(input: String, output: String, timestamp: @escaping ([UInt8]) -> [UInt8]?, progress: (Float) -> Void) throws {
+  ///
+  /// `dss` carries fresh validation material to add in the same update, before
+  /// the timestamp (so the timestamp covers it): archive-timestamp **renewal**
+  /// passes the current CRL (proving the previous timestamp's TSA certificate
+  /// was not revoked), which the new timestamp then protects. Existing DSS
+  /// entries are kept; the fresh CRLs are appended, and certificates only when
+  /// the document had none.
+  static func addDocTimestamp(input: String, output: String, timestamp: @escaping ([UInt8]) -> [UInt8]?, dss: Dss? = nil, progress: (Float) -> Void) throws {
     let pdf = try PdfFile(path: input)
     if pdf.crypt?.canSign == false { throw PdfFile.Refused("The owner of this PDF does not allow adding signatures") }
     let up = try PdfUpdate(input, pdf)
@@ -453,6 +460,33 @@ enum PdfSigner {
       catalog["AcroForm"] = d
       catalogDirty = true
     }
+
+    // Fresh validation material (renewal): extend the Document Security Store,
+    // keeping what is already there, so the previous timestamp's certificates
+    // keep their revocation data under the new timestamp.
+    if let dss, !dss.certs.isEmpty || !dss.crls.isEmpty {
+      func streams(_ items: [[UInt8]]) throws -> [PdfFile.Value] {
+        try items.map { der in
+          let num = up.newNumber()
+          try up.addStream(num, "", der)
+          return PdfFile.Ref(num, 0)
+        }
+      }
+      var certRefs: [PdfFile.Value] = []
+      var crlRefs: [PdfFile.Value] = []
+      if let existing = try pdf.resolve(catalog["DSS"]) as? PdfFile.Dict {
+        certRefs = (try pdf.resolve(existing["Certs"]) as? PdfFile.Arr)?.items ?? []
+        crlRefs = (try pdf.resolve(existing["CRLs"]) as? PdfFile.Arr)?.items ?? []
+      }
+      if certRefs.isEmpty { certRefs = try streams(dss.certs) } // seed only when none were embedded
+      crlRefs += try streams(dss.crls)
+      let store = PdfFile.Dict()
+      if !certRefs.isEmpty { store["Certs"] = PdfFile.Arr(certRefs) }
+      if !crlRefs.isEmpty { store["CRLs"] = PdfFile.Arr(crlRefs) }
+      catalog["DSS"] = store
+      catalogDirty = true
+    }
+
     if catalogDirty { up.add(root.num, pdf.genOf(root.num), try pdf.serialize(root.num, catalog)) }
 
     // The /Contents is the bare RFC-3161 token over the byte-range digest.

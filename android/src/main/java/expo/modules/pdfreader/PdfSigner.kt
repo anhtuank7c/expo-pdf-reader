@@ -354,7 +354,7 @@ object PdfSigner {
    * imprints the SHA-256 of the signed byte ranges. `timestamp` returning null
    * (TSA unreachable) throws [NoTimestamp], so the caller keeps the document.
    */
-  fun addDocTimestamp(input: String, output: String, timestamp: (ByteArray) -> ByteArray?, progress: (Float) -> Unit = {}) {
+  fun addDocTimestamp(input: String, output: String, timestamp: (ByteArray) -> ByteArray?, dss: Dss? = null, progress: (Float) -> Unit = {}) {
     val file = File(input)
     PdfFile(file).use { pdf ->
       if (pdf.crypt?.canSign == false) throw PdfFile.Refused("The owner of this PDF does not allow adding signatures")
@@ -417,6 +417,30 @@ object PdfSigner {
           catalogDirty = true
         }
       }
+      // Fresh validation material (renewal): extend the Document Security
+      // Store, keeping what is already there, so the previous timestamp's
+      // certificates keep their revocation data under the new timestamp.
+      if (dss != null && (dss.certs.isNotEmpty() || dss.crls.isNotEmpty())) {
+        fun streams(items: List<ByteArray>) = items.map { der ->
+          val num = up.newNumber()
+          up.addStream(num, "", der)
+          PdfFile.Ref(num, 0) as Any
+        }
+        var certRefs = mutableListOf<Any>()
+        var crlRefs = mutableListOf<Any>()
+        (pdf.resolve(catalog["DSS"]) as? PdfFile.Dict)?.let { existing ->
+          (pdf.resolve(existing["Certs"]) as? PdfFile.Arr)?.let { certRefs = it.items.toMutableList() }
+          (pdf.resolve(existing["CRLs"]) as? PdfFile.Arr)?.let { crlRefs = it.items.toMutableList() }
+        }
+        if (certRefs.isEmpty()) certRefs = streams(dss.certs).toMutableList() // seed only when none were embedded
+        crlRefs.addAll(streams(dss.crls))
+        val store = PdfFile.Dict()
+        if (certRefs.isNotEmpty()) store["Certs"] = PdfFile.Arr(certRefs)
+        if (crlRefs.isNotEmpty()) store["CRLs"] = PdfFile.Arr(crlRefs)
+        catalog["DSS"] = store
+        catalogDirty = true
+      }
+
       if (catalogDirty) up.add(pdf.rootRef.num, pdf.genOf(pdf.rootRef.num), pdf.serialize(pdf.rootRef.num, catalog))
 
       // The /Contents is the bare RFC-3161 token over the byte-range digest.

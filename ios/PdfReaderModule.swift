@@ -312,6 +312,28 @@ public class PdfReaderModule: Module {
         return ["path": output, "signer": name]
       }
     }
+    AsyncFunction("extendSignature") { (input: String, output: String, p: Promise) in
+      self.run(self.heavyQueue, p, "ERR_FILE") {
+        // Archive-timestamp renewal (PAdES-LTA): append a fresh DSS (the current
+        // CRL) and a new document timestamp over the whole document, so an
+        // already-signed file stays verifiable as its earlier timestamp's
+        // certificate ages. Uses the subscription TSA — needs secureLogin and
+        // the `signing` feature, like trusted signing.
+        let i = plainPath(input), o = plainPath(output)
+        try requireNewFile(i, o)
+        guard let c = SecureClient.shared.get else { throw PdfError("Call secureLogin first") }
+        let timestamp: ([UInt8]) -> [UInt8]? = { hash in (try? c.timestamp(Data(hash))).flatMap { $0 }.flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) } }
+        var dss: PdfSigner.Dss?
+        if let (vCerts, vCrls) = try c.validationMaterial() { dss = PdfSigner.Dss(certs: vCerts, crls: vCrls) }
+        do {
+          try PdfSigner.addDocTimestamp(input: i, output: o, timestamp: timestamp, dss: dss, progress: self.progress(output))
+        } catch is PdfSigner.NoTimestamp {
+          throw PdfError("The timestamp service did not answer — a signing subscription is required to extend a signature")
+        }
+        try self.store.setOrigin(o, action: "extend", input: i, items: [])
+        return ["path": output]
+      }
+    }
     AsyncFunction("printPdf") { (source: String, options: [String: Any]?, p: Promise) in
       let path = plainPath(source)
       var isDir: ObjCBool = false

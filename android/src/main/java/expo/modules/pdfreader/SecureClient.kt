@@ -377,9 +377,11 @@ class SecureClient(
 
   /**
    * The account's paid features (server/src/subscriptions.js): a signed,
-   * device-bound token, cached so a subscriber keeps their features offline
-   * until the lease expires. Without the server, or without a validly signed
-   * token, the last good token still within its lease, else the free tier.
+   * device-bound token, cached so a subscriber keeps their features offline.
+   * Online the server's answer is authoritative; offline (or on a 5xx) the last
+   * good token is kept until its `graceUntil` — a bounded cushion past the lease
+   * (never past the subscription's end) so a flaky network does not drop a paid
+   * feature at once — else the free tier.
    */
   fun subscription(): JSONObject {
     val file = File(dir, "subscription-u$userKey.json")
@@ -400,13 +402,16 @@ class SecureClient(
 
   private fun keptSubscription(f: File): JSONObject? =
     f.takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
-      ?.takeIf { signed(it) && it.optLong("expiresAt") > System.currentTimeMillis() }
+      // Grace extends how long a cached token lasts offline; older tokens
+      // without the field fall back to the plain lease.
+      ?.takeIf { signed(it) && it.optLong("graceUntil", it.optLong("expiresAt")) > System.currentTimeMillis() }
 
   private fun freeSubscription(): JSONObject =
     JSONObject()
       .put("tier", "free")
       .put("features", JSONObject().put("drm", false).put("signing", false))
       .put("expiresAt", 0L)
+      .put("graceUntil", 0L)
       .put("subscriptionEndsAt", 0L)
 
   /* --- trusted signing (server/private/signing.js) ---------------------------------

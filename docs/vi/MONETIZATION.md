@@ -98,7 +98,8 @@ bằng cách sửa token đã lưu.
   "subject": "<userId>",
   "deviceId": "<deviceId>",
   "issuedAt": 1765000000000,
-  "expiresAt": 1765604800000,   // hạn offline, không vượt quá subscriptionEndsAt
+  "expiresAt": 1765604800000,   // lease online: quá hạn này thì lấy lại
+  "graceUntil": 1766814400000,  // đệm offline sau lease, không vượt quá subscriptionEndsAt
   "tier": "pro",                // "free" khi không có thuê bao còn hiệu lực
   "features": { "drm": true, "signing": true },
   "subscriptionEndsAt": 1767600000000,
@@ -112,8 +113,21 @@ nào*. Một tài khoản miễn phí vẫn nhận token đã ký — với `tie
 năng `false` — để client có câu trả lời dứt khoát, offline, thay vì đoán.
 
 Token là một **lease** ngắn (mặc định 7 ngày), lấy lại khi online như license, và
-không bao giờ vượt quá hạn của chính thuê bao. Vì vậy một thuê bao đã huỷ sẽ ngừng
-hoạt động trong vòng một lease ngay cả khi hoàn toàn offline.
+không bao giờ vượt quá hạn của chính thuê bao. Khi còn liên hệ được máy chủ thì câu
+trả lời của máy chủ là tối thượng, nên tài khoản đã huỷ hoặc hạ cấp sẽ mất tính năng
+ở lần kiểm kế tiếp.
+
+**Ân hạn offline.** Một vách đứng ngay tại lease sẽ phạt oan người thuê bao đang đi
+công tác hoặc mạng chập chờn — mất ký ngay khi lease 7 ngày hết hạn lúc offline. Nên
+token mang `graceUntil`: thời gian ứng dụng còn chấp nhận token đã cache *khi máy chủ
+không liên hệ được* và lease đã hết. Nó có giới hạn (`SUBSCRIPTION_GRACE_MS`, mặc định
+14 ngày) và **không bao giờ vượt quá `subscriptionEndsAt`**, nên một hợp đồng thuê
+không thể được ân hạn quá phần đã trả, và token miễn phí không có ân hạn
+(`graceUntil === expiresAt`). Ân hạn chỉ áp dụng cho nhánh dự phòng khi mất máy chủ:
+một máy chủ liên hệ được mà trả token hạ cấp (hoặc free) sẽ ghi đè cache ngay. Vậy với
+mặc định, người thuê bao có thể offline tới ~21 ngày trước khi mất tính năng, còn một
+thuê bao mở đã huỷ cũng ngừng hoạt động trong cùng cửa sổ đó dù hoàn toàn offline —
+núm này đánh đổi độ trễ thu hồi lấy khả năng chịu offline.
 
 ## 5. Thực thi
 
@@ -230,8 +244,14 @@ và `/DocTimeStamp` nhúng là intact, valid, trusted. Một tài liệu đã gi
 `/DocTimeStamp` thứ hai do `extendSignature` thêm, trên một DSS đã mở rộng) cũng
 xác thực theo cách đó, với chuỗi dấu thời gian nguyên vẹn.
 
-**Còn lại:** tinh chỉnh thời gian ân hạn offline (bản quyền đã cache giữ một tính
-năng hoạt động được bao lâu mà không cần liên hệ lại máy chủ).
+**Tinh chỉnh ân hạn offline (xong).** Token quyền lợi mang `graceUntil` (mặc định
+14 ngày sau lease, env `SUBSCRIPTION_GRACE_MS`, giới hạn tại hạn của thuê bao); các
+client giữ token đã cache khi offline tới `graceUntil` thay vì chỉ tới lease. Xem
+*Ân hạn offline* ở trên.
+
+**Còn lại:** không còn gì trong nhánh ký tin cậy / quyền lợi — Phase 4 đã đủ tính
+năng. Thanh toán (Stripe) vẫn là hạng mục Phase 3 còn mở, dùng để điều khiển các bản
+ghi này khi chạy thật.
 
 ## 7. Mô hình dữ liệu
 

@@ -100,7 +100,8 @@ grant itself a feature by editing the stored token.
   "subject": "<userId>",
   "deviceId": "<deviceId>",
   "issuedAt": 1765000000000,
-  "expiresAt": 1765604800000,   // offline lease, never past subscriptionEndsAt
+  "expiresAt": 1765604800000,   // online lease: re-fetch past this
+  "graceUntil": 1766814400000,  // offline cushion past the lease, never past subscriptionEndsAt
   "tier": "pro",                // "free" when no active subscription
   "features": { "drm": true, "signing": true },
   "subscriptionEndsAt": 1767600000000,
@@ -115,8 +116,22 @@ machinery you may use at all*. A free account still gets a signed token — with
 offline answer rather than guessing.
 
 The token is a short **lease** (default 7 days), re-fetched online like a
-license, and never leased past the subscription's own end. So a cancelled
-subscription stops working within one lease even fully offline.
+license, and never leased past the subscription's own end. While the server is
+reachable its answer is authoritative, so a cancelled or downgraded account
+loses its features at the next check.
+
+**Offline grace.** A hard cliff at the lease would punish a paying subscriber on
+a trip or behind a flaky network — lose signing the moment a 7-day lease lapses
+offline. So the token carries `graceUntil`: how long the app keeps honouring a
+cached token *once the server is unreachable* and the lease has passed. It is
+bounded (`SUBSCRIPTION_GRACE_MS`, default 14 days) and **never runs past
+`subscriptionEndsAt`**, so a rental cannot be grace-extended beyond what was paid
+for, and a free token gets none (`graceUntil === expiresAt`). Grace only applies
+to the unreachable-server fallback: a reachable server that returns a downgraded
+(or free) token overrides the cache at once. So with the defaults a subscriber
+can be offline up to ~21 days before features drop, while a cancelled open-ended
+subscription stops working within that same window even fully offline — the
+knob trades revocation latency against offline tolerance.
 
 ## 5. Enforcement
 
@@ -238,8 +253,14 @@ embedded `/DocTimeStamp` as intact, valid and trusted. A renewed document (a
 second `/DocTimeStamp` added by `extendSignature`, over an extended DSS)
 validates the same way, with the timestamp chain intact.
 
-**Remaining:** offline-grace tuning (how long a cached entitlement keeps a
-feature working without re-contacting the server).
+**Offline-grace tuning (done).** The entitlement token carries `graceUntil`
+(default 14 days past the lease, env `SUBSCRIPTION_GRACE_MS`, capped at the
+subscription's end); the clients keep a cached token offline until `graceUntil`
+rather than the bare lease. See *Offline grace* above.
+
+**Remaining:** nothing in the trusted-signing / entitlement track — Phase 4 is
+feature-complete. Billing (Stripe) remains the open Phase 3 item that drives
+these records in production.
 
 ## 7. Data model
 

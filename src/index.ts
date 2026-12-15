@@ -56,8 +56,15 @@ export type SubscriptionFeatures = { drm: boolean; signing: boolean };
 export type Subscription = {
   tier: string;
   features: SubscriptionFeatures;
-  /** When the cached token stops being trusted offline (ms epoch); 0 for the free tier. */
+  /** When the lease ends (ms epoch): online, the app re-fetches past this; 0 for the free tier. */
   expiresAt: number;
+  /**
+   * How long the cached token keeps working *offline* past the lease (ms epoch)
+   * — a bounded cushion (never past `subscriptionEndsAt`) so a flaky network
+   * does not drop a paid feature the moment the lease expires. Equals
+   * `expiresAt` for the free tier (no grace). A reachable server overrides it.
+   */
+  graceUntil: number;
   /** When the subscription itself ends (ms epoch); 0 when none or no end. */
   subscriptionEndsAt: number;
 };

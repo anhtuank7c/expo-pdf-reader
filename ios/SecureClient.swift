@@ -295,17 +295,21 @@ final class SecureClient {
   }
 
   /// The account's paid features (server/src/subscriptions.js): a signed,
-  /// device-bound token, cached so a subscriber keeps their features offline
-  /// until the lease expires. Without the server, or without a validly signed
-  /// token, the last good token still within its lease, else the free tier.
+  /// device-bound token, cached so a subscriber keeps their features offline.
+  /// Online the server's answer is authoritative; offline (or on a 5xx) the
+  /// last good token is kept until its `graceUntil` — a bounded cushion past
+  /// the lease (never past the subscription's end) so a flaky network does not
+  /// drop a paid feature at once — else the free tier.
   func subscription() throws -> [String: Any] {
     let file = dir.appendingPathComponent("subscription-u\(userHash).json")
     func kept() -> [String: Any]? {
-      guard let s = Self.readJson(file), verifier.get?.verify(s) == true,
-            ((s["expiresAt"] as? NSNumber)?.int64Value ?? 0) > nowMs() else { return nil }
-      return s
+      guard let s = Self.readJson(file), verifier.get?.verify(s) == true else { return nil }
+      // Grace extends how long a cached token lasts offline; older tokens
+      // without the field fall back to the plain lease.
+      let until = (s["graceUntil"] as? NSNumber)?.int64Value ?? (s["expiresAt"] as? NSNumber)?.int64Value ?? 0
+      return until > nowMs() ? s : nil
     }
-    let free: [String: Any] = ["tier": "free", "features": ["drm": false, "signing": false], "expiresAt": 0, "subscriptionEndsAt": 0]
+    let free: [String: Any] = ["tier": "free", "features": ["drm": false, "signing": false], "expiresAt": 0, "graceUntil": 0, "subscriptionEndsAt": 0]
     let r: Response
     do { r = try request("GET", "/v1/subscription", signed: true) } catch is URLError { return kept() ?? free }
     if r.status >= 500 || r.status == 408 || r.status == 429, let k = kept() { return k }

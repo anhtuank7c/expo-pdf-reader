@@ -195,10 +195,15 @@ offline long after its short-lived certificate expires, without fetching
 anything. **Phase 4c done:** usage metering. Each signing cert issued and
 timestamp minted is counted against the account in `store.ext('usage')`,
 bucketed by UTC month; admin reads one account's usage or a monthly total
-across accounts. It records and reports only — the counters are what a per-plan
-quota would enforce on. **Remaining:** PAdES-LTA (a renewable document
-timestamp over the DSS), quota enforcement on the meters, and offline-grace
-tuning.
+across accounts. **Phase 4d done:** quota enforcement on those meters. A
+per-tier monthly cap (from env `SIGNING_QUOTAS`, tier → event → cap) is checked
+before a cert or timestamp is issued; a request that would pass the cap gets
+`429 quota_exceeded`, and because the event is counted only on success a refusal
+costs nothing. Uncapped tiers/events are unlimited, a cap of `0` blocks all, and
+enforcement is off entirely when `SIGNING_QUOTAS` is unset or in `off` mode.
+`GET /v1/signing/quota` reports the account's caps, usage and remaining room so
+the app can show "X of Y used this month". **Remaining:** PAdES-LTA (a renewable
+document timestamp over the DSS) and offline-grace tuning.
 
 ## 7. Data model
 

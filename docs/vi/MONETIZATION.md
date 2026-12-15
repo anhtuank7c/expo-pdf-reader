@@ -190,10 +190,15 @@ chữ ký. Nhờ đó một chữ ký tin cậy vẫn xác thực được offli
 chỉ sống ngắn hết hạn, không cần tải thêm gì. **Giai đoạn 4c xong:** đo mức dùng.
 Mỗi chứng chỉ ký được cấp và mỗi dấu thời gian được tạo đều được tính cho tài
 khoản trong `store.ext('usage')`, gom theo tháng UTC; admin đọc mức dùng của một
-tài khoản hoặc tổng theo tháng trên toàn bộ tài khoản. Chỉ ghi nhận và báo cáo —
-các bộ đếm chính là thứ mà một hạn mức theo gói sẽ dựa vào. **Còn lại:** PAdES-LTA
-(dấu thời gian tài liệu có thể gia hạn phủ lên DSS), áp hạn mức trên các bộ đếm,
-và tinh chỉnh thời gian ân hạn offline.
+tài khoản hoặc tổng theo tháng trên toàn bộ tài khoản. **Giai đoạn 4d xong:** áp
+hạn mức trên chính các bộ đếm đó. Một hạn mức tháng theo hạng (từ env
+`SIGNING_QUOTAS`, hạng → sự kiện → mức) được kiểm trước khi cấp chứng chỉ hay dấu
+thời gian; yêu cầu vượt mức nhận `429 quota_exceeded`, và vì sự kiện chỉ được tính
+khi thành công nên việc từ chối không tốn gì. Hạng/sự kiện không đặt mức là không
+giới hạn, mức `0` chặn tất cả, và áp hạn mức tắt hẳn khi `SIGNING_QUOTAS` không được
+đặt hoặc ở chế độ `off`. `GET /v1/signing/quota` báo mức, mức đã dùng và còn lại để
+ứng dụng hiển thị "đã dùng X trên Y trong tháng". **Còn lại:** PAdES-LTA (dấu thời
+gian tài liệu có thể gia hạn phủ lên DSS) và tinh chỉnh thời gian ân hạn offline.
 
 ## 7. Mô hình dữ liệu
 

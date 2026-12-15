@@ -187,9 +187,13 @@ xác thực — chuỗi CA, chứng chỉ TSA và CRL hiện hành (`GET /v1/sig
 base64 DER) — và ứng dụng nhúng nó, cùng chứng chỉ ký của chính mình, thành một
 **Document Security Store** trong PDF đã ký, trong cùng lần cập nhật tăng dần với
 chữ ký. Nhờ đó một chữ ký tin cậy vẫn xác thực được offline rất lâu sau khi chứng
-chỉ sống ngắn hết hạn, không cần tải thêm gì. **Còn lại:** PAdES-LTA (dấu thời
-gian tài liệu có thể gia hạn phủ lên DSS), đo mức dùng, và tinh chỉnh thời gian
-ân hạn offline.
+chỉ sống ngắn hết hạn, không cần tải thêm gì. **Giai đoạn 4c xong:** đo mức dùng.
+Mỗi chứng chỉ ký được cấp và mỗi dấu thời gian được tạo đều được tính cho tài
+khoản trong `store.ext('usage')`, gom theo tháng UTC; admin đọc mức dùng của một
+tài khoản hoặc tổng theo tháng trên toàn bộ tài khoản. Chỉ ghi nhận và báo cáo —
+các bộ đếm chính là thứ mà một hạn mức theo gói sẽ dựa vào. **Còn lại:** PAdES-LTA
+(dấu thời gian tài liệu có thể gia hạn phủ lên DSS), áp hạn mức trên các bộ đếm,
+và tinh chỉnh thời gian ân hạn offline.
 
 ## 7. Mô hình dữ liệu
 

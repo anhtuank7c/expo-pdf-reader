@@ -202,8 +202,24 @@ before a cert or timestamp is issued; a request that would pass the cap gets
 costs nothing. Uncapped tiers/events are unlimited, a cap of `0` blocks all, and
 enforcement is off entirely when `SIGNING_QUOTAS` is unset or in `off` mode.
 `GET /v1/signing/quota` reports the account's caps, usage and remaining room so
-the app can show "X of Y used this month". **Remaining:** PAdES-LTA (a renewable
-document timestamp over the DSS) and offline-grace tuning.
+the app can show "X of Y used this month".
+
+**Third-party validation (confirmed).** The whole signing stack was validated
+against an independent verifier. The real native iOS signer (its actual
+`PdfSigner`/CMS/incremental-update code, compiled as a command-line tool) signed
+a fresh PDF using a cert issued by the CA, a live RFC-3161 timestamp from the
+TSA, and the DSS bundle — producing a PAdES-T and a PAdES-LT document. **pyHanko**
+(the reference open-source PAdES validator), trusting only the CA root, reported
+both as `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>, UNTOUCHED`, covering the
+entire file; its dedicated LTV validator passed the PAdES-LT file offline
+(`PADES_LT`, bottom-line true), using the embedded CRL for hard-fail revocation.
+openssl independently confirmed the leaf→intermediate→root path, the CRL's
+signature and freshness, the leaf's CRL distribution point, and the TSA cert's
+sole critical `id-kp-timeStamping` EKU. So the signatures the app emits are
+structurally correct PAdES and verify in a standards-based third-party tool.
+
+**Remaining:** PAdES-LTA (a renewable document timestamp over the DSS) and
+offline-grace tuning.
 
 ## 7. Data model
 

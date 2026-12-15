@@ -220,7 +220,10 @@ export type SignOptions = {
    * {@link secureSubscription}), and timestamped so the signature stays valid
    * after that short-lived certificate expires. The chains and their revocation
    * data are embedded in the PDF (a DSS), so it also verifies offline long after
-   * the certificate expires (PAdES-LT). Requires {@link secureLogin}.
+   * the certificate expires (PAdES-LT). A document timestamp is then appended in
+   * a second revision, anchoring the whole document in time so it can be
+   * archived and re-timestamped as algorithms age (PAdES-LTA). Requires
+   * {@link secureLogin}.
    */
   | { trusted: true }
   /** A certificate of the system (Android) or the app's Keychain (iOS), from `chooseCertificate()`. */

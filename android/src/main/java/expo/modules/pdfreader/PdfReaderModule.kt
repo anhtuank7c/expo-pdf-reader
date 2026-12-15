@@ -424,7 +424,8 @@ class PdfReaderModule : Module() {
           stamp = (options["stampLabels"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }.toMap(),
         ),
         dss,
-        timestamp,
+        archival = options["trusted"] == true,
+        timestamp = timestamp,
       ) { fileProgress(output, it) }
       store().setOrigin(output.removePrefix("file://"), "sign", input.removePrefix("file://"), emptyList(), name, (options["page"] as? Number)?.toInt() ?: 0)
       // A draft until sent (markSent): undoing it deletes the copy.

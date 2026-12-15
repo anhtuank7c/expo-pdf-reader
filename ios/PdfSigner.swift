@@ -235,10 +235,17 @@ enum PdfSigner {
 
   private static let contentsBytes = 16384
 
+  /// A timestamp was asked for but the TSA did not answer: the caller keeps the
+  /// output it already has (a PAdES-LT document, say) instead of failing.
+  struct NoTimestamp: Error {}
+
   /// Signs `input` into `output`. Returns the signer's name. `timestamp`, given
   /// the SHA-256 of the signature value, may return an RFC-3161 token to embed
-  /// (PAdES-T); without one the signature is CAdES-BES.
-  static func signDigital(input: String, output: String, identity: Identity, options o: Options, dss: Dss? = nil, timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
+  /// (PAdES-T); without one the signature is CAdES-BES. With `archival` and a
+  /// working `timestamp`, a document timestamp is then appended in a second
+  /// incremental update (PAdES-LTA); if the TSA does not answer, the PAdES-LT
+  /// document is kept.
+  static func signDigital(input: String, output: String, identity: Identity, options o: Options, dss: Dss? = nil, archival: Bool = false, timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
     guard let signer = identity.chain.first else { throw PdfFile.Invalid("No certificate") }
     let subject = try PdfSignatures.names(signer)
     let name = subject["CN"] ?? subject["O"] ?? "?"
@@ -363,9 +370,98 @@ enum PdfSigner {
 
     if catalogDirty { up.add(root.num, pdf.genOf(root.num), try pdf.serialize(root.num, catalog)) }
     let place16k = PdfUpdate.Hole(num: sigNum, contentsBytes: contentsBytes) { try Cms.sign($0, identity.key, identity.chain, timestamp) }
-    try up.write(output, hole: place16k, progress: progress)
-    try check(input, output, 1)
+    // With archival, write the PAdES-LT revision to a side file, then append a
+    // document timestamp over it into `output`. A TSA that will not answer
+    // leaves the PAdES-LT revision as the final output.
+    let work = archival ? output + ".lt" : output
+    try up.write(work, hole: place16k, progress: progress)
+    try check(input, work, 1)
+    if archival {
+      do {
+        try addDocTimestamp(input: work, output: output, timestamp: timestamp, progress: { _ in })
+        unlink(work)
+      } catch is NoTimestamp {
+        guard rename(work, output) == 0 else { unlink(work); throw PdfFile.Invalid("Could not finalize the signature") }
+      } catch {
+        unlink(work)
+        throw error
+      }
+    }
     return name
+  }
+
+  /// Appends a document timestamp (PAdES-LTA): a `/DocTimeStamp` signature
+  /// whose `/Contents` is an RFC-3161 token over the whole document so far (the
+  /// signature and its DSS included), in its own incremental update. The token
+  /// imprints the SHA-256 of the signed byte ranges, so a verifier anchors the
+  /// signature in time. `timestamp` returning nil (TSA unreachable) throws
+  /// NoTimestamp, so the caller can keep the un-timestamped document.
+  static func addDocTimestamp(input: String, output: String, timestamp: @escaping ([UInt8]) -> [UInt8]?, progress: (Float) -> Void) throws {
+    let pdf = try PdfFile(path: input)
+    if pdf.crypt?.canSign == false { throw PdfFile.Refused("The owner of this PDF does not allow adding signatures") }
+    let up = try PdfUpdate(input, pdf)
+    let pageRef = try pdf.pageRef(0)
+    let page = try pdf.dict(pageRef.num)
+    let sigNum = up.newNumber()
+    let widgetNum = up.newNumber()
+
+    // The DocTimeStamp dictionary, with room for the RFC-3161 token.
+    let hole = PdfUpdate.placeholder
+    var sig = Array("<</Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161/ByteRange[0 \(hole) \(hole) \(hole)]/Contents<".utf8)
+    sig += [UInt8](repeating: 0x30, count: contentsBytes * 2)
+    up.add(sigNum, 0, sig + Array(">>>".utf8))
+
+    // An invisible signature field holds it (how a verifier finds a timestamp).
+    var widget = Array("<</Type/Annot/Subtype/Widget/FT/Sig/F 132/T".utf8)
+    widget += try up.text(widgetNum, "Timestamp\(Int64(Date().timeIntervalSince1970 * 1000) % 100000)")
+    widget += Array("/V \(sigNum) 0 R/P \(pageRef)/Rect[0 0 0 0]".utf8)
+    up.add(widgetNum, 0, widget + Array(">>".utf8))
+
+    let widgetRef = PdfFile.Ref(widgetNum, 0)
+    if let annots = page["Annots"] as? PdfFile.Ref {
+      guard let arr = try pdf.obj(annots.num) as? PdfFile.Arr else { throw PdfFile.Invalid("the annotations of the page are not a list") }
+      arr.items.append(widgetRef)
+      up.add(annots.num, pdf.genOf(annots.num), try pdf.serialize(annots.num, arr))
+    } else {
+      let arr = page["Annots"] as? PdfFile.Arr ?? PdfFile.Arr()
+      arr.items.append(widgetRef)
+      page["Annots"] = arr
+      up.add(pageRef.num, pdf.genOf(pageRef.num), try pdf.serialize(pageRef.num, page))
+    }
+
+    let root = try pdf.rootRef()
+    let catalog = try pdf.dict(root.num)
+    func addField(_ form: PdfFile.Dict) throws {
+      form["SigFlags"] = PdfFile.Raw("3")
+      switch form["Fields"] {
+      case let f as PdfFile.Ref:
+        guard let arr = try pdf.obj(f.num) as? PdfFile.Arr else { throw PdfFile.Invalid("the fields of the form are not a list") }
+        arr.items.append(widgetRef)
+        up.add(f.num, pdf.genOf(f.num), try pdf.serialize(f.num, arr))
+      case let f as PdfFile.Arr: f.items.append(widgetRef)
+      default: form["Fields"] = PdfFile.Arr([widgetRef])
+      }
+    }
+    var catalogDirty = false
+    if let form = catalog["AcroForm"] as? PdfFile.Ref {
+      let d = try pdf.dict(form.num)
+      try addField(d)
+      up.add(form.num, pdf.genOf(form.num), try pdf.serialize(form.num, d))
+    } else {
+      let d = catalog["AcroForm"] as? PdfFile.Dict ?? PdfFile.Dict()
+      try addField(d)
+      catalog["AcroForm"] = d
+      catalogDirty = true
+    }
+    if catalogDirty { up.add(root.num, pdf.genOf(root.num), try pdf.serialize(root.num, catalog)) }
+
+    // The /Contents is the bare RFC-3161 token over the byte-range digest.
+    let fill = PdfUpdate.Hole(num: sigNum, contentsBytes: contentsBytes) { hash in
+      guard let token = timestamp(hash) else { throw NoTimestamp() }
+      return token
+    }
+    try up.write(output, hole: fill, progress: progress)
+    try check(input, output, 1)
   }
 
   // MARK: - geometry

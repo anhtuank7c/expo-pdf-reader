@@ -202,7 +202,14 @@ before a cert or timestamp is issued; a request that would pass the cap gets
 costs nothing. Uncapped tiers/events are unlimited, a cap of `0` blocks all, and
 enforcement is off entirely when `SIGNING_QUOTAS` is unset or in `off` mode.
 `GET /v1/signing/quota` reports the account's caps, usage and remaining room so
-the app can show "X of Y used this month".
+the app can show "X of Y used this month". **Phase 4e done:** document timestamps
+(PAdES-LTA). After writing the PAdES-LT signature, the app appends a
+`/DocTimeStamp` (ETSI.RFC3161) in a second incremental update — an RFC-3161 token
+over the whole document (signature and DSS included), from the same TSA
+(`POST /v1/signing/timestamp` over the byte-range digest; no new endpoint). This
+anchors the document in time so it can be archived and re-timestamped as
+algorithms age. It is automatic for every trusted signature; if the TSA does not
+answer, the PAdES-LT document is kept.
 
 **Third-party validation (confirmed).** The whole signing stack was validated
 against an independent verifier. The real native iOS signer (its actual
@@ -216,10 +223,13 @@ entire file; its dedicated LTV validator passed the PAdES-LT file offline
 openssl independently confirmed the leaf→intermediate→root path, the CRL's
 signature and freshness, the leaf's CRL distribution point, and the TSA cert's
 sole critical `id-kp-timeStamping` EKU. So the signatures the app emits are
-structurally correct PAdES and verify in a standards-based third-party tool.
+structurally correct PAdES and verify in a standards-based third-party tool. The
+PAdES-LTA output was validated the same way: pyHanko's `PADES_LTA` validator
+reports the signature `INTACT:TRUSTED, …, EXTENDED_WITH_LTA_UPDATES` and the
+embedded `/DocTimeStamp` as intact, valid and trusted.
 
-**Remaining:** PAdES-LTA (a renewable document timestamp over the DSS) and
-offline-grace tuning.
+**Remaining:** archive renewal (re-timestamping an LTA document before the last
+document timestamp's TSA certificate ages out) and offline-grace tuning.
 
 ## 7. Data model
 

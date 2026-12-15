@@ -200,8 +200,12 @@ object PdfSigner {
    * the SHA-256 of the signature value, may return an RFC-3161 token to embed
    * (PAdES-T); without one the signature is CAdES-BES.
    */
-  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, dss: Dss? = null, timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
+  /** A timestamp was asked for but the TSA did not answer: keep what we have. */
+  class NoTimestamp : Exception()
+
+  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, dss: Dss? = null, archival: Boolean = false, timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
     val file = File(input)
+    val work = if (archival) "$output.lt" else output
     val signer = id.chain.first()
     val subject = PdfSignatures.names(signer.subjectX500Principal.encoded)
     val name = subject["CN"] ?: subject["O"] ?: "?"
@@ -321,10 +325,104 @@ object PdfSigner {
       }
 
       if (catalogDirty) up.add(pdf.rootRef.num, pdf.genOf(pdf.rootRef.num), pdf.serialize(pdf.rootRef.num, catalog))
-      up.write(File(output), PdfUpdate.Hole(sigNum, CONTENTS_BYTES) { Cms.sign(it, id.key, id.chain, timestamp) }, progress)
+      up.write(File(work), PdfUpdate.Hole(sigNum, CONTENTS_BYTES) { Cms.sign(it, id.key, id.chain, timestamp) }, progress)
+    }
+    check(input, work, 1)
+    // With archival, append a document timestamp over the PAdES-LT revision
+    // into `output` (PAdES-LTA). A TSA that will not answer leaves PAdES-LT.
+    if (archival) {
+      try {
+        addDocTimestamp(work, output, timestamp)
+        File(work).delete()
+      } catch (e: NoTimestamp) {
+        if (!File(work).renameTo(File(output))) {
+          File(work).delete()
+          throw IllegalStateException("Could not finalize the signature")
+        }
+      } catch (e: Exception) {
+        File(work).delete()
+        throw e
+      }
+    }
+    return name
+  }
+
+  /**
+   * Appends a document timestamp (PAdES-LTA): a `/DocTimeStamp` signature whose
+   * `/Contents` is an RFC-3161 token over the whole document so far (the
+   * signature and its DSS included), in its own incremental update. The token
+   * imprints the SHA-256 of the signed byte ranges. `timestamp` returning null
+   * (TSA unreachable) throws [NoTimestamp], so the caller keeps the document.
+   */
+  fun addDocTimestamp(input: String, output: String, timestamp: (ByteArray) -> ByteArray?, progress: (Float) -> Unit = {}) {
+    val file = File(input)
+    PdfFile(file).use { pdf ->
+      if (pdf.crypt?.canSign == false) throw PdfFile.Refused("The owner of this PDF does not allow adding signatures")
+      val up = PdfUpdate(file, pdf)
+      val pageRef = pdf.pageRef(0)
+      val page = pdf.obj(pageRef.num) as PdfFile.Dict
+      val sigNum = up.newNumber()
+      val widgetNum = up.newNumber()
+
+      // The DocTimeStamp dictionary, with room for the RFC-3161 token.
+      val sig = StringBuilder("<</Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161")
+        .append("/ByteRange[0 ${PdfUpdate.PLACEHOLDER} ${PdfUpdate.PLACEHOLDER} ${PdfUpdate.PLACEHOLDER}]")
+        .append("/Contents<").append("0".repeat(CONTENTS_BYTES * 2)).append(">")
+      up.add(sigNum, 0, sig.append(">>").toString())
+
+      // An invisible signature field holds it (how a verifier finds a timestamp).
+      val widget = StringBuilder("<</Type/Annot/Subtype/Widget/FT/Sig/F 132/T").append(up.text(widgetNum, "Timestamp${System.currentTimeMillis() % 100000}"))
+        .append("/V $sigNum 0 R/P $pageRef/Rect[0 0 0 0]")
+      up.add(widgetNum, 0, widget.append(">>").toString())
+
+      val widgetRef = PdfFile.Ref(widgetNum, 0)
+      when (val annots = page["Annots"]) {
+        is PdfFile.Ref -> {
+          val arr = pdf.obj(annots.num) as PdfFile.Arr
+          arr.items += widgetRef
+          up.add(annots.num, pdf.genOf(annots.num), pdf.serialize(annots.num, arr))
+        }
+        else -> {
+          val arr = (annots as? PdfFile.Arr) ?: PdfFile.Arr()
+          arr.items += widgetRef
+          page["Annots"] = arr
+          up.add(pageRef.num, pdf.genOf(pageRef.num), pdf.serialize(pageRef.num, page))
+        }
+      }
+
+      val catalog = pdf.obj(pdf.rootRef.num) as PdfFile.Dict
+      var catalogDirty = false
+      fun addField(form: PdfFile.Dict) {
+        form["SigFlags"] = PdfFile.Raw("3")
+        when (val f = form["Fields"]) {
+          is PdfFile.Ref -> {
+            val arr = pdf.obj(f.num) as PdfFile.Arr
+            arr.items += widgetRef
+            up.add(f.num, pdf.genOf(f.num), pdf.serialize(f.num, arr))
+          }
+          is PdfFile.Arr -> f.items += widgetRef
+          else -> form["Fields"] = PdfFile.Arr(mutableListOf(widgetRef))
+        }
+      }
+      when (val form = catalog["AcroForm"]) {
+        is PdfFile.Ref -> {
+          val d = pdf.obj(form.num) as PdfFile.Dict
+          addField(d)
+          up.add(form.num, pdf.genOf(form.num), pdf.serialize(form.num, d))
+        }
+        else -> {
+          val d = (form as? PdfFile.Dict) ?: PdfFile.Dict()
+          addField(d)
+          catalog["AcroForm"] = d
+          catalogDirty = true
+        }
+      }
+      if (catalogDirty) up.add(pdf.rootRef.num, pdf.genOf(pdf.rootRef.num), pdf.serialize(pdf.rootRef.num, catalog))
+
+      // The /Contents is the bare RFC-3161 token over the byte-range digest.
+      up.write(File(output), PdfUpdate.Hole(sigNum, CONTENTS_BYTES) { hash -> timestamp(hash) ?: throw NoTimestamp() }, progress)
     }
     check(input, output, 1)
-    return name
   }
 
   /* --- geometry --------------------------------------------------------------------------- */

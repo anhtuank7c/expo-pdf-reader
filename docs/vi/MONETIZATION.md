@@ -197,7 +197,14 @@ thời gian; yêu cầu vượt mức nhận `429 quota_exceeded`, và vì sự 
 khi thành công nên việc từ chối không tốn gì. Hạng/sự kiện không đặt mức là không
 giới hạn, mức `0` chặn tất cả, và áp hạn mức tắt hẳn khi `SIGNING_QUOTAS` không được
 đặt hoặc ở chế độ `off`. `GET /v1/signing/quota` báo mức, mức đã dùng và còn lại để
-ứng dụng hiển thị "đã dùng X trên Y trong tháng".
+ứng dụng hiển thị "đã dùng X trên Y trong tháng". **Giai đoạn 4e xong:** dấu thời
+gian tài liệu (PAdES-LTA). Sau khi ghi chữ ký PAdES-LT, ứng dụng nối thêm một
+`/DocTimeStamp` (ETSI.RFC3161) trong một bản cập nhật tăng dần thứ hai — một token
+RFC-3161 phủ toàn bộ tài liệu (gồm cả chữ ký và DSS), từ cùng TSA
+(`POST /v1/signing/timestamp` trên digest của byte-range; không cần endpoint mới).
+Việc này neo tài liệu theo thời gian để có thể lưu trữ và đóng dấu lại khi thuật
+toán cũ đi. Tự động cho mọi chữ ký tin cậy; nếu TSA không trả lời, giữ tài liệu
+PAdES-LT.
 
 **Đã kiểm chứng bằng bên thứ ba.** Toàn bộ stack ký được kiểm bằng một trình xác
 thực độc lập. Bộ ký iOS thật (chính mã `PdfSigner`/CMS/cập-nhật-tăng-dần của nó,
@@ -210,10 +217,12 @@ tuyến (`PADES_LT`, kết luận true), dùng CRL nhúng để kiểm thu hồi
 độc lập xác nhận đường dẫn leaf→trung gian→gốc, chữ ký và tính mới của CRL, điểm
 phân phối CRL trong leaf, và EKU `id-kp-timeStamping` critical duy nhất của chứng
 chỉ TSA. Vậy chữ ký ứng dụng tạo ra là PAdES đúng cấu trúc và xác thực được bằng
-công cụ bên thứ ba theo chuẩn.
+công cụ bên thứ ba theo chuẩn. Bản PAdES-LTA cũng được kiểm theo cách đó: trình
+`PADES_LTA` của pyHanko báo chữ ký `INTACT:TRUSTED, …, EXTENDED_WITH_LTA_UPDATES`
+và `/DocTimeStamp` nhúng là intact, valid, trusted.
 
-**Còn lại:** PAdES-LTA (dấu thời gian tài liệu có thể gia hạn phủ lên DSS) và tinh
-chỉnh thời gian ân hạn offline.
+**Còn lại:** gia hạn lưu trữ (đóng dấu thời gian lại cho tài liệu LTA trước khi
+chứng chỉ TSA của dấu thời gian cuối hết hạn) và tinh chỉnh thời gian ân hạn offline.
 
 ## 7. Mô hình dữ liệu
 

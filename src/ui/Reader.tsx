@@ -1400,6 +1400,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         minimapAutoHide={!chrome}
         detectLinks={prefs.detect}
         detectCodes={prefs.detect}
+        pageAccessibilityLabel={T.pageA11yLabel}
         contentInset={chrome ? { top: topH, bottom: bottomH } : { top: 0, bottom: 0 }}
         onLinkPress={(e) => {
           const target = e as PageTarget;

@@ -432,6 +432,7 @@ public class PdfReaderModule: Module {
       Prop("autoScroll") { (v: PdfReaderView, x: Bool?) in v.setAutoScroll(x) }
       Prop("detectLinks") { (v: PdfReaderView, x: Bool?) in v.setDetectLinks(x) }
       Prop("detectCodes") { (v: PdfReaderView, x: Bool?) in v.setDetectCodes(x) }
+      Prop("pageAccessibilityLabel") { (v: PdfReaderView, x: String?) in v.setPageAccessibilityLabel(x) }
       AsyncFunction("placeSignature") { (v: PdfReaderView, s: [String: Any], p: Promise) in
         v.whenReady { ready in p.resolve(ready ? v.placeSignature(s) : nil) }
       }

@@ -23,6 +23,9 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.customview.widget.ExploreByTouchHelper
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -128,12 +131,27 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     editLayer.layout(0, 0, r - l, b - t)
   }
 
+  // Accessibility: each on-screen page is a virtual node with its text, so
+  // TalkBack can read the document (the pages themselves are drawn, not views).
+  private var a11yLabel = "Page {page} of {pageCount}"
+  private val a11yText = java.util.concurrent.ConcurrentHashMap<Int, String>()
+  private val a11yHelper = PdfA11yHelper()
+
   init {
     addView(inkLayer)
     addView(editLayer)
     setWillNotDraw(false)
     setBackgroundColor(Color.rgb(232, 234, 237))
+    ViewCompat.setAccessibilityDelegate(this, a11yHelper)
   }
+
+  fun setPageAccessibilityLabel(value: String?) {
+    a11yLabel = value?.takeIf { it.isNotEmpty() } ?: "Page {page} of {pageCount}"
+    a11yHelper.invalidateRoot()
+  }
+
+  override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+    a11yHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
   /* --- props ------------------------------------------------------------------ */
 
@@ -895,6 +913,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
         ),
       )
       if (pages.isNotEmpty()) settle(true)
+      a11yText.clear()
+      updateA11y()
     }
     invalidate()
   }
@@ -2863,6 +2883,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       pageTurned(lastPage, page)
       lastPage = page
       onPageChange(mapOf("page" to page, "pageCount" to pages.size, "readPages" to read.cardinality()))
+      updateA11y()
     }
   }
 
@@ -2904,6 +2925,75 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     out.remove(center)
     out.add(0, center)
     return out.filter { RectF.intersects(pages[it], RectF(left, top, right, bottom)) }
+  }
+
+  /* --- accessibility ----------------------------------------------------------------- */
+
+  /** Rebuilds the a11y tree for the pages on screen and loads their text. */
+  private fun updateA11y() {
+    visiblePages().forEach { ensureA11yText(it) }
+    a11yHelper.invalidateRoot()
+  }
+
+  /** Page text for the a11y node, loaded once on the render thread. */
+  private fun ensureA11yText(page: Int) {
+    if (a11yText.containsKey(page)) return
+    a11yText[page] = "" // reserve, so one request per page
+    withTextPage(page) { t ->
+      a11yText[page] = t?.text?.trim().orEmpty()
+      a11yHelper.invalidateVirtualView(page)
+    }
+  }
+
+  private fun a11yLabelFor(page: Int): String {
+    val label = a11yLabel.replace("{page}", (page + 1).toString()).replace("{pageCount}", pages.size.toString())
+    val text = a11yText[page]?.takeIf { it.isNotBlank() } ?: return label
+    return "$label. $text"
+  }
+
+  private inner class PdfA11yHelper : ExploreByTouchHelper(this@PdfReaderView) {
+    override fun getVirtualViewAt(x: Float, y: Float): Int {
+      val page = pageAt(x, y)
+      return if (page >= 0) page else INVALID_ID
+    }
+
+    override fun getVisibleVirtualViews(ids: MutableList<Int>) {
+      visiblePages().sorted().forEach { ids.add(it) }
+    }
+
+    override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
+      node.contentDescription = a11yLabelFor(id)
+      node.className = "android.widget.TextView"
+      node.isFocusable = true
+      val r = RectF()
+      screenRect(id, r)
+      val bounds = Rect(
+        r.left.toInt().coerceIn(0, width),
+        r.top.toInt().coerceIn(0, height),
+        r.right.toInt().coerceIn(0, width),
+        r.bottom.toInt().coerceIn(0, height),
+      )
+      if (bounds.width() <= 0 || bounds.height() <= 0) bounds.set(0, 0, 1, 1)
+      node.setBoundsInParent(bounds)
+    }
+
+    override fun onPerformActionForVirtualView(id: Int, action: Int, arguments: android.os.Bundle?) = false
+
+    override fun onInitializeAccessibilityNodeInfo(host: android.view.View, info: AccessibilityNodeInfoCompat) {
+      super.onInitializeAccessibilityNodeInfo(host, info)
+      // Page by page with TalkBack's scroll gestures.
+      info.isScrollable = pages.size > 1
+      if (currentPage() < pages.size - 1) info.addAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD)
+      if (currentPage() > 0) info.addAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD)
+    }
+
+    override fun performAccessibilityAction(host: android.view.View, action: Int, args: android.os.Bundle?): Boolean {
+      when (action) {
+        AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD.id -> if (currentPage() < pages.size - 1) { goToPage(currentPage() + 1, false); return true }
+        AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD.id -> if (currentPage() > 0) { goToPage(currentPage() - 1, false); return true }
+      }
+      return super.performAccessibilityAction(host, action, args)
+    }
   }
 
   private fun drawTiles(canvas: Canvas, r: PageRenderer, page: Int, onScreen: RectF, wants: MutableList<PageRenderer.Key>) {

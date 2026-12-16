@@ -215,6 +215,12 @@ export type PdfReaderViewProps = ViewProps & {
   /** QR codes and barcodes printed on the pages, found and tappable. Default true. */
   detectCodes?: boolean;
   /**
+   * The screen-reader label for each page (TalkBack and VoiceOver), with the
+   * page's text read after it. `{page}` and `{pageCount}` are filled in.
+   * Default `'Page {page} of {pageCount}'`; set it to localise.
+   */
+  pageAccessibilityLabel?: string;
+  /**
    * A link, address, number, date or code was tapped (a link to another page
    * of the document is followed directly). Check `safety`, and the server's
    * `checkLink`, before `openTarget`.

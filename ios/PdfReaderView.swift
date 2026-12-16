@@ -93,6 +93,18 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   var hitRects: [(id: String, rect: CGRect)] = []
   var cornerRects: [Int: CGRect] = [:]
   var textPages = LRU<Int, TextPage>(limit: 12)
+
+  // Accessibility: each on-screen page is a VoiceOver element with its text
+  // (the pages are drawn, not subviews). See PdfReaderA11y.swift.
+  var a11yLabel = "Page {page} of {pageCount}"
+  var a11yText: [Int: String] = [:]
+  var a11yElements: [UIAccessibilityElement] = []
+  override var isAccessibilityElement: Bool { get { false } set {} }
+  override var accessibilityElements: [Any]? {
+    get { a11yElements.isEmpty && !pages.isEmpty ? buildA11yElements() : a11yElements }
+    set {}
+  }
+
   struct Selection {
     let page: Int, text: TextPage
     var anchor: Int, focus: Int
@@ -450,6 +462,8 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       self.onLoad(["pageCount": d.pageCount, "watermark": d.watermark, "rights": d.rights, "docKey": d.docKey, "signatureCount": d.signatureCount, "page": start, "reader": self.number,
                    "readPages": self.read.cardinality, "isFile": d.path != nil, "isStale": d.isStale])
       if !self.pages.isEmpty { self.settle(true) }
+      self.a11yText.removeAll()
+      self.a11yInvalidate()
     }
     redraw()
   }
@@ -833,6 +847,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       pageTurned(lastPage, page)
       lastPage = page
       onPageChange(["page": page, "pageCount": pages.count, "readPages": read.cardinality])
+      announceA11yPage(page)
     }
   }
 

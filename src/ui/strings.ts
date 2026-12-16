@@ -18,6 +18,8 @@ export const READER_STRINGS = {
   opening: 'Opening…',
   /** Under the title: where the reader is. */
   subtitle: (page: number, count: number, chapter: string | null, textView: boolean) => `Page ${page} of ${count}${chapter ? ` · ${chapter}` : ''}${textView ? ' · text view' : ''}`,
+  /** Screen-reader label for each page (its text is read after it); `{page}` and `{pageCount}` are filled in. */
+  pageA11yLabel: 'Page {page} of {pageCount}',
   search: 'Search',
   contentsButton: 'Contents, bookmarks and notes',
   viewButton: 'View settings',

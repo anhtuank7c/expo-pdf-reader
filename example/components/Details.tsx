@@ -1,10 +1,11 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { printPdf } from 'expo-pdf-reader';
 import { useEffect } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isFinished, isStarted, readPart, useLibrary, type Book } from '../library';
+import { isFinished, isStarted, readPart, TEST_HOOKS, useLibrary, type Book } from '../library';
 import { SERIF, type Theme } from '../theme';
 import { CoverArt, ProgressBar, RATIO } from './BookCover';
 
@@ -54,6 +55,14 @@ export function Details({ c }: { c: Theme }) {
           {isStarted(book) && (
             <Pressable style={[styles.button, { backgroundColor: c.chip }]} onPress={() => open(book, details.from, { initialPage: 0 })}>
               <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>{isFinished(book) ? 'Read again' : 'From the start'}</Text>
+            </Pressable>
+          )}
+          {TEST_HOOKS && 'base64' in book.source && (
+            // Phase B: print a PDF held in memory, without opening the reader.
+            <Pressable
+              style={[styles.button, { backgroundColor: c.chip }]}
+              onPress={() => printPdf({ base64: (book.source as { base64: string }).base64 }, { jobName: book.title }).catch((e) => Alert.alert('Print failed', String(e)))}>
+              <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>Print from memory</Text>
             </Pressable>
           )}
         </View>

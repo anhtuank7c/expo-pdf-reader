@@ -9,9 +9,11 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -24,8 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * `done(false)` only when writing the document failed.
  */
 object PdfPrint {
-  /** Call on the UI thread with an Activity context. */
-  fun print(context: Context, file: File, jobName: String, done: (Boolean) -> Unit) {
+  /** Print a file on disk. Call on the UI thread with an Activity context. */
+  fun print(context: Context, file: File, jobName: String, done: (Boolean) -> Unit) =
+    print(context, jobName, { FileInputStream(file) }, done)
+
+  /** Print a PDF held in memory. Call on the UI thread with an Activity context. */
+  fun print(context: Context, bytes: ByteArray, jobName: String, done: (Boolean) -> Unit) =
+    print(context, jobName, { ByteArrayInputStream(bytes) }, done)
+
+  private fun print(context: Context, jobName: String, open: () -> InputStream, done: (Boolean) -> Unit) {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
     val once = AtomicBoolean(false)
     fun finish(ok: Boolean) { if (once.compareAndSet(false, true)) done(ok) }
@@ -51,7 +60,7 @@ object PdfPrint {
         callback: WriteResultCallback,
       ) {
         try {
-          FileInputStream(file).use { input ->
+          open().use { input ->
             FileOutputStream(destination.fileDescriptor).use { output ->
               val buf = ByteArray(1 shl 16)
               while (true) {

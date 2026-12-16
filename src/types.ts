@@ -195,6 +195,14 @@ export type PrintOptions = {
   jobName?: string;
 };
 
+/**
+ * What to print: a file path (or a `file://` URL), or a PDF held in memory —
+ * `{ base64 }` (the bytes as base64, no `data:` prefix) or `{ data }` (the raw
+ * bytes). An in-memory source suits a document the app builds at runtime, such
+ * as an in-app bill or receipt, with nothing written to disk.
+ */
+export type PrintSource = string | { base64: string } | { data: Uint8Array };
+
 /** The outcome of a print request: `completed` is false when the user dismissed the dialog without printing. */
 export type PrintResult = { completed: boolean };
 

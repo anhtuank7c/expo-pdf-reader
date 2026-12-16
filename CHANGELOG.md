@@ -6,6 +6,8 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ### Added
 
+- `content://` sources (Android): a `{ uri: 'content://…' }` source now opens a document from the Storage Access Framework, "Open with…" or a share, read by ranges through its file descriptor (a new `ContentRangeSource`) — no copy to the app's storage first. The provider must give a seekable descriptor, as a file-backed document provider does.
+
 - Bundled asset source: `PdfReaderView` (and `PdfCover`, `documentCover` and the `Reader` screen) now open a `{ asset }` source, passed straight from `require('./doc.pdf')` — for a manual, template or sample shipped in the app, with no download. It is resolved to a file with `expo-asset` before it opens (add `pdf` to `resolver.assetExts` in `metro.config.js`). `expo-asset` joins the peer dependencies.
 
 - In-memory PDF source: `PdfReaderView` (and `PdfCover`, and the `Reader` screen) now open a `{ base64 }` source — a whole PDF held in memory, passed as base64 — alongside `{ uri }` and `{ bookId }`. For documents the app builds at runtime (an in-app bill or receipt, a report) with nothing written to disk. Not a sealed book: always printable and copyable, and the same bytes reopen to the same annotation key. Rendered through a new in-memory `RangeSource`, so pages still load lazily.

@@ -128,9 +128,10 @@ class ReaderDocument private constructor(
 
     /**
      * `source`: `{ bookId }` for a sealed book of the secure server (after
-     * secureLogin), or `{ uri }` for a file path or an http(s) URL with ranges.
+     * secureLogin), or `{ uri }` for a file path, an http(s) URL with ranges,
+     * or a `content://` document (needs `resolver`).
      */
-    fun open(source: Map<String, Any?>, cacheDir: File): ReaderDocument {
+    fun open(source: Map<String, Any?>, cacheDir: File, resolver: android.content.ContentResolver? = null): ReaderDocument {
       val bookId = (source["bookId"] as? String)?.let(BookId::check)
       val uri = source["uri"] as? String
       val base64 = source["base64"] as? String
@@ -152,6 +153,10 @@ class ReaderDocument private constructor(
           SealedRangeSource(c, license, cacheDir)
         }
         uri != null && uri.startsWith("http") -> HttpRangeSource(uri)
+        uri != null && uri.startsWith("content://") -> {
+          val r = resolver ?: throw IllegalStateException("No ContentResolver for a content:// source")
+          ContentRangeSource(r, android.net.Uri.parse(uri))
+        }
         uri != null -> null
         base64 != null -> {
           val bytes = try {
@@ -194,7 +199,7 @@ class ReaderDocument private constructor(
         range is DataRangeSource -> "data:" + range.contentKey.take(32)
         else -> "file:" + SecureClient.sha256Hex(uri!!.toByteArray()).take(32)
       }
-      val path = uri?.takeIf { !it.startsWith("http") }?.removePrefix("file://")
+      val path = uri?.takeIf { !it.startsWith("http") && !it.startsWith("content://") }?.removePrefix("file://")
       // A file: every size now (a few ms for 1,000 pages). Over ranges, each
       // page's size is in that page's dictionary, and in many PDFs these sit
       // between the pages' images: reading them all would fetch one range per

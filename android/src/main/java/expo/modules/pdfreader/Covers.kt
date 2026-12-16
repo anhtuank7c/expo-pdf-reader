@@ -131,7 +131,7 @@ object Covers {
   }
 
   private fun make(context: Context, source: Map<String, Any?>, sealed: Boolean, out: File): JSONObject {
-    val doc = ReaderDocument.open(source, context.cacheDir)
+    val doc = ReaderDocument.open(source, context.cacheDir, context.contentResolver)
     try {
       val aspect = doc.aspect(0).coerceIn(0.5f, 2.2f)
       // A library can be captured: a page of a sealed book only if its license says so.

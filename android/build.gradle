@@ -52,6 +52,8 @@ dependencies {
   implementation 'com.facebook.react:react-android'
   // QR codes and barcodes printed on pages (PageTargets.kt): pure Java, Apache 2.0.
   implementation 'com.google.zxing:core:3.5.3'
+  // PrintHelper.printBitmap, for printImage(). Apache 2.0.
+  implementation 'androidx.print:print:1.0.0'
 
   testImplementation 'junit:junit:4.13.2'
   androidTestImplementation 'junit:junit:4.13.2'

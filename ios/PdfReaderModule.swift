@@ -360,6 +360,26 @@ public class PdfReaderModule: Module {
         }
       }
     }
+    AsyncFunction("printImage") { (source: [String: Any], options: [String: Any]?, p: Promise) in
+      let name = (options?["jobName"] as? String) ?? "Image"
+      var image: UIImage?
+      if let b64 = source["base64"] as? String {
+        guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), let img = UIImage(data: data) else {
+          return p.reject("ERR_PRINT", "source is not a valid image")
+        }
+        image = img
+      } else if let path = source["path"] as? String {
+        let file = plainPath(path)
+        guard let img = UIImage(contentsOfFile: file) else { return p.reject("ERR_PRINT", "No image at \(file)") }
+        image = img
+      }
+      guard let img = image else { return p.reject("ERR_PRINT", "printImage needs a path or base64") }
+      DispatchQueue.main.async {
+        PdfPrint.present(img, jobName: name, from: nil) { completed, error in
+          if let e = error { p.reject("ERR_PRINT", e.localizedDescription) } else { p.resolve(["completed": completed]) }
+        }
+      }
+    }
     AsyncFunction("verifyPdf") { (path: String, roots: [String]?, p: Promise) in
       self.run(self.heavyQueue, p, "ERR_FILE") {
         let f = plainPath(path)

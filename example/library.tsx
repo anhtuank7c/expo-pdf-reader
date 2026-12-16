@@ -78,6 +78,14 @@ export const TEST_HOOKS = __DEV__ || process.env.EXPO_PUBLIC_TEST_HOOKS === '1';
 export const DEMO_BILL_BASE64 =
   'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMjAwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA1IDAgUiA+PiA+PiAvQ29udGVudHMgNCAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA3OCA+PgpzdHJlYW0KQlQgL0YxIDIwIFRmIDQwIDExMCBUZCAoSW4tYXBwIGJpbGwgZGVtbykgVGogMCAtMzAgVGQgKGJhc2U2NCBzb3VyY2UgT0spIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzY5IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDM5CiUlRU9G';
 
+/**
+ * A tiny in-memory image (a QR-style PNG), base64. Demonstrates `printImage`
+ * sending an app-rendered image — a QR code, barcode or label — straight to the
+ * print dialog with nothing on disk. Not a scannable code, just a sharp bitmap.
+ */
+export const DEMO_QR_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAVwAAAFcCAAAAAChfVnwAAACz0lEQVR42u3cwRGDMAwEQPpvmlSQjIUkB9t7TybCeMnrBrhuacuFAC5cgQsXrsCFC1fgwoUrcOHCFbhw4QpcuAIXLlx5hHs1JLrW0AaK1mrZF1y4cOHChQsXLly4cOHChQt3eJPhUuPL+aNAVbNV1w8XLly4cOHChQsXLly4cOHCHd/ASJER/U03aMe+4MKFCxcuXLhw4cKFCxcuXLh9uNFN/msWLly4cOHChQsXLly4cOHChfv+4uZ+QeDChQsXLly4cOHChQsXLly4/8Xt3nB3oVO1L7hw4cKFCxcuXLhw4cKFCxduvrhxHC5cuI7DhQsXFly4cGHBhQu3qrDIlCbbzsKFCxcuXLhw4cKFCxcuXLhwfy4WvbiZD3+8YhYuXLhw4cKFCxcuXLhw4cKFK4nAhQtX4MKFK3DhwhW4cE/GrSo4MuVOZt2Zs3DhwoULFy5cuHDhwoULFy7ch8NePukrbuDChQsXLly4cOHChQsXLtzFcasubqQc2fZmwIULFy5cuHDhwoULFy5cuHB/LnbEBylmfswCLly4cOHChQsXEFy4cOHCPQC3qug5IXDhwoULFy5cuHDhwoULF+7JuEqZ/J8GLly4cOHChQsXLly4cOHChZt/GSPzgkpm3ZmzcOHChQsXLly4cOHChQsXLtzx7ITSPgsXLly4cOHChQsXLly4cOEejHtNTPSmLjMLFy5cuHDhwoULFy5cuHDhwh0+kcCFC1fgwoUrcOHChQsXLtwR3GgRE33wYsVCBy5cuHDhwoULFy5cuHDhwoXbh5s5/yqzcOHChQsXLly4cOHChQsXLtw5xc1OoK9rxeDChQsXLly4cOHChQsXLtxFcDNZ/eGP9uIGLly4cOHChQsXLly4cOHC3RS3KvdhgQsXLly4cOHChQsXLly4cE/GFbhw4QpcuAIXLlyBCxeuwIULV+DChStw4cIVuHAFbnM+gOTlVbNVvNwAAAAASUVORK5CYII=';
+
 /** Results also go to the server (BENCH_LOG=1): logcat is filtered on some phones. */
 export const report = (body: object) =>
   TEST_HOOKS ? fetch(`${SERVER}/bench`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}) : Promise.resolve();

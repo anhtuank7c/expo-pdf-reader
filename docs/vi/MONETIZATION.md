@@ -4,8 +4,8 @@
 
 Liên quan: [Kiến trúc](ARCHITECTURE.md), [Sách bảo vệ](PROTECTED-BOOKS.md), [Hướng dẫn tích hợp](INTEGRATION.md)
 
-Cách `expo-pdf-reader` vẫn là mã nguồn mở trong khi hai tính năng nâng cao của nó , 
-**DRM** (sách được bảo vệ) và **ký số tin cậy**: được cung cấp theo gói thuê bao.
+Cách `expo-pdf-reader` vẫn là mã nguồn mở trong khi hai tính năng nâng cao của nó,
+**DRM** (sách được bảo vệ) và **ký số tin cậy**, được cung cấp theo gói thuê bao.
 Trang này trình bày mô hình công khai và thiết kế tin cậy; phần logic trả phí nằm
 trong một lớp phủ (overlay) riêng tư, không publish.
 
@@ -28,7 +28,7 @@ kinh doanh thuê bao:
 
 - **Backend DRM**: workspace `server/` mã mở, niêm phong sách, cấp license gắn với
   thiết bị, và truyền các chunk đã mã hoá.
-- **Lớp phủ thuê bao (subscription overlay)**: một lớp riêng tư, không publish
+- **Lớp phủ thuê bao (subscription overlay)**, một lớp riêng tư, không publish
   (`server/private/`), cấp token quyền tính năng và chặn các tính năng trả phí. Máy
   chủ mở chỉ phơi ra hai hook trung lập (`access`, `extraRoutes`) để lớp này cắm vào;
   bản thân nó không chứa mã thuê bao nào.
@@ -82,7 +82,7 @@ dụng của họ trò chuyện với dịch vụ của người bảo trì.
 
 Thuê bao của một tài khoản cấp các **tính năng** (`drm`, `signing`) cho tới khi hết
 hạn. Máy chủ trao cho ứng dụng một token quyền tính năng ngắn hạn, **gắn với thiết
-bị**, ký bằng **cùng khoá với license** (ECDSA P-256, SHA-256 trên JSON chuẩn tắc , 
+bị**, ký bằng **cùng khoá với license** (ECDSA P-256, SHA-256 trên JSON chuẩn tắc,
 xem [`licenses.js`](../../server/src/licenses.js)). Ứng dụng xác minh offline bằng
 khoá công khai từ `GET /v1/license-key` và không thể tự cấp cho mình một tính năng
 bằng cách sửa token đã lưu.
@@ -122,8 +122,7 @@ không thể được ân hạn quá phần đã trả, và token miễn phí kh
 (`graceUntil === expiresAt`). Ân hạn chỉ áp dụng cho nhánh dự phòng khi mất máy chủ:
 một máy chủ liên hệ được mà trả token hạ cấp (hoặc free) sẽ ghi đè cache ngay. Vậy với
 mặc định, người thuê bao có thể offline tới ~21 ngày trước khi mất tính năng, còn một
-thuê bao mở đã huỷ cũng ngừng hoạt động trong cùng cửa sổ đó dù hoàn toàn offline , 
-núm này đánh đổi độ trễ thu hồi lấy khả năng chịu offline.
+thuê bao mở đã huỷ cũng ngừng hoạt động trong cùng cửa sổ đó dù hoàn toàn offline. Núm này đánh đổi độ trễ thu hồi lấy khả năng chịu offline.
 
 ## 5. Thực thi
 
@@ -153,7 +152,7 @@ dòng lệnh) ký một PDF bằng chứng chỉ do CA cấp, một dấu thời
 và vật liệu xác thực nhúng. **pyHanko** (trình xác thực PAdES mã nguồn mở tham chiếu),
 chỉ tin gốc CA, báo chữ ký là `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>,
 UNTOUCHED` phủ toàn bộ tệp; đường xác thực dài hạn của nó kiểm tài liệu ngoại tuyến
-(`PADES_LT`) bằng CRL nhúng để kiểm thu hồi hard-fail, và dạng lưu trữ (`PADES_LTA` , 
+(`PADES_LT`) bằng CRL nhúng để kiểm thu hồi hard-fail, và dạng lưu trữ (`PADES_LTA`,
 một dấu thời gian tài liệu phủ chữ ký và Document Security Store của nó, có thể gia
 hạn thành một chuỗi dấu thời gian chồng lấn) báo `EXTENDED_WITH_LTA_UPDATES` với dấu
 thời gian intact, valid, trusted. `openssl` độc lập xác nhận đường dẫn leaf tới trung

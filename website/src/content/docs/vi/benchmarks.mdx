@@ -11,7 +11,7 @@ Một app liên kết cả ba thư viện và mở cùng những file PDF theo c
 `expo-pdf-reader` 0.1.0, `react-native-better-pdf` 1.3.1, `react-native-pdf` 7.0.5, `react-native` 0.88.1, `expo` 58.0.26.
 
 <Aside type="note">
-Đây là một thiết bị. Máy ảo giúp so sánh các thư viện nhưng không cho ra thời gian của điện thoại thật, hãy chạy trên những máy bạn hỗ trợ.
+Đây là một thiết bị. Máy ảo giúp so sánh các thư viện nhưng không cho ra thời gian của điện thoại thật. Hãy chạy trên những máy bạn hỗ trợ.
 </Aside>
 
 ## Phương pháp
@@ -68,15 +68,15 @@ Mở theo đoạn dùng cùng một engine trên cả hai nền tảng, nên tr�
 Sách 529 MB mở trong **81 ms đọc 0,43 MB**: nhanh hơn máy Android tầm trung ở trên (A14 là chip nhanh hơn), và đọc để mở luôn dưới nửa megabyte ở mọi kích cỡ. Thời gian mở ổn định khi file lớn dần, đúng như trên Android.
 
 <Aside type="caution">
-**Native heap** của iPhone không phải **bộ nhớ đỉnh** của Android. Cột Android là tổng PSS lấy mẫu từ bên ngoài bằng `dumpsys`; số của iPhone là mức native-heap cao nhất đo trong tiến trình. Chúng đo những thứ khác nhau và không so sánh được, hãy so **thời gian mở và đọc để mở** giữa các nền tảng, không phải bộ nhớ. Lượt chạy nguội đầu tiên của iPhone có đỉnh cao nhất (render lần đầu), nên đỉnh giảm dần qua ba lượt.
+**Native heap** của iPhone không phải **bộ nhớ đỉnh** của Android. Cột Android là tổng PSS lấy mẫu từ bên ngoài bằng `dumpsys`; số của iPhone là mức native-heap cao nhất đo trong tiến trình. Chúng đo những thứ khác nhau và không so sánh được. Hãy so **thời gian mở và đọc để mở** giữa các nền tảng, không phải bộ nhớ. Lượt chạy nguội đầu tiên của iPhone có đỉnh cao nhất (render lần đầu), nên đỉnh giảm dần qua ba lượt.
 </Aside>
 
 ## Điều gì tốt
 
 - **Mở theo đoạn là điểm nhấn.** Sách 529 MB mở trong **134 ms đọc 0,7 MB**: bảng tham chiếu chéo và trang đầu, bất kể cách file sắp xếp. Hai thư viện kia tải cả file trước: ~9 giây cho 41 MB, **~111 giây** cho 529 MB. Vuốt qua 20 trang sau đó chỉ kéo 11-12 MB, nên cả tài liệu không bao giờ bị tải hết.
-- **Bộ nhớ ổn định.** 305 MB cho sách 529 MB, cùng cỡ với 100 trang. react-native-pdf leo theo tài liệu, 680 MB ở 500 trang, **1,2 GB** ở 1.000, đủ để bị hệ thống tắt trên máy nhỏ hơn.
+- **Bộ nhớ ổn định.** 305 MB cho sách 529 MB, cùng cỡ với 100 trang. react-native-pdf leo theo tài liệu: 680 MB ở 500 trang, **1,2 GB** ở 1.000, đủ để bị hệ thống tắt trên máy nhỏ hơn.
 - **Thời gian tải không phụ thuộc kích cỡ.** 36-96 ms để mở, vì không dàn trang nào trước. react-native-pdf tăng tới ~1,3 giây cho 1.000 trang.
-- **Mượt ở mọi nơi.** Gần như không có khung giật và thời gian khung ở mức sàn 5 ms cho cả ba trên máy này, khác biệt engine nằm ở lúc tải và bộ nhớ, không ở cuộn.
+- **Mượt ở mọi nơi.** Gần như không có khung giật và thời gian khung ở mức sàn 5 ms cho cả ba trên máy này. Khác biệt engine nằm ở lúc tải và bộ nhớ, không ở cuộn.
 
 ## Điều gì chưa tốt (và những lưu ý thành thật)
 

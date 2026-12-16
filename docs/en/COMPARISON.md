@@ -9,18 +9,18 @@ Both are native PDF viewers for React Native with no JavaScript in the render pa
 - **react-native-better-pdf** uses the platform's own PDF engine: `PdfRenderer` on Android, PDFKit on iOS. Nothing to ship, a small library, and what the platform gives — which on Android depends on the Android version.
 - **expo-pdf-reader** ships its own engine, PDFium (the one in Chrome), on both platforms. A bigger app, and the same features on every Android version from 7 and on iOS 17+, plus what the platform engines cannot do: reading a file by ranges while it downloads, decrypting in memory, editing annotations, signing.
 
-The facts about react-native-better-pdf come from its README and its `docs/` (version 1.3.1, read on 2026-12-13). Corrections are welcome: open an issue.
+The facts about react-native-better-pdf come from its README and its `docs/` (version 1.3.1, read on 2026-12-16). Corrections are welcome: open an issue.
 
 ## Features
 
-| | expo-pdf-reader 0.1 | react-native-better-pdf 1.3 |
+| | expo-pdf-reader 0.2 | react-native-better-pdf 1.3 |
 | --- | --- | --- |
 | **Engine** | PDFium on Android and iOS, included in the package | Android `PdfRenderer`, iOS PDFKit |
 | **Android features by version** | The same on every version | Search, text selection, passwords and drawing highlights/notes need Android 15+ (or 12–14 with SDK extension 13) |
 | **Platforms** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 17+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, New Architecture only, React Native 0.83+ |
 | **App size** | PDFium: 6.6 MB (`arm64-v8a`) / 6.9 MB (`x86_64`) uncompressed per ABI, plus the module | ≈ 2.1 MB per ABI on Android, 526 KB on iOS (their figures) |
-| **Sources** | File, `http(s)` URL read with `Range` requests, sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
+| **Sources** | File, `http(s)` URL read with `Range` requests, in-memory bytes (`{ base64 }`), sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
 | **Opening a large remote PDF** | Read by ranges, no full download: a 529 MB book opens in 134 ms reading under 1 MB, whatever its layout ([Benchmarks](BENCHMARKS.md)) | After the whole file is downloaded (the 529 MB book: ≈ 111 s) |
 | **Cache** | Encrypted disk cache of ranges for protected books; plain URLs: memory | Downloaded copies, session or persistent, `ETag` / `Last-Modified` revalidation, offline fallback |
 | **Layouts** | Vertical continuous, one page at a time (vertical or horizontal), right to left | Vertical, horizontal, paged, right to left, single page, facing pages (spreads) |
@@ -37,16 +37,16 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **Protected books (DRM)** | Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, forensic watermark, offline until expiry | Not a feature |
 | **Reading tools** | Minimap with chapters and notes, where you left off, reading mode (reflowed text), auto scroll at your pace | – |
 | **Ready-made screen** | `expo-pdf-reader/ui`: contents, search, annotations, signatures, settings | Viewer and page overlays; the screen is yours |
-| **Printing** | No | Yes |
+| **Printing** | Yes: the reader's ⋯ menu and `view.print()` (honoring the license's `canPrint`), plus `printPdf(source)` and `printImage(source)` for a file path or in-memory bytes (`{ base64 }` / `{ data }`) — a PDF or a QR/barcode the app builds, nothing on disk | Yes: `view.print()` prints the loaded document (protected and `content://` included); no standalone or image printing (uses `expo-print` / `react-native-print` for files) |
 | **Screen readers** | No (page text is not exposed yet) | VoiceOver, TalkBack (Android 15+ for page text) |
 | **Sandboxing untrusted PDFs** | In-process (PDFium, as in Chrome but without its sandbox) | In-process |
 
 ## Which one to choose
 
-**react-native-better-pdf** when the app shows ordinary documents (invoices, forms, manuals) that the user has on the phone or downloads whole, mostly on recent Android versions: forms, passwords, printing and screen readers are there, the app stays small, and the platform's engine gets the platform's updates.
+**react-native-better-pdf** when the app shows ordinary documents (invoices, forms, manuals) that the user has on the phone or downloads whole, mostly on recent Android versions: forms, passwords and screen readers are there, the app stays small, and the platform's engine gets the platform's updates.
 
-**expo-pdf-reader** when the documents are large (scanned books of hundreds of MB), come from your server, must be protected, or are read rather than glanced at: it reads them by ranges instead of downloading them whole, behaves the same on every Android version, lets the reader highlight, write and sign, and keeps the book encrypted at rest.
+**expo-pdf-reader** when the documents are large (scanned books of hundreds of MB), come from your server, must be protected, or are read rather than glanced at: it reads them by ranges instead of downloading them whole, behaves the same on every Android version, lets the reader highlight, write and sign, and keeps the book encrypted at rest. It also prints a PDF or a QR/barcode the app builds in memory — for receipts and in-app bills — with nothing written to disk.
 
 ## Not done yet in expo-pdf-reader
 
-Password-protected PDFs, filling forms, printing, screen reader access to the page text, facing pages, a disk cache for plain URLs. They are on the list; see [Architecture → Known limitations](ARCHITECTURE.md#15-known-limitations).
+Password-protected PDFs, filling forms, screen reader access to the page text, facing pages, a disk cache for plain URLs. They are on the list; see [Architecture → Known limitations](ARCHITECTURE.md#15-known-limitations).

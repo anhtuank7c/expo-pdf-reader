@@ -49,7 +49,8 @@ import { Reader } from 'expo-pdf-reader/ui';
 | Annotations | Create, edit, undo, sync | Shown, not editable |
 | Digital signatures | Sign (PAdES) and verify | Not signable |
 | Protected books (DRM) | Yes | – |
-| Forms, passwords, printing, screen readers | Not yet | Yes |
+| Forms, passwords, screen readers | Not yet | Yes |
+| Printing | PDF and images, from a file or in-memory bytes | Loaded document only |
 | App size per Android ABI | Larger (PDFium ≈ 6.6 MB uncompressed) | ≈ 2.1 MB |
 
 Every row, with sources: [docs/en/COMPARISON.md](docs/en/COMPARISON.md).

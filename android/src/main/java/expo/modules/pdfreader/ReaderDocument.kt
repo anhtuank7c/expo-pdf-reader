@@ -133,6 +133,7 @@ class ReaderDocument private constructor(
     fun open(source: Map<String, Any?>, cacheDir: File): ReaderDocument {
       val bookId = (source["bookId"] as? String)?.let(BookId::check)
       val uri = source["uri"] as? String
+      val base64 = source["base64"] as? String
       var license: org.json.JSONObject? = null
       val range: RangeSource? = when {
         bookId != null -> {
@@ -152,7 +153,16 @@ class ReaderDocument private constructor(
         }
         uri != null && uri.startsWith("http") -> HttpRangeSource(uri)
         uri != null -> null
-        else -> throw IllegalArgumentException("source needs a bookId or a uri")
+        base64 != null -> {
+          val bytes = try {
+            android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+          } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("source base64 is not valid base64")
+          }
+          if (bytes.isEmpty()) throw IllegalArgumentException("source base64 is empty")
+          DataRangeSource(bytes)
+        }
+        else -> throw IllegalArgumentException("source needs a bookId, a uri, or base64")
       }
       val handle = if (range != null) Pdfium.openSource(range, range.length, null)
         else Pdfium.openPath(uri!!.removePrefix("file://"), null)
@@ -160,8 +170,11 @@ class ReaderDocument private constructor(
         range?.close()
         throw IllegalStateException("PDFium could not open the document (error ${Pdfium.lastError()})")
       }
-      val thumbs = if (range is SealedRangeSource) ThumbnailStore(cacheDir, bookId!!, range.key)
-        else ThumbnailStore(cacheDir, SecureClient.sha256Hex(uri!!.toByteArray()).take(16), null)
+      val thumbs = when (range) {
+        is SealedRangeSource -> ThumbnailStore(cacheDir, bookId!!, range.key)
+        is DataRangeSource -> ThumbnailStore(cacheDir, range.contentKey.take(16), null)
+        else -> ThumbnailStore(cacheDir, SecureClient.sha256Hex(uri!!.toByteArray()).take(16), null)
+      }
       val rights = license?.optJSONObject("rights")?.let { r ->
         mapOf(
           "kind" to r.optString("kind"),
@@ -178,6 +191,7 @@ class ReaderDocument private constructor(
       val docKey = when {
         bookId != null -> "book:$bookId"
         fileId.isNotEmpty() -> "pdf:" + fileId.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        range is DataRangeSource -> "data:" + range.contentKey.take(32)
         else -> "file:" + SecureClient.sha256Hex(uri!!.toByteArray()).take(32)
       }
       val path = uri?.takeIf { !it.startsWith("http") }?.removePrefix("file://")

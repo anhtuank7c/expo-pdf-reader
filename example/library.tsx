@@ -70,6 +70,14 @@ export type Result = BenchmarkResult & Partial<SecureBenchmarkResult>;
  */
 export const TEST_HOOKS = __DEV__ || process.env.EXPO_PUBLIC_TEST_HOOKS === '1';
 
+/**
+ * A tiny in-memory PDF (a 1-page "bill"), base64. Demonstrates opening and
+ * printing a document the app holds in memory — `source: { base64 }` — with
+ * nothing on disk. Shown in the library only with the test hooks on.
+ */
+export const DEMO_BILL_BASE64 =
+  'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMjAwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA1IDAgUiA+PiA+PiAvQ29udGVudHMgNCAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA3OCA+PgpzdHJlYW0KQlQgL0YxIDIwIFRmIDQwIDExMCBUZCAoSW4tYXBwIGJpbGwgZGVtbykgVGogMCAtMzAgVGQgKGJhc2U2NCBzb3VyY2UgT0spIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzY5IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDM5CiUlRU9G';
+
 /** Results also go to the server (BENCH_LOG=1): logcat is filtered on some phones. */
 export const report = (body: object) =>
   TEST_HOOKS ? fetch(`${SERVER}/bench`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {}) : Promise.resolve();
@@ -141,6 +149,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const same = useRef(new Map<string, Book>());
   const books = useMemo<Book[]>(() => {
     const list: Book[] = [
+      // An in-memory PDF opened from base64 (test hooks only): exercises
+      // `source: { base64 }` for an app-generated bill — view, then print.
+      ...(TEST_HOOKS ? [{ id: 'demo:bill-base64', title: 'In-app bill (base64)', source: { base64: DEMO_BILL_BASE64 }, kind: 'file' as const, bytes: 621, modifiedAt: 0 }] : []),
       ...files.map((f) => ({ id: `${f.path}|${f.bytes}|${f.modifiedAt}`, ...nameOf(f.name), source: { uri: f.path }, kind: 'file' as const, bytes: f.bytes, modifiedAt: f.modifiedAt })),
       ...sealed.map((b) => ({ id: `book:${b.id}`, title: b.title, source: { bookId: b.id }, kind: 'sealed' as const, bytes: b.fileSize, modifiedAt: 0 })),
     ];

@@ -8,7 +8,14 @@ export type PdfSource =
   /** A sealed book of the secure server (call `secureLogin` first). */
   | { bookId: string }
   /** A file path, or an http(s) URL served with Range support. */
-  | { uri: string };
+  | { uri: string }
+  /**
+   * A whole PDF held in memory, as base64 (the bytes alone, no `data:` prefix) —
+   * for a document the app builds at runtime, such as an in-app bill, receipt or
+   * report, with nothing written to disk. Not a sealed book: always printable and
+   * copyable. The same bytes reopen to the same annotation key.
+   */
+  | { base64: string };
 
 /** A rectangle in view points, to place a toolbar or a popover next to it. */
 export type Anchor = { x: number; y: number; width: number; height: number };

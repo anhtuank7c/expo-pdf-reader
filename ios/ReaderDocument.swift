@@ -130,7 +130,10 @@ final class ReaderDocument {
       range = try SealedRangeSource(c, license ?? [:])
     } else if let u = uri {
       if u.hasPrefix("http") { range = try HttpRangeSource(url: u) }
-    } else { throw PdfError("source needs a bookId or a uri") }
+    } else if let b64 = source["base64"] as? String {
+      guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !data.isEmpty else { throw PdfError("source base64 is not valid PDF bytes") }
+      range = DataRangeSource(data)
+    } else { throw PdfError("source needs a bookId, a uri, or base64") }
     let path = range == nil ? plainPath(uri ?? "") : nil
     guard let pdf = range.map({ open($0) }) ?? PdfiumDocument.openPath(path ?? "", password: nil) else {
       let e = range?.lastError.get
@@ -154,14 +157,17 @@ final class ReaderDocument {
       known = (0..<n).map { $0 == 0 && first.count == 2 && first[0] > 0 }
     }
     let name = path ?? uri ?? ""
-    let thumbs = (range as? SealedRangeSource).map { ThumbnailStore(SealedRangeSource.safe(book ?? ""), $0.key) } ?? ThumbnailStore(String(sha256Hex(thumbKey(name)).prefix(16)), nil)
+    let contentKey = (range as? DataRangeSource)?.contentKey
+    let thumbs = (range as? SealedRangeSource).map { ThumbnailStore(SealedRangeSource.safe(book ?? ""), $0.key) } ?? ThumbnailStore(String((contentKey ?? sha256Hex(thumbKey(name))).prefix(16)), nil)
     var rights: [String: Any] = [:]
     if let r = license?["rights"] as? [String: Any] {
       rights = ["kind": r["kind"] as? String ?? "", "rentalEndsAt": r["rentalEndsAt"] as? NSNumber ?? 0, "canPrint": r["canPrint"] as? Bool ?? false, "canCopy": r["canCopy"] as? Bool ?? false,
                 "allowScreenshots": r["allowScreenshots"] as? Bool ?? true, "allowCover": r["allowCover"] as? Bool ?? false, "allowAI": r["allowAI"] as? Bool ?? false, "licenseExpiresAt": license?["expiresAt"] as? NSNumber ?? 0]
     }
     let id = pdf.fileId()
-    let key = book.map { "book:\($0)" } ?? (id.isEmpty ? "file:" + sha256Hex(StoredPath.pack(name)).prefix(32) : "pdf:" + id.map { String(format: "%02x", $0) }.joined())
+    let key = book.map { "book:\($0)" }
+      ?? (!id.isEmpty ? "pdf:" + id.map { String(format: "%02x", $0) }.joined()
+        : contentKey.map { "data:" + $0.prefix(32) } ?? "file:" + sha256Hex(StoredPath.pack(name)).prefix(32))
     return ReaderDocument(pdf: pdf, source: range, sizes: sizes, known: known, thumbs: thumbs, watermark: license?["watermark"] as? String ?? "", rights: rights, licenseId: license?["licenseId"] as? String, docKey: key, path: path)
   }
 

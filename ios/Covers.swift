@@ -18,6 +18,7 @@ enum Covers {
 
   private static func id(_ s: [String: Any]) -> String {
     if let b = s["bookId"] as? String { return String(sha256Hex("book:\(b)").prefix(24)) }
+    if let b64 = s["base64"] as? String { return String(sha256Hex("data:\(b64)").prefix(24)) }
     let p = plainPath(s["uri"] as? String ?? "")
     let a = try? FileManager.default.attributesOfItem(atPath: p)
     return String(sha256Hex("\(StoredPath.pack(p))|\(a?[.size] ?? 0)|\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)").prefix(24))

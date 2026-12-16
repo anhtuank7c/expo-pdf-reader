@@ -241,5 +241,5 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 - Cache trang chỉ tăng, không giảm khi tài liệu còn mở.
 - Sau khi app bị crash, các chunk của sách bảo vệ đã có trên đĩa sẽ bị tải lại (danh sách chunk chỉ được lưu khi đóng).
 - Android: chỉ `arm64-v8a` và `x86_64`; không hỗ trợ máy 32 bit.
-- Chữ ký: chưa kiểm thu hồi, chưa có dấu thời gian (PAdES-T), chưa có dịch vụ ký từ xa (SmartCA, MySign).
+- Chữ ký: SDK mở ký CAdES-BES (không có dấu thời gian, không nhúng dữ liệu thu hồi); gói đăng ký `signing` thêm dấu thời gian RFC-3161 và nhúng CRL (PAdES-T/LT/LTA). Chưa có dịch vụ ký từ xa (SmartCA, MySign), và khâu kiểm tra vẫn chưa kiểm thu hồi lẫn dấu thời gian.
 - Lịch sử hoàn tác nằm trong RAM: mất khi app đóng (bản đã ký vẫn có thể hoàn lại bằng `revertFile`).

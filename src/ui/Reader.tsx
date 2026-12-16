@@ -384,6 +384,9 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [origin, setOrigin] = useState<FileOrigin[]>([]);
   const [selection, setSelection] = useState<PdfSelection | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  // An action to run once the sheet has fully closed (its iOS window is gone),
+  // for native dialogs that must not open while the sheet is sliding away.
+  const afterSheetClose = useRef<(() => void) | null>(null);
   const [list, setList] = useState<Annotation[]>([]);
   const [deleted, setDeleted] = useState<Annotation[]>([]);
   const [showDeleted, setShowDeleted] = useState(false);
@@ -1788,6 +1791,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         secureReader={doc?.reader}
         visible={sheet != null}
         onClose={() => setSheet(null)}
+        onClosed={() => {
+          const run = afterSheetClose.current;
+          afterSheetClose.current = null;
+          run?.();
+        }}
         color={c.sheet}
         handleColor={c.line}
         insets={insets}
@@ -2211,13 +2219,15 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                   styles={styles}
                   icon="print"
                   label={T.print}
-                  onPress={async () => {
+                  onPress={() => {
+                    // Open the system print dialog only once the sheet's window
+                    // (an iOS Modal) is gone: presenting it while the sheet slides
+                    // away collides with the print panel — it flashes shut and
+                    // leaves the app untappable.
+                    afterSheetClose.current = () => {
+                      ref.current?.print({ jobName: title }).catch(fail);
+                    };
                     setSheet(null);
-                    try {
-                      await ref.current?.print({ jobName: title });
-                    } catch (e) {
-                      fail(e);
-                    }
                   }}
                 />
               )}

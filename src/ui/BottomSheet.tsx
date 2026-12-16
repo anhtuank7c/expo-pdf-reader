@@ -94,6 +94,12 @@ export type BottomSheetProps = {
   secureReader?: number;
   /** Over the sheet, in its window (a toast). */
   overlay?: ReactNode;
+  /**
+   * Called once the sheet has fully closed and, on iOS, its own window (the
+   * Modal) is gone. Use it to present a system dialog that would otherwise
+   * collide with the closing sheet's window.
+   */
+  onClosed?: () => void;
   children: ReactNode;
 };
 
@@ -102,7 +108,7 @@ export type BottomSheetProps = {
  * (or flick) to close; a list inside scrolls first and hands the drag over to
  * the sheet once it is back at its top. Clear of the safe area and the keyboard.
  */
-export function BottomSheet({ visible, onClose, color, handleColor, insets, tall: tallNow = false, scroll: scrollNow = false, fit = false, inline = false, secureReader, overlay, children }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, color, handleColor, insets, tall: tallNow = false, scroll: scrollNow = false, fit = false, inline = false, secureReader, overlay, onClosed, children }: BottomSheetProps) {
   const T = useStrings();
   const [mounted, setMounted] = useState(visible);
   // What was in the sheet, and its shape, kept while it slides away: a sheet that
@@ -166,7 +172,13 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
       cancelAnimation(y);
       y.value = withSpring(sheetH.value + 40, CLOSE);
     }
-    const gone = setTimeout(() => setMounted(false), CLOSE_MS);
+    const gone = setTimeout(() => {
+      setMounted(false);
+      // On iOS a windowed sheet is a Modal; a system dialog (e.g. printing) can
+      // only open once that window is fully gone, so we wait for the Modal's
+      // onDismiss there. Inline, or off iOS, there is no window to clear.
+      if (inline || Platform.OS !== 'ios') onClosed?.();
+    }, CLOSE_MS);
     return () => clearTimeout(gone);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -413,7 +425,7 @@ export function BottomSheet({ visible, onClose, color, handleColor, insets, tall
   );
   if (inline) return mounted ? <View style={styles.layer}>{host}</View> : null;
   return (
-    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} onDismiss={onClosed}>
       {secureReader ? (
         <SecureArea reader={secureReader} style={styles.secure}>
           {host}

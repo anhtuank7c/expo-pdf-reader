@@ -11,6 +11,10 @@ All notable changes to this package are listed here. The format follows [Keep a 
 - `extendSignature(input, output)`: archive-timestamp renewal (PAdES-LTA). Appends a fresh validation revision (the current CRL) and a new document timestamp over an already-signed PDF, so it stays verifiable long after the previous timestamp's certificate ages out — run it on a schedule to keep a chain of overlapping timestamps. Needs `secureLogin` and the `signing` feature (uses the subscription server's TSA).
 - `Reader` (the `expo-pdf-reader/ui` screen): a `trustedSigning` prop. When set, the reader checks the live subscription and, if the account has the `signing` feature, the Fill & Sign certificate button signs with the trusted path above; otherwise it falls back to a phone certificate or `p12` as before.
 
+### Fixed
+
+- `Reader`: **Print** from the More menu no longer flashes the system print dialog shut on iOS (leaving the screen unresponsive). The dialog was opening while the menu sheet's window was still closing; it now opens once that window is fully gone (the sheet's `onDismiss`), so the print sheet stays up. `BottomSheet` gained an `onClosed` callback for presenting a system dialog after the sheet's window has closed.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

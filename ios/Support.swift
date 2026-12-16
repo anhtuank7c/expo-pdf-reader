@@ -3,7 +3,12 @@ import Foundation
 
 struct PdfError: LocalizedError {
   let message: String
-  init(_ message: String) { self.message = message }
+  /// A short tag the JS side can branch on, e.g. `"password"` when the document needs one.
+  let code: String?
+  init(_ message: String, code: String? = nil) {
+    self.message = message
+    self.code = code
+  }
   var errorDescription: String? { message }
 }
 

@@ -428,7 +428,9 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       guard let self = self, let r = r, self.renderer === r else { return }
       guard let d = d else {
         self.settle(false)
-        return self.onError(["message": error.map { $0 is URLError ? r.describe($0) : $0.localizedDescription } ?? "Could not open the document"])
+        var payload: [String: Any] = ["message": error.map { $0 is URLError ? r.describe($0) : $0.localizedDescription } ?? "Could not open the document"]
+        if let code = (error as? PdfError)?.code { payload["code"] = code }
+        return self.onError(payload)
       }
       self.doc = d
       // Before anything of the book is on screen.

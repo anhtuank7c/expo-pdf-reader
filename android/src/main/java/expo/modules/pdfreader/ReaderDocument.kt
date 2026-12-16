@@ -2,6 +2,9 @@ package expo.modules.pdfreader
 
 import java.io.File
 
+/** Thrown when PDFium rejects a document for want of a password (or a wrong one). */
+class PdfPasswordException(message: String) : Exception(message)
+
 /**
  * An open document: the PDFium handle, its byte source and the page sizes.
  * Opened and closed on the render thread only (PDFium is single-threaded).
@@ -169,11 +172,15 @@ class ReaderDocument private constructor(
         }
         else -> throw IllegalArgumentException("source needs a bookId, a uri, or base64")
       }
-      val handle = if (range != null) Pdfium.openSource(range, range.length, null)
-        else Pdfium.openPath(uri!!.removePrefix("file://"), null)
+      val password = source["password"] as? String
+      val handle = if (range != null) Pdfium.openSource(range, range.length, password)
+        else Pdfium.openPath(uri!!.removePrefix("file://"), password)
       if (handle == 0L) {
         range?.close()
-        throw IllegalStateException("PDFium could not open the document (error ${Pdfium.lastError()})")
+        val err = Pdfium.lastError()
+        // 4 is FPDF_ERR_PASSWORD: the file is encrypted and the password was wrong or missing.
+        if (err == 4) throw PdfPasswordException("This PDF needs a password")
+        throw IllegalStateException("PDFium could not open the document (error $err)")
       }
       val thumbs = when (range) {
         is SealedRangeSource -> ThumbnailStore(cacheDir, bookId!!, range.key)

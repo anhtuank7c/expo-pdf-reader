@@ -104,7 +104,7 @@ const ref = useRef<PdfReaderViewRef>(null);
 <PdfReaderView
   ref={ref}
   style={{ flex: 1 }}
-  source={{ uri: 'file:///…/contract.pdf' }}
+  source={{ uri: 'file:///.../contract.pdf' }}
   mode="vertical"               // hoặc "horizontal"; snapToPage để lật từng trang
   pageTheme="day"               // "sepia", "night"
   contentInset={{ top: 100, bottom: 80 }}   // chỗ cho thanh của bạn
@@ -135,8 +135,8 @@ Các prop chính:
 
 | Nguồn | Ghi chú |
 | --- | --- |
-| `{ uri: 'file://…' }` | File trên máy: `localPdfs()` liệt kê các file trong thư mục của app; `expo-document-picker` cho các file khác (chép vào app) |
-| `{ uri: 'https://…' }` | Đọc theo đoạn 256 KB: server phải trả lời yêu cầu `Range` với `Content-Range` |
+| `{ uri: 'file://...' }` | File trên máy: `localPdfs()` liệt kê các file trong thư mục của app; `expo-document-picker` cho các file khác (chép vào app) |
+| `{ uri: 'https://...' }` | Đọc theo đoạn 256 KB: server phải trả lời yêu cầu `Range` với `Content-Range` |
 | `{ bookId }` | Sách bảo vệ của server bạn, sau `secureLogin` ([Sách bảo vệ](PROTECTED-BOOKS.md)) |
 
 PDF có mật khẩu chưa mở được.
@@ -246,9 +246,9 @@ App mẫu là một tủ sách: bìa của các sách niêm phong và các file 
 | --- | --- |
 | `pdfreader://read?book=<id>&page=<n>` | Mở sách niêm phong tại một trang |
 | `pdfreader://file?path=<đường dẫn tuyệt đối>&page=<n>` | Mở một file PDF |
-| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | Một bài kiểm tra có kịch bản; kết quả gửi về `/bench` của server (`BENCH_LOG=1`). Chỉ khi bật test hook |
-| `…&tour=1` | Lật 30 trang tới rồi lùi, để đo frame. Chỉ khi bật test hook |
-| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmark ([Hiệu năng](PERFORMANCE.md)). Chỉ khi bật test hook |
+| `...&demo=annotate\|verify\|sign\|ink\|links\|...` | Một bài kiểm tra có kịch bản; kết quả gửi về `/bench` của server (`BENCH_LOG=1`). Chỉ khi bật test hook |
+| `...&tour=1` | Lật 30 trang tới rồi lùi, để đo frame. Chỉ khi bật test hook |
+| `pdfreader://bench?book=...` / `pdfreader://secure?book=...` | Benchmark ([Hiệu năng](PERFORMANCE.md)). Chỉ khi bật test hook |
 
 Test hook (demo, lật trang tự động, benchmark, và gửi kết quả về máy tính) chỉ chạy trong build development, hoặc build có `EXPO_PUBLIC_TEST_HOOKS=1`. Đừng bao giờ phát hành build như vậy: scheme `pdfreader://` là công khai, và demo gửi chữ của trang tới bất cứ thứ gì đang nghe ở `localhost:3100`.
 

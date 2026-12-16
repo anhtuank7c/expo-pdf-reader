@@ -1,6 +1,6 @@
 ---
 title: Protected books
-description: How protected books stay off the phone in the clear — device keys, signed requests, licenses, sealed chunks, caching, offline reading, leak protection and the threat model.
+description: How protected books stay off the phone in the clear, device keys, signed requests, licenses, sealed chunks, caching, offline reading, leak protection and the threat model.
 ---
 
 A protected book is read from your server without the PDF ever being on the phone in the clear. This document describes the client in the module and the sample server in `server/`: how a device proves who it is, how a book is sealed, delivered and cached, what works offline, and which attacks are covered.
@@ -35,7 +35,7 @@ A link to a PDF, or a session token, is easy to share. The design makes the book
 | Guessing passwords | 5 wrong passwords per email (30 per address) in 15 minutes, then a wait; the same work and answer whether the email has an account or not |
 | A shared phone, a backup | Stored licenses are kept per user, so the next person to sign in does not read offline with them; the offline password check is PBKDF2-HMAC-SHA-256 (310 000 rounds); on iOS the device's records are left out of backups, and the example app turns Android backups off (`allowBackup: false`) |
 | Account sharing | At most 3 devices per account; one live license per device and book |
-| Scraping a whole book | A rate limit per user (all their devices together, so a new registration starts nothing afresh), and a daily quota of 3 × the book's chunks per user |
+| Scraping a whole book | A rate limit per user (all their devices together, so a new registration starts nothing afresh), and a daily quota of 3 x the book's chunks per user |
 | Screenshots and screen recording | `FLAG_SECURE` on Android, a secure container on iOS (around the page and the reader's own views: text view, sheets, answers), when the license does not allow them |
 | A leaked screenshot | An invisible mark that traces it back to the license |
 | Root, emulators, hooking frameworks, a re-signed app | Key attestation and Play Integrity / App Attest at registration; integrity signals with every license check |
@@ -100,7 +100,7 @@ Only one license request runs at a time: a new license revokes the device's prev
 | --- | --- |
 | Chunk | 256 KiB of the PDF |
 | Cipher | AES-256-GCM, a 16-byte tag (a sealed chunk is 256 KiB + 16) |
-| Nonce | The book's 4-byte prefix ‖ the chunk index (8 bytes) |
+| Nonce | The book's 4-byte prefix || the chunk index (8 bytes) |
 | Authenticated data | `"<bookId>:<index>"`: a chunk cannot be moved to another place or another book |
 | Request | `GET /v1/books/:id/chunks?from&count`, at most 8 per request; the module asks 4 at a time |
 | Key delivery | `keystore-import`: a SecureKeyWrapper the Keystore imports, so the app holds only a handle. `rsa-oaep`: unwrapped in memory |
@@ -111,7 +111,7 @@ On the server, each book's content key is itself wrapped by a master key; rotati
 
 | What | Where | Protection |
 | --- | --- | --- |
-| Sealed chunks | `cacheDir/expo-pdf-reader/books/<bookId>.sealed`, at offset `index × sealed size` | Still ciphertext: the cache is encrypted for free |
+| Sealed chunks | `cacheDir/expo-pdf-reader/books/<bookId>.sealed`, at offset `index x sealed size` | Still ciphertext: the cache is encrypted for free |
 | Which chunks are there | `<bookId>.present` (a bit set) | Saved on close |
 | Decrypted chunks | Memory, 16 at most | |
 | Thumbnails | `cacheDir/expo-pdf-reader/thumbs/<docId>/<page>.bin` | AES-256-GCM with the book's key, the page in the authenticated data |
@@ -130,7 +130,7 @@ On the server, each book's content key is itself wrapped by a master key; rotati
 - When `allowScreenshots` is false: `FLAG_SECURE` on Android; on iOS the reader is inside a secure text field's layer (blank in screenshots and recordings), and covered while the screen is recorded or the app is in the background. iOS has no window-wide switch, so text React Native draws from the book (the text view, search results, the assistant's answers, the sheets) is mounted in the same kind of container: `Reader` does it; a screen of your own wraps such views in `<SecureArea reader={e.reader}>` (`reader` from `onLoad`).
 - `secureBenchmark` writes no picture of a protected page to the cache, and logs nothing about it.
 - A visible watermark, from the license, tiled over each page at low opacity.
-- An invisible forensic mark: 32 bits of `SHA-256("wm:" + licenseId)` and their CRC-32, drawn as 2 × 2 dots at alpha 6 in a 48 px tile over the whole view. `POST /admin/trace` with a leaked screenshot gives back the license, the user and the device. A real screenshot traced with confidence 129; crops down to 250 × 330 px still trace.
+- An invisible forensic mark: 32 bits of `SHA-256("wm:" + licenseId)` and their CRC-32, drawn as 2 x 2 dots at alpha 6 in a 48 px tile over the whole view. `POST /admin/trace` with a leaked screenshot gives back the license, the user and the device. A real screenshot traced with confidence 129; crops down to 250 x 330 px still trace.
 
 ## 10. Integrity signals
 

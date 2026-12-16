@@ -3,7 +3,7 @@
  * The diagrams of expo-pdf-reader, in English and Vietnamese, from one layout.
  *
  *   node docs/diagrams/build.mjs
- *   → docs/diagrams/svg/{en,vi}/*.svg
+ *   -> docs/diagrams/svg/{en,vi}/*.svg
  *
  * Each SVG embeds its draw.io model (svg-kit.mjs), so GitHub shows the picture
  * and draw.io opens the same file for editing. Edit this file, not the SVGs:
@@ -62,7 +62,7 @@ function architecture(lang) {
   ]);
   node({ id: 'l1', kind: 'lane', x: 30, y: 80, w: 1180, h: 190, theme: 'js', title: 'JavaScript' });
   node({ id: 'ui', x: 60, y: 120, w: 260, h: 120, theme: 'ui', title: 'expo-pdf-reader/ui', lines: ['<Reader>', ['bars, sheets, assistant', 'thanh, sheet, trợ lý'], ['features · strings · slots', 'features · strings · slot']] });
-  node({ id: 'view', x: 350, y: 120, w: 260, h: 120, theme: 'js', title: '<PdfReaderView>', lines: [['props → native', 'props → native'], ['11 events, ref API', '11 sự kiện, ref API'], 'ReflowReader · PdfPageImage'] });
+  node({ id: 'view', x: 350, y: 120, w: 260, h: 120, theme: 'js', title: '<PdfReaderView>', lines: [['props -> native', 'props -> native'], ['11 events, ref API', '11 sự kiện, ref API'], 'ReflowReader · PdfPageImage'] });
   node({ id: 'fns', x: 640, y: 120, w: 270, h: 120, theme: 'js', title: ['Functions', 'Hàm'], lines: ['Annotations · Signatures', 'signPdf · verifyPdf · writeInkToPdf', 'secureLogin · askAssistant · checkLink'] });
   node({ id: 'icons', x: 940, y: 120, w: 240, h: 120, theme: 'js', title: ['Helpers', 'Tiện ích'], lines: ['searchDocument', 'ReaderIconsProvider', 'getPreferences'] });
   edge({ from: 'ui', to: 'view', points: [[320, 180], [350, 180]] });
@@ -116,7 +116,7 @@ function rendering(lang) {
   node({ id: 'render', x: 460, y: 400, w: 400, h: 92, theme: 'media', title: ['4 · PDFium renders (one lock)', '4 · PDFium render (một khoá)'], lines: [['ARGB_8888, white first, forms and annotations', 'ARGB_8888, nền trắng, form và annotation'], ['page at its on-screen width, or a 512 px tile', 'trang theo bề rộng trên màn hình, hoặc tile 512 px']] });
   node({ id: 'bytes', x: 940, y: 400, w: 240, h: 92, theme: 'cache', title: 'RangeSource.readAt', lines: [['file, 256 KB chunks,', 'file, chunk 256 KB,'], ['or sealed chunks (decrypt)', 'hoặc chunk niêm phong (giải mã)']] });
   node({ id: 'hw', x: 460, y: 520, w: 400, h: 60, theme: 'media', title: ['5 · copy to a HARDWARE bitmap here', '5 · chép sang bitmap HARDWARE ở đây'], lines: [['the GPU upload is not paid on the UI thread', 'luồng UI không phải tải lên GPU']] });
-  node({ id: 'cache', x: 60, y: 400, w: 320, h: 92, theme: 'cache', title: ['6 · LRU cache → invalidate', '6 · cache LRU → invalidate'], lines: [['heap/8 (24–96 MB), grows to heap/3', 'heap/8 (24–96 MB), tăng tới heap/3'], ['+ a 270 px JPEG thumbnail on disk', '+ thumbnail JPEG 270 px trên đĩa']] });
+  node({ id: 'cache', x: 60, y: 400, w: 320, h: 92, theme: 'cache', title: ['6 · LRU cache -> invalidate', '6 · cache LRU -> invalidate'], lines: [['heap/8 (24-96 MB), grows to heap/3', 'heap/8 (24-96 MB), tăng tới heap/3'], ['+ a 270 px JPEG thumbnail on disk', '+ thumbnail JPEG 270 px trên đĩa']] });
   edge({ from: 'draw', to: 'want', points: [[220, 212], [220, 250]] });
   edge({ from: 'want', to: 'q', points: [[380, 305], [460, 305]] });
   edge({ from: 'q', to: 'render', points: [[660, 360], [660, 400]] });
@@ -151,7 +151,7 @@ function sealed(lang) {
     edge({ points: [[x1, y], [x2, y]] });
     text({ x: (x1 + x2) / 2, y: y - 8, text: [en, vi] });
   };
-  msg(170, 490, 810, 'login (email, password) → session', 'đăng nhập (email, mật khẩu) → phiên');
+  msg(170, 490, 810, 'login (email, password) -> session', 'đăng nhập (email, mật khẩu) -> phiên');
   msg(220, 490, 170, 'make sign (EC P-256) + wrap (RSA) keys', 'tạo khoá ký (EC P-256) + khoá bọc (RSA)');
   msg(270, 490, 810, 'POST /v1/devices: public keys + attestation', 'POST /v1/devices: khoá công khai + attestation');
   text({ x: 810, y: 300, text: ['checks the chain, boot state, app signature', 'kiểm chuỗi, trạng thái boot, chữ ký app'] });
@@ -162,7 +162,7 @@ function sealed(lang) {
   msg(560, 810, 490, 'sealed chunks: AES-256-GCM, AAD "book:i"', 'chunk niêm phong: AES-256-GCM, AAD "book:i"');
   msg(610, 490, 1090, 'stored as they arrived (<book>.sealed)', 'lưu nguyên dạng (<book>.sealed)');
   msg(670, 1090, 490, 'next time: read from disk, no network', 'lần sau: đọc từ đĩa, không cần mạng');
-  msg(720, 490, 170, 'decrypt a chunk in memory → PDFium', 'giải mã chunk trong RAM → PDFium');
+  msg(720, 490, 170, 'decrypt a chunk in memory -> PDFium', 'giải mã chunk trong RAM -> PDFium');
   node({ id: 'n', x: 40, y: 770, w: 1170, h: 50, theme: 'note', lines: [[
     'Offline: the license is kept with its key still wrapped, and reading goes on until it expires. A 403 (revoked) wipes the book, its thumbnails and its key.',
     'Offline: giấy phép được giữ với khoá vẫn còn bọc, đọc tiếp tới khi hết hạn. Lỗi 403 (bị thu hồi) xoá sách, thumbnail và khoá.',
@@ -184,7 +184,7 @@ function annotations(lang) {
   node({ id: 's', x: 360, y: 250, w: 260, h: 140, theme: 'cache', title: 'AnnotationStore (SQLite)', lines: [['annotations · progress · meta', 'annotations · progress · meta'], ['doc: book:<id> · pdf:<file /ID>', 'doc: book:<id> · pdf:<file /ID>'], ['0..1 page coordinates', 'toạ độ 0..1 trên trang'], ['deleted = tombstone, dirty = unsent', 'deleted = bia mộ, dirty = chưa gửi']] });
   node({ id: 'sync', x: 690, y: 250, w: 250, h: 140, theme: 'server', title: 'Annotations.sync()', lines: [['≤ 500 items, ≤ 3 MB per batch', '≤ 500 mục, ≤ 3 MB mỗi lô'], ['last write wins', 'bản ghi sau thắng'], ['read pages: union', 'trang đã đọc: hợp'], ['clock skew corrected', 'sửa lệch đồng hồ']] });
   node({ id: 'srv', x: 1000, y: 250, w: 200, h: 140, theme: 'server', title: ['Server', 'Server'], lines: ['POST /v1/annotations/sync', ['per user profile', 'theo hồ sơ người dùng']] });
-  node({ id: 'own', x: 690, y: 440, w: 510, h: 70, theme: 'app', title: ['Your own backend', 'Backend của bạn'], lines: ['exportChanges() → markExported() · importChanges()'] });
+  node({ id: 'own', x: 690, y: 440, w: 510, h: 70, theme: 'app', title: ['Your own backend', 'Backend của bạn'], lines: ['exportChanges() -> markExported() · importChanges()'] });
   edge({ from: 'v', to: 'h', points: [[290, 155], [360, 155]] });
   edge({ from: 'js', to: 's', points: [[290, 295], [360, 295]] });
   edge({ from: 'h', to: 's', points: [[490, 210], [490, 250]] });

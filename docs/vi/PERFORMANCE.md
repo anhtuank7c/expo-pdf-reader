@@ -2,7 +2,7 @@
 
 [English](../en/PERFORMANCE.md) | **Tiếng Việt**
 
-Liên quan: [Kiến trúc](ARCHITECTURE.md), sơ đồ [2 · Từ một lần cuộn tới điểm ảnh](../diagrams/svg/vi/2-rendering.svg)
+Liên quan: [Kiến trúc](ARCHITECTURE.md), sơ đồ [2 - Từ một lần cuộn tới điểm ảnh](../diagrams/svg/vi/2-rendering.svg)
 
 Mục tiêu là một cuốn sách scan vài trăm MB trên điện thoại Android tầm trung: mở ngay, fling không gặp trang trắng, zoom vẫn sắc nét. Tài liệu này liệt kê những gì đã làm cho mục tiêu đó, số đo, cách đo, và những gì chưa làm.
 
@@ -19,7 +19,7 @@ Mục tiêu là một cuốn sách scan vài trăm MB trên điện thoại Andr
 
 | Chi phí | Mức | Trả ở đâu |
 | --- | --- | --- |
-| Render một trang scan | 100–550 ms trên Redmi Note 8 Pro | Luồng render |
+| Render một trang scan | 100-550 ms trên Redmi Note 8 Pro | Luồng render |
 | Tải bitmap trang lên GPU | Khoảng 6 MB mỗi trang theo bề rộng màn hình | Luồng render (Android 8+), nếu không thì ở frame đầu tiên của trang trên luồng UI |
 | Lấy byte | Chunk 256 KB; mở một cuốn 455 MB đọc khoảng 2 MB | Nguồn byte, do PDFium gọi trên luồng render |
 | Giải mã một chunk niêm phong | AES-GCM trên 256 KB | Luồng render, một lần mỗi chunk (giữ 16 chunk trong RAM) |
@@ -36,7 +36,7 @@ Luồng UI không bao giờ render, đọc hay giải mã: mỗi frame chỉ v�
 | Bỏ việc đã lỗi thời | Đã làm | Tác vụ tới đầu hàng đợi bị bỏ nếu không còn cần: fling nhanh không xếp hàng hàng chục trang |
 | Prefetch chỉ vào phần trống của cache | Đã làm | Prefetch không bao giờ đẩy một trang đang thấy ra khỏi cache (từng làm trang nhấp nháy) |
 | Bitmap hardware tạo trên luồng render | Đã làm (Android 8+) | Việc tải lên GPU rời khỏi luồng UI; đây là nguyên nhân các frame chậm đo được trên Redmi |
-| Tile 512 px khi đứng yên, zoom theo bước 25 % | Đã làm | Sắc nét ở 6× mà không cần bitmap cỡ cả trang; pinch nhẹ vẫn giữ tile |
+| Tile 512 px khi đứng yên, zoom theo bước 25 % | Đã làm | Sắc nét ở 6x mà không cần bitmap cỡ cả trang; pinch nhẹ vẫn giữ tile |
 | Thumbnail trên đĩa | Đã làm | Trang đã thấy một lần hiện ngay khi fling quay lại (JPEG 270 px, mã hoá với sách bảo vệ) |
 | Chỉ tìm mã khi đứng yên, mỗi lần một trang | Đã làm | Quét mã vạch phải render một bitmap 14 MB: không bao giờ làm khi đang fling hay đang viết |
 | Nét bút ở một layer riêng | Đã làm | Một nét không vẽ lại trang; đường được chia mỗi 32 điểm nên nét dài vẫn nhanh |
@@ -54,8 +54,8 @@ Redmi Note 8 Pro (Android 11), build release, một cuốn sách scan 455 MB (1.
 | Giấy phép + mở bọc trong Keystore | 1 + 29 ms | 6 + 22 ms |
 | Mở | 190 ms, tải 2,2 MB | 33 ms, không tải gì |
 | Kích thước mọi trang | 516 ms | 34 ms |
-| Một trang theo bề rộng màn hình | 143–566 ms | 82–411 ms |
-| Một tile 512 px ở zoom 4× | 113 ms | 110 ms |
+| Một trang theo bề rộng màn hình | 143-566 ms | 82-411 ms |
+| Một tile 512 px ở zoom 4x | 113 ms | 110 ms |
 | Chunk | 119 từ mạng | 77 từ đĩa, 0 từ mạng |
 
 Lật 60 trang của cùng cuốn sách (`&tour=1`): 1.277 frame, 2 frame giật (0,16 %), phân vị 99 là 9 ms, không lỡ vsync, không có lần tải bitmap chậm.
@@ -64,7 +64,7 @@ Số đo khác:
 
 | | |
 | --- | --- |
-| Nhập khoá sách vào Keystore | 30–37 ms mỗi sách |
+| Nhập khoá sách vào Keystore | 30-37 ms mỗi sách |
 | Trợ lý, một trang scan | Tóm tắt trong 14 s (khoảng $0,05); câu hỏi tiếp theo trong 7,5 s (khoảng $0,02), trang được đọc lại từ prompt cache |
 | Chữ ký số | Một thông báo thuế ký 9 lần: kiểm đủ, kết quả giống OpenSSL |
 
@@ -72,10 +72,10 @@ Số đo khác:
 
 | | Android | iOS |
 | --- | --- | --- |
-| Cache trang | heap / 8 (24–96 MB), tăng tới 1.25 × lượng cần, tối đa heap / 3 | Trong khoảng bộ nhớ / 48 tới bộ nhớ / 16 (chặn ở 48–128 và 128–384 MB) |
+| Cache trang | heap / 8 (24-96 MB), tăng tới 1.25 x lượng cần, tối đa heap / 3 | Trong khoảng bộ nhớ / 48 tới bộ nhớ / 16 (chặn ở 48-128 và 128-384 MB) |
 | Thumbnail trong RAM | 16 MB, RGB_565 | |
-| Chunk của URL | 64 × 256 KB = 16 MB | 64 chunk |
-| Chunk niêm phong đã giải mã | 16 × 256 KB | |
+| Chunk của URL | 64 x 256 KB = 16 MB | 64 chunk |
+| Chunk niêm phong đã giải mã | 16 x 256 KB | |
 
 Đo trong lượt lật 60 trang: native heap 60 MB, bộ nhớ đồ hoạ 103 MB. Việc quét mã vạch có test để chắc nó vừa một heap nhỏ (`ScanMemoryTest`).
 

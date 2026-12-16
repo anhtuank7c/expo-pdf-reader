@@ -104,7 +104,7 @@ const ref = useRef<PdfReaderViewRef>(null);
 <PdfReaderView
   ref={ref}
   style={{ flex: 1 }}
-  source={{ uri: 'file:///…/contract.pdf' }}
+  source={{ uri: 'file:///.../contract.pdf' }}
   mode="vertical"               // or "horizontal"; snapToPage for one page at a time
   pageTheme="day"               // "sepia", "night"
   contentInset={{ top: 100, bottom: 80 }}   // room for your bars
@@ -135,8 +135,8 @@ Main props:
 
 | Source | Notes |
 | --- | --- |
-| `{ uri: 'file://…' }` | A file on the phone: `localPdfs()` lists those in the app's folders; `expo-document-picker` gives others (copy them into the app) |
-| `{ uri: 'https://…' }` | Read by 256 KB ranges: the server must answer `Range` requests with `Content-Range` |
+| `{ uri: 'file://...' }` | A file on the phone: `localPdfs()` lists those in the app's folders; `expo-document-picker` gives others (copy them into the app) |
+| `{ uri: 'https://...' }` | Read by 256 KB ranges: the server must answer `Range` requests with `Content-Range` |
 | `{ bookId }` | A protected book of your server, after `secureLogin` ([Protected books](PROTECTED-BOOKS.md)) |
 
 Password-protected PDFs do not open yet.
@@ -246,9 +246,9 @@ The example is a book gallery: covers of the sealed books and of the PDFs on the
 | --- | --- |
 | `pdfreader://read?book=<id>&page=<n>` | Open a sealed book at a page |
 | `pdfreader://file?path=<absolute path>&page=<n>` | Open a PDF file |
-| `…&demo=annotate\|verify\|sign\|ink\|links\|…` | A scripted check; results go to the server's `/bench` (`BENCH_LOG=1`). Test hooks only |
-| `…&tour=1` | Turn 30 pages forward and back, to measure frames. Test hooks only |
-| `pdfreader://bench?book=…` / `pdfreader://secure?book=…` | Benchmarks ([Performance](PERFORMANCE.md)). Test hooks only |
+| `...&demo=annotate\|verify\|sign\|ink\|links\|...` | A scripted check; results go to the server's `/bench` (`BENCH_LOG=1`). Test hooks only |
+| `...&tour=1` | Turn 30 pages forward and back, to measure frames. Test hooks only |
+| `pdfreader://bench?book=...` / `pdfreader://secure?book=...` | Benchmarks ([Performance](PERFORMANCE.md)). Test hooks only |
 
 The test hooks (demos, tours, benchmarks, and results sent to the computer) work only in development builds, or in a build made with `EXPO_PUBLIC_TEST_HOOKS=1`. Never ship such a build: the `pdfreader://` scheme is public, and a demo sends page text to whatever listens on `localhost:3100`.
 

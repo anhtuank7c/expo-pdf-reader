@@ -1,9 +1,9 @@
 ---
 title: PDF Reader cho Expo
-description: Trình đọc PDF native cho Expo trên PDFium — render theo ô (tile), đọc URL theo đoạn với cache mã hoá, chú thích, tìm kiếm, ký số và sách được bảo vệ. iOS và Android, kèm sẵn PDFium.
+description: Trình đọc PDF native cho Expo trên PDFium, render theo ô (tile), đọc URL theo đoạn với cache mã hoá, chú thích, tìm kiếm, ký số và sách được bảo vệ. iOS và Android, kèm sẵn PDFium.
 template: splash
 hero:
-  tagline: Trình đọc PDF native cho Expo, làm cho những cuốn sách rất lớn. PDFium trên iOS và Android, render theo ô ở mọi mức zoom, đọc URL theo đoạn thay vì tải cả file, cùng các công cụ đọc — tô sáng, ghi chú, viết tay, tìm kiếm, ký số — chạy như nhau trên mọi phiên bản Android. Các clip là app mẫu — Android trên máy thật, iOS trên trình giả lập.
+  tagline: Trình đọc PDF native cho Expo, làm cho những cuốn sách rất lớn. PDFium trên iOS và Android, render theo ô ở mọi mức zoom, đọc URL theo đoạn thay vì tải cả file, cùng các công cụ đọc, tô sáng, ghi chú, viết tay, tìm kiếm, ký số, chạy như nhau trên mọi phiên bản Android. Các clip là app mẫu, Android trên máy thật, iOS trên trình giả lập.
   image:
     html: '<div class="hero-phones"><figure class="hero-device"><div class="hero-phone"><video src="/expo-pdf-reader/media/reader.mp4" autoplay loop muted playsinline aria-label="Android: mở một cuốn sách 418 trang và cuộn qua"></video></div><figcaption>Android</figcaption></figure><figure class="hero-device"><div class="hero-phone"><video src="/expo-pdf-reader/media/ios-reader.mp4" autoplay loop muted playsinline aria-label="iOS: mở một cuốn sách và tự cuộn qua"></video></div><figcaption>iOS (giả lập)</figcaption></figure></div>'
   actions:
@@ -28,11 +28,11 @@ npx expo install expo-pdf-reader \
   react-native-gesture-handler react-native-reanimated
 ```
 
-PDFium được dựng sẵn và đóng gói kèm cho Android (`arm64-v8a`, `x86_64`) và iOS 17+, nên không phải tải thêm gì. Đây là development build (`expo run`, EAS) — không phải Expo Go.
+PDFium được dựng sẵn và đóng gói kèm cho Android (`arm64-v8a`, `x86_64`) và iOS 17+, nên không phải tải thêm gì. Đây là development build (`expo run`, EAS), không phải Expo Go.
 
 ## Vì sao có module này
 
-Cuốn sách scan 529 MB mở từ URL trong **134 ms**, sau khi đọc **dưới 1 MB** — đọc file bằng HTTP range thay vì tải cả file. Trên cùng máy, react-native-pdf và react-native-better-pdf tải hết 529 MB trước (khoảng hai phút). Xem [benchmark](/expo-pdf-reader/vi/benchmarks/).
+Cuốn sách scan 529 MB mở từ URL trong **134 ms**, sau khi đọc **dưới 1 MB**: đọc file bằng HTTP range thay vì tải cả file. Trên cùng máy, react-native-pdf và react-native-better-pdf tải hết 529 MB trước (khoảng hai phút). Xem [benchmark](/expo-pdf-reader/vi/benchmarks/).
 
 <ul class="stats not-content">
   <li><span class="n">134 ms</span><span class="l">để mở sách 529 MB từ URL</span></li>
@@ -45,13 +45,13 @@ Cuốn sách scan 529 MB mở từ URL trong **134 ms**, sau khi đọc **dướ
 
 <CardGrid>
   <Card title="Đọc URL theo đoạn" icon="rocket">
-    Không tải cả file trước. Nó lấy bảng tham chiếu chéo và trang đầu để mở — dưới một megabyte, bất kể kích cỡ file — rồi kéo byte của từng trang khi tới gần.
+    Không tải cả file trước. Nó lấy bảng tham chiếu chéo và trang đầu để mở, dưới một megabyte, bất kể kích cỡ file, rồi kéo byte của từng trang khi tới gần.
   </Card>
   <Card title="Như nhau trên mọi máy" icon="approve-check">
     PDFium (engine của Chrome) nằm trong gói, dựng sẵn. Tìm kiếm, chọn chữ và chú thích không phụ thuộc phiên bản Android.
   </Card>
   <Card title="Render theo ô" icon="magnifier">
-    Ô 512 px render ở mức zoom trên màn hình: sắc nét ở 6×, vuốt mượt qua hàng trăm trang, bộ nhớ ổn định khi tài liệu lớn dần.
+    Ô 512 px render ở mức zoom trên màn hình: sắc nét ở 6x, vuốt mượt qua hàng trăm trang, bộ nhớ ổn định khi tài liệu lớn dần.
   </Card>
   <Card title="Để đọc, không chỉ để xem" icon="pencil">
     Tô sáng, ghi chú, viết tay, đánh dấu với undo và đồng bộ; tìm kiếm không phân biệt dấu; mục lục; minimap; chế độ đọc reflow; tự cuộn.
@@ -60,7 +60,7 @@ Cuốn sách scan 529 MB mở từ URL trong **134 ms**, sau khi đọc **dướ
     Chữ ký số PAdES với con dấu hiển thị, và xác minh các chữ ký đã có trong file.
   </Card>
   <Card title="Sách được bảo vệ (DRM)" icon="seti:lock">
-    Giấy phép gắn thiết bị, yêu cầu được ký, khối AES-256-GCM niêm phong, ghim TLS, chặn chụp màn hình, watermark pháp lý — kèm server mẫu.
+    Giấy phép gắn thiết bị, yêu cầu được ký, khối AES-256-GCM niêm phong, ghim TLS, chặn chụp màn hình, watermark pháp lý, kèm server mẫu.
   </Card>
 </CardGrid>
 
@@ -69,7 +69,7 @@ Cuốn sách scan 529 MB mở từ URL trong **134 ms**, sau khi đọc **dướ
 Ba module native khác cho Expo và React Native, cùng stack, cùng sự chỉn chu.
 
 <CardGrid>
-  <LinkCard title="expo-morph-carousel" description="Carousel metaball hiệu ứng liquid vẽ bằng Skia — iOS, Android, web" href="https://anhtuank7c.github.io/expo-morph-carousel/" />
+  <LinkCard title="expo-morph-carousel" description="Carousel metaball hiệu ứng liquid vẽ bằng Skia, iOS, Android, web" href="https://anhtuank7c.github.io/expo-morph-carousel/" />
   <LinkCard title="expo-morph-menu" description="Nút FAB biến hình thành thẻ menu và route toàn màn hình" href="https://anhtuank7c.github.io/expo-morph-menu/" />
   <LinkCard title="expo-stt" description="Chuyển giọng nói thành văn bản với một API nhỏ trên iOS, Android, web" href="https://anhtuank7c.github.io/expo-stt/" />
 </CardGrid>

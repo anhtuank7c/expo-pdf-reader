@@ -18,7 +18,7 @@ The target is a scanned book of several hundred MB on a mid-range Android phone:
 
 | Cost | Size | Where it is paid |
 | --- | --- | --- |
-| Rendering a scanned page | 100–550 ms on a Redmi Note 8 Pro | The render thread |
+| Rendering a scanned page | 100-550 ms on a Redmi Note 8 Pro | The render thread |
 | Uploading a page bitmap to the GPU | About 6 MB per page at screen width | The render thread (Android 8+), otherwise the UI thread's first frame of the page |
 | Fetching bytes | 256 KB chunks; opening a 455 MB book reads about 2 MB | The source, called from PDFium on the render thread |
 | Decrypting a sealed chunk | AES-GCM on 256 KB | The render thread, once per chunk (16 kept in memory) |
@@ -35,7 +35,7 @@ The UI thread never renders, reads or decrypts: a frame only draws what is ready
 | Dropping stale work | Implemented | A task is dropped when it reaches the front of the queue if it is no longer wanted: a fast fling does not queue dozens of pages |
 | Prefetch only into free cache room | Implemented | A prefetch never evicts a page on screen (that made pages blink) |
 | Hardware bitmaps made on the render thread | Implemented (Android 8+) | The GPU upload leaves the UI thread; it was the cause of the slow frames measured on the Redmi |
-| 512 px tiles at rest, in 25 % zoom steps | Implemented | Sharp at 6×, without a page-size bitmap; a small pinch keeps the tiles |
+| 512 px tiles at rest, in 25 % zoom steps | Implemented | Sharp at 6x, without a page-size bitmap; a small pinch keeps the tiles |
 | Thumbnails on disk | Implemented | A page seen once shows at once when flung back to (270 px JPEG, encrypted for protected books) |
 | Codes looked for only at rest, one page at a time | Implemented | A barcode scan renders a 14 MB bitmap: never during a fling or while writing |
 | Ink in a separate layer | Implemented | A stroke does not redraw the pages; paths split every 32 points so long strokes stay fast |
@@ -53,8 +53,8 @@ Redmi Note 8 Pro (Android 11), release build, a scanned book of 455 MB (1,041 pa
 | License + Keystore unwrap | 1 + 29 ms | 6 + 22 ms |
 | Open | 190 ms, 2.2 MB downloaded | 33 ms, nothing downloaded |
 | Sizes of all pages | 516 ms | 34 ms |
-| A page at screen width | 143–566 ms | 82–411 ms |
-| A 512 px tile at 4× zoom | 113 ms | 110 ms |
+| A page at screen width | 143-566 ms | 82-411 ms |
+| A 512 px tile at 4x zoom | 113 ms | 110 ms |
 | Chunks | 119 from the network | 77 from disk, 0 from the network |
 
 Turning 60 pages of the same book (`&tour=1`): 1,277 frames, 2 janky (0.16 %), 99th percentile 9 ms, no missed vsync, no slow bitmap upload.
@@ -63,7 +63,7 @@ Other measurements:
 
 | | |
 | --- | --- |
-| Importing a book key into the Keystore | 30–37 ms per book |
+| Importing a book key into the Keystore | 30-37 ms per book |
 | Assistant, a scanned page | Summary in 14 s (about $0.05); a follow-up question in 7.5 s (about $0.02), the page read back from the prompt cache |
 | Digital signatures | A tax notice signed 9 times: all checked, the same results as OpenSSL |
 
@@ -71,10 +71,10 @@ Other measurements:
 
 | | Android | iOS |
 | --- | --- | --- |
-| Page cache | heap / 8 (24–96 MB), grows to 1.25 × what is wanted, up to heap / 3 | Between memory / 48 and memory / 16 (clamped to 48–128 and 128–384 MB) |
+| Page cache | heap / 8 (24-96 MB), grows to 1.25 x what is wanted, up to heap / 3 | Between memory / 48 and memory / 16 (clamped to 48-128 and 128-384 MB) |
 | Thumbnails in memory | 16 MB, RGB_565 | |
-| URL chunks | 64 × 256 KB = 16 MB | 64 chunks |
-| Decrypted sealed chunks | 16 × 256 KB | |
+| URL chunks | 64 x 256 KB = 16 MB | 64 chunks |
+| Decrypted sealed chunks | 16 x 256 KB | |
 
 Measured during the 60-page tour: 60 MB native heap, 103 MB graphics memory. Barcode scanning is tested to fit a small heap (`ScanMemoryTest`).
 

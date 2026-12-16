@@ -448,7 +448,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       self.loadAnnotations()
       self.loadChapters()
       self.onLoad(["pageCount": d.pageCount, "watermark": d.watermark, "rights": d.rights, "docKey": d.docKey, "signatureCount": d.signatureCount, "page": start, "reader": self.number,
-                   "readPages": self.read.cardinality, "isFile": d.path != nil])
+                   "readPages": self.read.cardinality, "isFile": d.path != nil, "isStale": d.isStale])
       if !self.pages.isEmpty { self.settle(true) }
     }
     redraw()

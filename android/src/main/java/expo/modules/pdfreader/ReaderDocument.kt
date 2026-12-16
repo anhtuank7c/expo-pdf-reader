@@ -33,8 +33,10 @@ class ReaderDocument private constructor(
    * copies keep it), file:<hash of the uri> when the file has no id.
    */
   val docKey: String = "",
-  /** The local file, when the document is one (signing writes from it). */
+  /** The local file, when the document is one, or a cached remote copy (signing writes from it). */
   val path: String? = null,
+  /** True when a cached copy was served because the server could not be reached. */
+  val isStale: Boolean = false,
 ) {
   /** Digital signatures in the document (set when it opens). */
   @Volatile var signatureCount = 0
@@ -122,7 +124,7 @@ class ReaderDocument private constructor(
     val h = Pdfium.openSource(r, r.length, null)
     if (h == 0L) return null
     Pdfium.close(handle)
-    return ReaderDocument(h, r, sizes, known, thumbs, watermark, rights, licenseId, docKey, path).also { it.signatureCount = signatureCount }
+    return ReaderDocument(h, r, sizes, known, thumbs, watermark, rights, licenseId, docKey, path, isStale).also { it.signatureCount = signatureCount }
   }
 
   companion object {
@@ -138,6 +140,11 @@ class ReaderDocument private constructor(
       val bookId = (source["bookId"] as? String)?.let(BookId::check)
       val uri = source["uri"] as? String
       val base64 = source["base64"] as? String
+      @Suppress("UNCHECKED_CAST")
+      val headers = (source["headers"] as? Map<String, String>) ?: emptyMap()
+      val cache = (source["cache"] as? String)?.takeIf { it == "session" || it == "persistent" }
+      var cachedPath: String? = null
+      var isStale = false
       var license: org.json.JSONObject? = null
       val range: RangeSource? = when {
         bookId != null -> {
@@ -155,7 +162,17 @@ class ReaderDocument private constructor(
           }
           SealedRangeSource(c, license, cacheDir)
         }
-        uri != null && uri.startsWith("http") -> HttpRangeSource(uri)
+        uri != null && uri.startsWith("http") -> {
+          if (cache != null) {
+            val maxAge = (source["maxAgeMs"] as? Number)?.toDouble()
+            val r = PdfCache.of(cacheDir).ensure(uri, headers, cache, maxAge, source["cacheKey"] as? String)
+            cachedPath = r.path
+            isStale = r.isStale
+            null
+          } else {
+            HttpRangeSource(uri, headers)
+          }
+        }
         uri != null && uri.startsWith("content://") -> {
           val r = resolver ?: throw IllegalStateException("No ContentResolver for a content:// source")
           ContentRangeSource(r, android.net.Uri.parse(uri))
@@ -173,8 +190,11 @@ class ReaderDocument private constructor(
         else -> throw IllegalArgumentException("source needs a bookId, a uri, or base64")
       }
       val password = source["password"] as? String
+      // A ranged source opens from its bytes; a local file or a cached remote
+      // copy opens from its path.
+      val localPath = cachedPath ?: uri?.removePrefix("file://")
       val handle = if (range != null) Pdfium.openSource(range, range.length, password)
-        else Pdfium.openPath(uri!!.removePrefix("file://"), password)
+        else Pdfium.openPath(localPath!!, password)
       if (handle == 0L) {
         range?.close()
         val err = Pdfium.lastError()
@@ -206,7 +226,7 @@ class ReaderDocument private constructor(
         range is DataRangeSource -> "data:" + range.contentKey.take(32)
         else -> "file:" + SecureClient.sha256Hex(uri!!.toByteArray()).take(32)
       }
-      val path = uri?.takeIf { !it.startsWith("http") && !it.startsWith("content://") }?.removePrefix("file://")
+      val path = cachedPath ?: uri?.takeIf { !it.startsWith("http") && !it.startsWith("content://") }?.removePrefix("file://")
       // A file: every size now (a few ms for 1,000 pages). Over ranges, each
       // page's size is in that page's dictionary, and in many PDFs these sit
       // between the pages' images: reading them all would fetch one range per
@@ -225,7 +245,7 @@ class ReaderDocument private constructor(
         sizes = FloatArray(n * 2) { if (it % 2 == 0) w else h }
         if (n > 0 && (first.getOrNull(0) ?: 0f) > 0f) known.set(0)
       }
-      return ReaderDocument(handle, range, sizes, known, thumbs, license?.optString("watermark") ?: "", rights, license?.optString("licenseId"), docKey, path)
+      return ReaderDocument(handle, range, sizes, known, thumbs, license?.optString("watermark") ?: "", rights, license?.optString("licenseId"), docKey, path, isStale)
     }
   }
 }

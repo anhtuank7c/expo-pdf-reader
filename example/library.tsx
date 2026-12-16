@@ -166,6 +166,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // A password-protected PDF (test hooks only): no password in the source, so
       // the reader prompts — the password is "test".
       ...(TEST_HOOKS ? [{ id: 'demo:locked', title: 'Protected sample (password: test)', source: { asset: require('./assets/locked.pdf') }, kind: 'file' as const, bytes: 1100, modifiedAt: 0 }] : []),
+      // A remote PDF kept on disk for offline reading (test hooks only, needs the
+      // plain-books server): exercises `source: { uri, cache: 'persistent' }`.
+      // Open it once online, then turn off the network and reopen — `onLoad`
+      // reports `isStale`. The first plain book stands in for a real URL.
+      ...(TEST_HOOKS && plainBooks[0]
+        ? [{ id: `demo:cached:${plainBooks[0].id}`, title: `Remote, cached offline: ${plainBooks[0].name}`, source: { uri: `${SERVER}/books/${plainBooks[0].id}`, cache: 'persistent' } as PdfSource, kind: 'file' as const, bytes: plainBooks[0].bytes, modifiedAt: 0 }]
+        : []),
       ...files.map((f) => ({ id: `${f.path}|${f.bytes}|${f.modifiedAt}`, ...nameOf(f.name), source: { uri: f.path }, kind: 'file' as const, bytes: f.bytes, modifiedAt: f.modifiedAt })),
       ...sealed.map((b) => ({ id: `book:${b.id}`, title: b.title, source: { bookId: b.id }, kind: 'sealed' as const, bytes: b.fileSize, modifiedAt: 0 })),
     ];
@@ -178,7 +185,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       same.current.set(b.id, next);
       return next;
     });
-  }, [files, sealed, extra]);
+  }, [files, sealed, extra, plainBooks]);
 
   // Covers and progress, a book at a time: those not looked at yet, and all of them again after reading.
   const [round, setRound] = useState(0);

@@ -39,7 +39,7 @@ public class PdfReaderModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("ExpoPdfReader")
-    Events("onHistoryChange", "onFileProgress")
+    Events("onHistoryChange", "onFileProgress", "onCacheProgress")
     OnStartObserving("onHistoryChange") {
       guard self.historyToken == nil else { return }
       self.historyToken = self.store.history.addListener { [weak self] doc in self?.sendEvent("onHistoryChange", AnnotationStore.shared.history.state(doc)) }
@@ -129,6 +129,25 @@ public class PdfReaderModule: Module {
       self.store.progress(doc).map { ["page": $0.page, "pageCount": $0.pageCount, "readPages": $0.read.cardinality, "updatedAt": Double($0.updatedAt)] }
     }
     AsyncFunction("documentCover") { (source: [String: Any], p: Promise) in self.run(Covers.io, p, "ERR_COVER") { try Covers.info(source) } }
+
+    // Offline cache of whole remote PDFs (PdfCache in src/index.ts).
+    AsyncFunction("cacheDownload") { (source: [String: Any], id: String, p: Promise) in
+      self.run(self.netQueue, p, "ERR_CACHE") {
+        guard let url = source["uri"] as? String, url.hasPrefix("http") else { throw PdfError("cache source needs an http(s) uri") }
+        let headers = (source["headers"] as? [String: String]) ?? [:]
+        let cache = (source["cache"] as? String).flatMap { $0 == "session" || $0 == "persistent" ? $0 : nil } ?? "persistent"
+        let maxAge = (source["maxAgeMs"] as? NSNumber)?.doubleValue
+        return try PdfCache.shared.download(url: url, headers: headers, cache: cache, maxAgeMs: maxAge, cacheKey: source["cacheKey"] as? String, id: id) { loaded, total in
+          self.sendEvent("onCacheProgress", ["id": id, "loaded": loaded, "total": max(total, 0)])
+        }
+      }
+    }
+    Function("cacheCancel") { (id: String) in PdfCache.shared.cancel(id) }
+    AsyncFunction("cacheEvict") { (source: [String: Any]) in
+      guard let url = source["uri"] as? String else { throw PdfError("cache source needs a uri") }
+      PdfCache.shared.evict(url: url, headers: (source["headers"] as? [String: String]) ?? [:], cacheKey: source["cacheKey"] as? String)
+    }
+    Function("cacheClear") { PdfCache.shared.clear() }
     AsyncFunction("annotationsSync") { (p: Promise) in self.run(self.netQueue, p) { try AnnotationSync.sync(client: SyncAdapter(c: try self.client()), store: self.store) } }
     AsyncFunction("annotationsExport") { () -> [String: Any] in
       let d = self.store.dirty()

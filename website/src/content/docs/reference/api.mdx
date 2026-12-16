@@ -11,7 +11,7 @@ The native view that draws the pages. Key props:
 
 | Prop | Type | |
 | --- | --- | --- |
-| `source` | `PdfSource` | `{ uri }` (file or `http(s)`), or `{ bookId }` for a sealed book |
+| `source` | `PdfSource` | `{ uri }` (file, `http(s)` or `content://`), `{ bookId }` (sealed book), `{ base64 }` (in-memory) or `{ asset }` (`require()`). Any source takes `password`; an `http(s)` `{ uri }` also takes `headers`, `cache`, `maxAgeMs` and `cacheKey` (see [Offline cache](#offline-cache)) |
 | `mode` | `'vertical' \| 'horizontal'` | Continuous scroll, or page by page |
 | `snapToPage` | `boolean` | One page at a time in vertical mode |
 | `pageTheme` | `'day' \| 'sepia' \| 'night'` | Page colors (hues kept) |
@@ -22,7 +22,7 @@ The native view that draws the pages. Key props:
 | `detectLinks`, `detectCodes` | `boolean` | Find links / QR and barcodes on the page |
 | `contentInset` | `{ top, bottom }` | Room for floating bars |
 
-Events: `onLoad` (gives `docKey`, page count, rights), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onHistoryChange`.
+Events: `onLoad` (gives `docKey`, page count, rights, and `isStale` when a cached copy was served offline), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onHistoryChange`.
 
 Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSearchHits(hits, current)`, `placeSignature(...)`, `pageForAI(page)`, `print(options?)`, and more.
 
@@ -96,6 +96,26 @@ documentCover(source)          // first page, color, page count, key
 getPreferences(fallback) / setPreferences(prefs)
 setImmersive(on) / systemInsets() / systemNightMode() / setNavigationBar(color, dark)
 localPdfs()                    // PDFs in the app's folders
+```
+
+## Offline cache
+
+A remote PDF is streamed by HTTP ranges by default and nothing is kept. Set `cache` on an `http(s)` `{ uri }` source to keep the whole file on disk for offline reading:
+
+```tsx
+<PdfReaderView source={{ uri, cache: 'persistent', maxAgeMs: 86_400_000, headers: { Authorization } }} />
+```
+
+- `cache`: `'session'` (cleared next launch) or `'persistent'` (kept across launches, excluded from device backups).
+- `maxAgeMs`: revalidate with the server (`ETag` / `Last-Modified`) once the copy is older than this. Offline, the copy is served and `onLoad` reports `isStale: true`.
+- `cacheKey`: a stable id for a signed URL whose query string changes; defaults to a hash of the URL and headers.
+
+`PdfCache` prefetches a document for offline reading (with progress) and manages the stored copies:
+
+```ts
+PdfCache.download(source, { onProgress, signal }) // download the whole file, returns the entry
+PdfCache.evict(source)                            // remove one copy
+PdfCache.clear()                                  // remove all copies
 ```
 
 ## Protected books

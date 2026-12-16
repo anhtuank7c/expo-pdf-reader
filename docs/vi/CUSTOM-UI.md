@@ -27,7 +27,7 @@ Có hai cách để reader mang giao diện và cách hoạt động của app b
 | Bạn muốn | Dùng |
 | --- | --- |
 | Reader như hiện tại, theo màu và ngôn ngữ của app | `Reader` với `palettes`, `icons`, `strings` |
-| Ít công cụ hơn (bỏ ký, bỏ tự cuộn…) | `Reader` với `features` |
+| Ít công cụ hơn (bỏ ký, bỏ tự cuộn...) | `Reader` với `features` |
 | Vài công cụ của riêng bạn (chia sẻ, báo lỗi, từ điển) | `Reader` với `headerActions`, `menuItems`, `tools`, `renderOverlay` |
 | Bố cục khác: thanh, tab hay điều hướng của riêng bạn | `PdfReaderView` và component của bạn, hoặc một bản chép của `src/ui/Reader.tsx` |
 | Chỉ phần trang, trong một phần màn hình | `PdfReaderView` |
@@ -63,7 +63,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | `contents` | bật | Mục lục, bookmark và ghi chú (nút trên thanh, và Bookmarks ở thanh dưới) |
 | `autoScroll` | bật | Tự cuộn ở thanh dưới |
 | `textView` | bật | Chế độ đọc chữ (reflow) trong sheet View |
-| `viewSettings` | bật | Sheet View (màu, bố cục, xoay…) |
+| `viewSettings` | bật | Sheet View (màu, bố cục, xoay...) |
 | `assistant` | **tắt** | Ask AI ở thanh dưới và trên chữ đã chọn. Cần `POST /v1/ai/ask` |
 | `backup` | **tắt** | "Back up notes and bookmarks" trong More. Cần `POST /v1/annotations/sync` |
 
@@ -71,7 +71,7 @@ Khi chỉ còn Read (`annotate` và `sign` đều tắt), hàng tab biến mất
 
 ```tsx
 // Một trình xem đơn giản: trang, tìm kiếm và mục lục
-<Reader features={{ annotate: false, sign: false, autoScroll: false, textView: false }} … />
+<Reader features={{ annotate: false, sign: false, autoScroll: false, textView: false }} ... />
 ```
 
 ## Chữ và ngôn ngữ
@@ -86,7 +86,7 @@ export const vi: Partial<ReaderStrings> = {
   subtitle: (page, count, chapter) => `Trang ${page}/${count}${chapter ? ` · ${chapter}` : ''}`,
   bookmarked: (page) => `Đã đánh dấu trang ${page}`,
   searchPlaceholder: 'Tìm trong tài liệu',
-  // …
+  // ...
 };
 ```
 
@@ -99,8 +99,8 @@ Những chữ không chỉ là nhãn:
 | `pageLabels` | Truyền vào `labels` của `PdfReaderView`: bong bóng và thẻ của minimap, trang bị lỗi (`{page}`, `{count}`, `{percent}`, `{read}`, `{message}`) |
 | `stamp` | Chữ trên con dấu của chữ ký bằng chứng thư (`stampLabels` của `signPdf`; mặc định tiếng Việt trong module) |
 | `signReason`, `signLocation` | Ghi vào chữ ký bằng chứng thư |
-| `linkReason(detail, english)` | Cảnh báo link dựa trên `code` và `params` của nó (`http`, `port`, `lookalike {brand, site}`…) |
-| `error(message, code)` | Lỗi từ module: message là tiếng Anh, còn `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`…) là thứ để dịch |
+| `linkReason(detail, english)` | Cảnh báo link dựa trên `code` và `params` của nó (`http`, `port`, `lookalike {brand, site}`...) |
+| `error(message, code)` | Lỗi từ module: message là tiếng Anh, còn `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`...) là thứ để dịch |
 | `step(s)` | Một bước hoàn tác, hiện sau "Undone:" |
 | `copyTitle(title, kind)` | Tiêu đề của bản đã ký |
 
@@ -137,11 +137,11 @@ Mỗi icon có một tên (`ReaderIconName`). Thay bất kỳ icon nào bằng m
     pen: ({ size, color }) => <PenSvg width={size} height={size} fill={color} />,
     search: <Ionicons name="search" size={22} />,
   }}
-  …
+  ...
 />
 ```
 
-Với màn hình của riêng bạn, bọc nó trong `ReaderIconsProvider` (nhận cả `fallback` cho mọi icon) và vẽ bằng `useReaderIcons().icon(name, size, color)` hoặc `<ReaderIconView name=… />`.
+Với màn hình của riêng bạn, bọc nó trong `ReaderIconsProvider` (nhận cả `fallback` cho mọi icon) và vẽ bằng `useReaderIcons().icon(name, size, color)` hoặc `<ReaderIconView name=... />`.
 
 ## Nút riêng của app
 
@@ -149,7 +149,7 @@ Với màn hình của riêng bạn, bọc nó trong `ReaderIconsProvider` (nh�
 | --- | --- | --- |
 | `headerActions` | Thanh tiêu đề, trước Search | Một icon |
 | `menuItems` | Sheet More, trước Close | Icon, nhãn và một dòng `detail`; sheet đóng trước khi gọi `onPress` |
-| `tools` | Thanh dưới của một tab: `tools={{ read: […], annotate: […] }}` | Icon và nhãn |
+| `tools` | Thanh dưới của một tab: `tools={{ read: [...], annotate: [...] }}` | Icon và nhãn |
 | `renderOverlay` | Trên các trang, dưới các thanh | Bất cứ gì |
 
 ```tsx
@@ -165,7 +165,7 @@ const share: ReaderAction = {
   menuItems={[{ key: 'report', icon: 'error', label: 'Báo lỗi', detail: 'Kèm trang này', onPress: (r) => report(r.docKey, r.page) }]}
   tools={{ read: [{ key: 'dict', icon: 'search', label: 'Từ điển', onPress: (r) => openDictionary(r) }] }}
   renderOverlay={(r) => (r.page === 0 ? <Banner text="Vuốt lên để bắt đầu" /> : null)}
-  …
+  ...
 />
 ```
 
@@ -202,7 +202,7 @@ Không có hai prop này, người đọc tự chọn cả hai trong sheet View 
 
 ## Cài đặt
 
-Lựa chọn của người đọc (chế độ màu, bố cục, cỡ chữ, minimap, xoay…) được giữ trên máy bằng `getPreferences` / `setPreferences`.
+Lựa chọn của người đọc (chế độ màu, bố cục, cỡ chữ, minimap, xoay...) được giữ trên máy bằng `getPreferences` / `setPreferences`.
 
 - `defaults` đặt lựa chọn cho reader mở lần đầu: `defaults={{ theme: 'sepia', mode: 'horizontal' }}`.
 - `persist={false}` chỉ giữ lựa chọn trong lần mở này (máy trưng bày, bản xem trước).
@@ -220,7 +220,7 @@ Lựa chọn của người đọc (chế độ màu, bố cục, cỡ chữ, mi
 | Thanh công cụ trên chữ đã chọn | `onSelectionChange` (cho biết vị trí neo), `highlightSelection(color)` |
 | Ghi chú | `tool="note"`, `onPagePress`, `Annotations.put` |
 | Sheet cho link | `onLinkPress`, `analyzeLink`, `checkLink`, `openTarget` |
-| Chế độ đọc | `<ReflowReader reader={ref} pageCount={…} />` |
+| Chế độ đọc | `<ReflowReader reader={ref} pageCount={...} />` |
 | Nút hoàn tác và làm lại | `Annotations.historyState`, `onHistoryChange`, `undo`, `redo` |
 
 Với bố cục khác xa màn hình có sẵn, hãy chép `src/ui/` vào app và sửa: nó không dùng gì riêng tư.

@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: The exports of expo-pdf-reader — PdfReaderView, Annotations, Signatures, search, links, the assistant, and the ready-made Reader screen.
+description: The exports of expo-pdf-reader, PdfReaderView, Annotations, Signatures, search, links, the assistant, and the ready-made Reader screen.
 ---
 
 Everything is exported from `expo-pdf-reader`, except the ready-made screen, which is in `expo-pdf-reader/ui`. This page is a map; the [guides](/expo-pdf-reader/guides/integration/) have the detail.
@@ -18,7 +18,7 @@ The native view that draws the pages. Key props:
 | `pageDirection` | `'ltr' \| 'rtl'` | Right-to-left for Arabic, Hebrew, Persian |
 | `colors` | `PdfReaderColors` | Minimap, bubble and background colors |
 | `autoScroll` | `boolean` | Read by itself at the reader's pace |
-| `tool` | `'none' \| 'ink' \| 'note' \| …` | The annotation tool in use |
+| `tool` | `'none' \| 'ink' \| 'note' \| ...` | The annotation tool in use |
 | `detectLinks`, `detectCodes` | `boolean` | Find links / QR and barcodes on the page |
 | `contentInset` | `{ top, bottom }` | Room for floating bars |
 
@@ -28,11 +28,11 @@ Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSe
 
 ## Annotations
 
-`Annotations` — highlights, notes, handwriting and bookmarks, kept in SQLite keyed by document.
+`Annotations`, highlights, notes, handwriting and bookmarks, kept in SQLite keyed by document.
 
 ```ts
 Annotations.list(doc, { strokes })      // what's there
-Annotations.put({ doc, page, kind, … }) // add or change
+Annotations.put({ doc, page, kind, ... }) // add or change
 Annotations.remove(id)
 Annotations.toggleBookmark(doc, page, title?)
 Annotations.progress(doc)               // where you left off

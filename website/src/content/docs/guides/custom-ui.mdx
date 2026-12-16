@@ -1,6 +1,6 @@
 ---
 title: Custom UI
-description: How to give the reader your app's look and behavior — colors, words, icons and buttons on the ready screen, or your own screen built around PdfReaderView.
+description: How to give the reader your app's look and behavior, colors, words, icons and buttons on the ready screen, or your own screen built around PdfReaderView.
 ---
 
 There are two ways to give the reader your app's look and behavior: change the ready screen (`expo-pdf-reader/ui`) through its props, or build your own screen around `PdfReaderView`. This document covers both, from a few colors to a screen of your own.
@@ -26,7 +26,7 @@ There are two ways to give the reader your app's look and behavior: change the r
 | You want | Use |
 | --- | --- |
 | The reader as it is, in your colors and language | `Reader` with `palettes`, `icons`, `strings` |
-| Fewer tools (no signing, no auto scroll…) | `Reader` with `features` |
+| Fewer tools (no signing, no auto scroll...) | `Reader` with `features` |
 | A few tools of your own (share, report, a dictionary) | `Reader` with `headerActions`, `menuItems`, `tools`, `renderOverlay` |
 | A different layout: your own bars, tabs or navigation | `PdfReaderView` and your own components, or a copy of `src/ui/Reader.tsx` |
 | Only the pages, in a part of a screen | `PdfReaderView` |
@@ -62,7 +62,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | `contents` | on | Contents, bookmarks and notes (the button, and Bookmarks in the bottom bar) |
 | `autoScroll` | on | Auto scroll in the bottom bar |
 | `textView` | on | The text view (reading mode) in the View sheet |
-| `viewSettings` | on | The View sheet (colors, layout, rotation…) |
+| `viewSettings` | on | The View sheet (colors, layout, rotation...) |
 | `assistant` | **off** | Ask AI in the bottom bar and on selected text. Needs `POST /v1/ai/ask` |
 | `backup` | **off** | "Back up notes and bookmarks" in More. Needs `POST /v1/annotations/sync` |
 
@@ -70,7 +70,7 @@ With only Read left (`annotate` and `sign` off), the row of tabs goes away and t
 
 ```tsx
 // A plain viewer: pages, search and contents
-<Reader features={{ annotate: false, sign: false, autoScroll: false, textView: false }} … />
+<Reader features={{ annotate: false, sign: false, autoScroll: false, textView: false }} ... />
 ```
 
 ## Words and languages
@@ -85,7 +85,7 @@ export const vi: Partial<ReaderStrings> = {
   subtitle: (page, count, chapter) => `Trang ${page}/${count}${chapter ? ` · ${chapter}` : ''}`,
   bookmarked: (page) => `Đã đánh dấu trang ${page}`,
   searchPlaceholder: 'Tìm trong tài liệu',
-  // …
+  // ...
 };
 ```
 
@@ -98,8 +98,8 @@ Words that are not plain labels:
 | `pageLabels` | Passed to `PdfReaderView`'s `labels`: the minimap's bubble and card, a page that failed (`{page}`, `{count}`, `{percent}`, `{read}`, `{message}`) |
 | `stamp` | The words of a certificate signature's stamp (`signPdf`'s `stampLabels`; Vietnamese by default in the module) |
 | `signReason`, `signLocation` | Written into a certificate signature |
-| `linkReason(detail, english)` | A link warning from its `code` and `params` (`http`, `port`, `lookalike {brand, site}`…) |
-| `error(message, code)` | An error from the module: its message is English, its `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`…) is what to translate from |
+| `linkReason(detail, english)` | A link warning from its `code` and `params` (`http`, `port`, `lookalike {brand, site}`...) |
+| `error(message, code)` | An error from the module: its message is English, its `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`...) is what to translate from |
 | `step(s)` | One undo step, as said after "Undone:" |
 | `copyTitle(title, kind)` | The title of a signed copy |
 
@@ -136,11 +136,11 @@ Every icon has a name (`ReaderIconName`). Replace any of them with an element, a
     pen: ({ size, color }) => <PenSvg width={size} height={size} fill={color} />,
     search: <Ionicons name="search" size={22} />,
   }}
-  …
+  ...
 />
 ```
 
-With your own screen, wrap it in `ReaderIconsProvider` (it also takes a `fallback` for every icon) and draw them with `useReaderIcons().icon(name, size, color)` or `<ReaderIconView name=… />`.
+With your own screen, wrap it in `ReaderIconsProvider` (it also takes a `fallback` for every icon) and draw them with `useReaderIcons().icon(name, size, color)` or `<ReaderIconView name=... />`.
 
 ## Your own buttons
 
@@ -148,7 +148,7 @@ With your own screen, wrap it in `ReaderIconsProvider` (it also takes a `fallbac
 | --- | --- | --- |
 | `headerActions` | The title bar, before Search | An icon |
 | `menuItems` | The More sheet, before Close | An icon, a label and a `detail` line; the sheet closes before `onPress` |
-| `tools` | The bottom bar of a tab: `tools={{ read: […], annotate: […] }}` | An icon and a label |
+| `tools` | The bottom bar of a tab: `tools={{ read: [...], annotate: [...] }}` | An icon and a label |
 | `renderOverlay` | Over the pages, under the bars | Anything |
 
 ```tsx
@@ -164,7 +164,7 @@ const share: ReaderAction = {
   menuItems={[{ key: 'report', icon: 'error', label: 'Report a problem', detail: 'With this page', onPress: (r) => report(r.docKey, r.page) }]}
   tools={{ read: [{ key: 'dict', icon: 'search', label: 'Dictionary', onPress: (r) => openDictionary(r) }] }}
   renderOverlay={(r) => (r.page === 0 ? <Banner text="Swipe up to start" /> : null)}
-  …
+  ...
 />
 ```
 
@@ -201,7 +201,7 @@ Without them, the person chooses both in the View sheet (Auto, and on). The rota
 
 ## Settings
 
-The person's choices (look, layout, text size, minimap, rotation…) are kept on the phone with `getPreferences` / `setPreferences`.
+The person's choices (look, layout, text size, minimap, rotation...) are kept on the phone with `getPreferences` / `setPreferences`.
 
 - `defaults` sets the choices of a reader opened for the first time: `defaults={{ theme: 'sepia', mode: 'horizontal' }}`.
 - `persist={false}` keeps them for this time only (a kiosk, a preview).
@@ -219,7 +219,7 @@ The person's choices (look, layout, text size, minimap, rotation…) are kept on
 | A toolbar over selected text | `onSelectionChange` (it gives the anchor), `highlightSelection(color)` |
 | Notes | `tool="note"`, `onPagePress`, `Annotations.put` |
 | A link sheet | `onLinkPress`, `analyzeLink`, `checkLink`, `openTarget` |
-| The reading mode | `<ReflowReader reader={ref} pageCount={…} />` |
+| The reading mode | `<ReflowReader reader={ref} pageCount={...} />` |
 | Undo and redo buttons | `Annotations.historyState`, `onHistoryChange`, `undo`, `redo` |
 
 For a layout far from the ready one, copy `src/ui/` into your app and change it: it uses nothing private.

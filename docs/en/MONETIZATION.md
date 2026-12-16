@@ -4,8 +4,8 @@
 
 Related: [Architecture](ARCHITECTURE.md), [Protected books](PROTECTED-BOOKS.md), [Integration guide](INTEGRATION.md)
 
-How `expo-pdf-reader` stays open source while its two advanced capabilities —
-**DRM** (protected books) and **trusted digital signing** — are offered as a
+How `expo-pdf-reader` stays open source while its two advanced capabilities , 
+**DRM** (protected books) and **trusted digital signing**: are offered as a
 subscription. This page covers the public model and the trust design; the paid
 logic itself lives in a private, unpublished overlay.
 
@@ -21,18 +21,18 @@ logic itself lives in a private, unpublished overlay.
 ## 1. The model: open code, commercial service
 
 The SDK (the npm package, native modules, and reading UI) stays **MIT** and
-free. The **DRM server** (the `server/` workspace) is open source too — anyone
+free. The **DRM server** (the `server/` workspace) is open source too, anyone
 can self-host it to protect their own content. Revenue comes from a **hosted
 service** that only the maintainer runs, and from a small **private overlay**
 that turns that open server into a subscription business:
 
-- The **DRM backend** — the open `server/` workspace — seals books, issues
+- The **DRM backend**: the open `server/` workspace, seals books, issues
   device-bound licenses, and streams encrypted chunks.
-- A **subscription overlay** — a private, unpublished layer (`server/private/`)
-  — issues the entitlement tokens and gates paid features. The open server
+- A **subscription overlay**: a private, unpublished layer (`server/private/`)
+ , issues the entitlement tokens and gates paid features. The open server
   exposes only two neutral hooks (`access`, `extraRoutes`) for it to plug into;
   it carries no subscription code itself.
-- A **signing authority** — a certificate authority (CA) and timestamp service
+- A **signing authority**: a certificate authority (CA) and timestamp service
   (TSA) that issue trusted signing material to subscribers.
 
 You are not selling the code. You are selling access to servers the code talks
@@ -52,7 +52,7 @@ controls**, where removing the client check gains nothing.
   server. A free client can sign with its own certificate (self-signed,
   untrusted); the paid tier issues a certificate that chains to the maintainer's
   CA plus a trusted RFC-3161 timestamp. A patched client still cannot produce a
-  signature that verifies against the maintainer's CA or carries its timestamp —
+  signature that verifies against the maintainer's CA or carries its timestamp , 
   the part enterprises pay for.
 
 The private pieces stay private without hiding the open ones. The DRM server is
@@ -66,15 +66,15 @@ tier to sell.
 
 | Capability | Free (MIT, no server) | Subscription |
 | --- | --- | --- |
-| Render, scroll, zoom, paged/continuous | ✅ | ✅ |
-| Search, text selection, outline, bookmarks, thumbnails | ✅ | ✅ |
-| Annotations: highlights, notes, ink, undo/redo | ✅ | ✅ |
-| Reading progress, link safety checks | ✅ | ✅ |
-| Printing | ✅ | ✅ |
-| Self-signed (untrusted) signature with your own cert | ✅ | ✅ |
-| **Protected books (DRM)** — sealed content, device licenses | — | ✅ `drm` |
-| **Trusted signing** — CA-chained cert + trusted timestamp + LTV | — | ✅ `signing` |
-| Annotation backup, the reading assistant (server features) | — | server-gated |
+| Render, scroll, zoom, paged/continuous | Yes | Yes |
+| Search, text selection, outline, bookmarks, thumbnails | Yes | Yes |
+| Annotations: highlights, notes, ink, undo/redo | Yes | Yes |
+| Reading progress, link safety checks | Yes | Yes |
+| Printing | Yes | Yes |
+| Self-signed (untrusted) signature with your own cert | Yes | Yes |
+| **Protected books (DRM)**: sealed content, device licenses | No | Yes (`drm`) |
+| **Trusted signing**: CA-chained cert + trusted timestamp + LTV | No | Yes (`signing`) |
+| Annotation backup, the reading assistant (server features) | No | server-gated |
 
 A developer who wants none of the paid features self-hosts nothing and ships the
 free SDK against their own content. A developer who wants DRM or trusted signing
@@ -85,7 +85,7 @@ subscribes; their app talks to the maintainer's service.
 An account's subscription grants **features** (`drm`, `signing`) until it
 expires. The server hands the app a short-lived, **device-bound** entitlement
 token, signed with the **same key as a license** (ECDSA P-256, SHA-256 over
-canonical JSON — see [`licenses.js`](../../server/src/licenses.js)). The app
+canonical JSON, see [`licenses.js`](../../server/src/licenses.js)). The app
 verifies it offline against the public key from `GET /v1/license-key` and cannot
 grant itself a feature by editing the stored token.
 
@@ -107,8 +107,8 @@ grant itself a feature by editing the stored token.
 
 This is **separate** from a book *grant* (`db.entitlements`, which books an
 account owns). A grant says *what you own*; the subscription says *which paid
-machinery you may use at all*. A free account still gets a signed token — with
-`tier: "free"` and every feature `false` — so the client has a definite,
+machinery you may use at all*. A free account still gets a signed token, with
+`tier: "free"` and every feature `false`, so the client has a definite,
 offline answer rather than guessing.
 
 The token is a short **lease** (default 7 days), re-fetched online like a
@@ -117,7 +117,7 @@ reachable its answer is authoritative, so a cancelled or downgraded account
 loses its features at the next check.
 
 **Offline grace.** A hard cliff at the lease would punish a paying subscriber on
-a trip or behind a flaky network — lose signing the moment a 7-day lease lapses
+a trip or behind a flaky network, lose signing the moment a 7-day lease lapses
 offline. So the token carries `graceUntil`: how long the app keeps honouring a
 cached token *once the server is unreachable* and the lease has passed. It is
 bounded (`SUBSCRIPTION_GRACE_MS`, default 14 days) and **never runs past
@@ -126,7 +126,7 @@ for, and a free token gets none (`graceUntil === expiresAt`). Grace only applies
 to the unreachable-server fallback: a reachable server that returns a downgraded
 (or free) token overrides the cache at once. So with the defaults a subscriber
 can be offline up to ~21 days before features drop, while a cancelled open-ended
-subscription stops working within that same window even fully offline — the
+subscription stops working within that same window even fully offline, the
 knob trades revocation latency against offline tolerance.
 
 ## 5. Enforcement
@@ -135,7 +135,7 @@ knob trades revocation latency against offline tolerance.
   action)` hook before issuing a book license or streaming chunks; by default it
   allows everything (open DRM for self-hosters). The private overlay supplies a
   gate that, in `require` mode, refuses an account without an active `drm`
-  feature (`403 subscription_required`). No client change can bypass it — there
+  feature (`403 subscription_required`). No client change can bypass it, there
   is no content and no key without the server.
 - **Trusted signing** is enforced by *withholding the trust anchor*: the CA will
   only issue a signing certificate, and the TSA a timestamp, to an account whose
@@ -159,10 +159,10 @@ a live RFC-3161 timestamp, and the embedded validation material. **pyHanko**
 the signature as `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>, UNTOUCHED`
 over the entire file; its long-term-validation path passes the document offline
 (`PADES_LT`) using the embedded CRL for hard-fail revocation, and the archival
-form (`PADES_LTA` — a document timestamp over the signature and its Document
+form (`PADES_LTA`, a document timestamp over the signature and its Document
 Security Store, renewable into a chain of overlapping timestamps) reports
 `EXTENDED_WITH_LTA_UPDATES` with the timestamp intact, valid and trusted.
-`openssl` independently confirms the leaf→intermediate→root path, the CRL's
+`openssl` independently confirms the leaf to intermediate to root path, the CRL's
 signature and freshness, and the timestamp certificate's sole critical
 `id-kp-timeStamping` usage. In short, the signatures verify in standards-based
-third-party tools — offline, and for the long term.
+third-party tools, offline, and for the long term.

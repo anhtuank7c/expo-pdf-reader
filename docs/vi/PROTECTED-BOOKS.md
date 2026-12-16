@@ -36,7 +36,7 @@ Link tới một file PDF, hay một token phiên, rất dễ bị chia sẻ. Th
 | Dò mật khẩu | Sai 5 lần với một email (30 lần từ một địa chỉ) trong 15 phút thì phải chờ; email có tài khoản hay không đều tốn cùng thời gian và nhận cùng câu trả lời |
 | Máy dùng chung, bản sao lưu | Giấy phép lưu trên máy được tách theo người dùng, nên người đăng nhập sau không đọc offline bằng giấy phép của người trước; mật khẩu kiểm khi offline dùng PBKDF2-HMAC-SHA-256 (310 000 vòng); trên iOS dữ liệu của thiết bị không đi vào bản sao lưu, và app mẫu tắt sao lưu trên Android (`allowBackup: false`) |
 | Chia sẻ tài khoản | Tối đa 3 thiết bị mỗi tài khoản; mỗi thiết bị và sách chỉ một giấy phép còn hiệu lực |
-| Cào cả cuốn sách | Giới hạn tốc độ theo người dùng (gộp mọi thiết bị, nên đăng ký lại không được hạn mức mới), và hạn mức mỗi ngày bằng 3 × số chunk của sách cho mỗi người |
+| Cào cả cuốn sách | Giới hạn tốc độ theo người dùng (gộp mọi thiết bị, nên đăng ký lại không được hạn mức mới), và hạn mức mỗi ngày bằng 3 x số chunk của sách cho mỗi người |
 | Chụp và quay màn hình | `FLAG_SECURE` trên Android, secure container trên iOS (bao cả trang lẫn các view của reader: Text view, sheet, câu trả lời), khi giấy phép không cho phép |
 | Ảnh chụp màn hình bị lộ | Một dấu vết ẩn truy ngược được về giấy phép |
 | Root, giả lập, framework hook, app bị ký lại | Key attestation và Play Integrity / App Attest khi đăng ký; tín hiệu toàn vẹn gửi kèm mỗi lần kiểm giấy phép |
@@ -101,7 +101,7 @@ Mỗi lúc chỉ có một yêu cầu giấy phép: giấy phép mới thu hồi
 | --- | --- |
 | Chunk | 256 KiB của file PDF |
 | Mã hoá | AES-256-GCM, tag 16 byte (một chunk niêm phong là 256 KiB + 16) |
-| Nonce | Tiền tố 4 byte của sách ‖ số thứ tự chunk (8 byte) |
+| Nonce | Tiền tố 4 byte của sách || số thứ tự chunk (8 byte) |
 | Dữ liệu xác thực | `"<bookId>:<index>"`: chunk không chuyển được sang vị trí khác hay sách khác |
 | Yêu cầu | `GET /v1/books/:id/chunks?from&count`, tối đa 8 chunk mỗi lần; module xin 4 chunk một lần |
 | Giao khoá | `keystore-import`: một SecureKeyWrapper được Keystore nhập vào, app chỉ giữ một handle. `rsa-oaep`: mở bọc trong RAM |
@@ -112,7 +112,7 @@ Trên server, khoá nội dung của mỗi sách lại được bọc bằng m�
 
 | Cái gì | Ở đâu | Bảo vệ |
 | --- | --- | --- |
-| Chunk niêm phong | `cacheDir/expo-pdf-reader/books/<bookId>.sealed`, tại vị trí `index × cỡ niêm phong` | Vẫn là bản mã: cache được mã hoá mà không tốn gì thêm |
+| Chunk niêm phong | `cacheDir/expo-pdf-reader/books/<bookId>.sealed`, tại vị trí `index x cỡ niêm phong` | Vẫn là bản mã: cache được mã hoá mà không tốn gì thêm |
 | Chunk nào đã có | `<bookId>.present` (một bit set) | Lưu khi đóng |
 | Chunk đã giải mã | RAM, tối đa 16 | |
 | Thumbnail | `cacheDir/expo-pdf-reader/thumbs/<docId>/<page>.bin` | AES-256-GCM bằng khoá của sách, số trang nằm trong dữ liệu xác thực |
@@ -131,7 +131,7 @@ Trên server, khoá nội dung của mỗi sách lại được bọc bằng m�
 - Khi `allowScreenshots` là false: `FLAG_SECURE` trên Android; trên iOS reader nằm trong layer của một secure text field (trống trong ảnh chụp và video quay màn hình), và bị che khi màn hình đang được quay hoặc app chạy nền. iOS không có công tắc cho cả cửa sổ, nên chữ của sách do React Native vẽ (Text view, kết quả tìm, câu trả lời của trợ lý, các sheet) cũng được đặt trong một container như vậy: `Reader` tự làm; màn hình tự viết thì bọc các view đó trong `<SecureArea reader={e.reader}>` (`reader` lấy từ `onLoad`).
 - `secureBenchmark` không ghi ảnh trang của sách bảo vệ ra cache, và không ghi log gì về nó.
 - Watermark hiển thị, lấy từ giấy phép, lặp trên mỗi trang với độ mờ thấp.
-- Dấu vết ẩn: 32 bit của `SHA-256("wm:" + licenseId)` và CRC-32 của chúng, vẽ thành các chấm 2 × 2 với alpha 6 trong ô 48 px phủ toàn view. `POST /admin/trace` với ảnh chụp bị lộ trả về giấy phép, người dùng và thiết bị. Một ảnh chụp thật được truy ra với độ tin cậy 129; ảnh cắt nhỏ tới 250 × 330 px vẫn truy được.
+- Dấu vết ẩn: 32 bit của `SHA-256("wm:" + licenseId)` và CRC-32 của chúng, vẽ thành các chấm 2 x 2 với alpha 6 trong ô 48 px phủ toàn view. `POST /admin/trace` với ảnh chụp bị lộ trả về giấy phép, người dùng và thiết bị. Một ảnh chụp thật được truy ra với độ tin cậy 129; ảnh cắt nhỏ tới 250 x 330 px vẫn truy được.
 
 ## 10. Tín hiệu toàn vẹn
 

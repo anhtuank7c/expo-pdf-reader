@@ -32,7 +32,7 @@ Sơ đồ: [`docs/diagrams/svg/vi`](../diagrams/svg/vi), sinh bởi [`build.mjs`
 
 | Tầng | Là gì | Phụ trách |
 | --- | --- | --- |
-| JavaScript | `src/` | Props, sự kiện và ref API của `PdfReaderView`; các hàm độc lập (`Annotations`, `signPdf`, `secureLogin`…); màn hình có sẵn trong `src/ui` |
+| JavaScript | `src/` | Props, sự kiện và ref API của `PdfReaderView`; các hàm độc lập (`Annotations`, `signPdf`, `secureLogin`...); màn hình có sẵn trong `src/ui` |
 | Module native | Kotlin trong `android/`, Swift trong `ios/`, cùng tên file ở hai bên | View, luồng render, nguồn byte và cache, kho ghi chú, ký, client của server bảo mật |
 | PDFium | `pdfreader.cpp` (JNI) và `PdfiumBridge.mm` bọc thư viện dựng sẵn | Phân tích, render, chữ, link, widget của form |
 
@@ -62,7 +62,7 @@ File JavaScript:
 | --- | --- |
 | `src/index.ts` | Các hàm của module, nhóm theo mục đích |
 | `src/PdfReaderView.tsx` | View: props, sự kiện, phương thức ref; màu được đổi bằng `processColor` |
-| `src/types.ts` | `Annotation`, `PageTarget`, `LinkSafety`, `PdfSignature`, `SignOptions`… |
+| `src/types.ts` | `Annotation`, `PageTarget`, `LinkSafety`, `PdfSignature`, `SignOptions`... |
 | `src/search.ts` | `searchDocument`: tìm 8 trang mỗi lần gọi, huỷ được |
 | `src/ReflowReader.tsx` | Chế độ đọc: chữ dàn lại, trang scan hiện dưới dạng ảnh |
 | `src/icons.tsx` | Tên icon, `ReaderIconsProvider` |
@@ -72,7 +72,7 @@ File JavaScript:
 
 Cách đơn giản là cho mỗi trang một view riêng, như một `FlatList` ảnh. Với sách nghìn trang, cách đó tạo hàng nghìn view và bitmap, mỗi cái được React Native dàn bố cục, và một cú fling cấp phát nhanh hơn tốc độ giải phóng.
 
-`PdfReaderView` là một view native tự vẽ mọi trang đang thấy (một Canvas trên Android; các layer GPU trên iOS). Vị trí được giữ theo đơn vị nội dung, tức điểm ảnh ở zoom 1, và phần đang thấy được tính bằng nội dung × zoom − cuộn.
+`PdfReaderView` là một view native tự vẽ mọi trang đang thấy (một Canvas trên Android; các layer GPU trên iOS). Vị trí được giữ theo đơn vị nội dung, tức điểm ảnh ở zoom 1, và phần đang thấy được tính bằng nội dung x zoom - cuộn.
 
 PDFium không an toàn khi dùng từ nhiều luồng. Một luồng duy nhất, `pdf-render`, mở, render rồi đóng tài liệu. Mọi việc khác cần tài liệu (chữ, tìm kiếm, mục lục, link, trang gửi cho trợ lý) chạy trên luồng đó dưới dạng tác vụ điều khiển, trước các lượt render. Tầng native còn giữ một khoá đệ quy quanh mọi lời gọi PDFium, nên hai reader trong cùng app không bao giờ gọi PDFium cùng lúc.
 
@@ -90,9 +90,9 @@ PDFium không an toàn khi dùng từ nhiều luồng. Một luồng duy nhất,
 | Chi tiết | Giá trị | Lý do |
 | --- | --- | --- |
 | Cỡ tile | 512 px | Chữ sắc ở mọi mức zoom mà không cần một bitmap khổng lồ |
-| Độ phân giải tile | Bước 25 % (`floor(zoom × 4) / 4`, tối thiểu 1.25) | Pinch nhẹ vẫn giữ các tile đã có |
+| Độ phân giải tile | Bước 25 % (`floor(zoom x 4) / 4`, tối thiểu 1.25) | Pinch nhẹ vẫn giữ các tile đã có |
 | Zoom tối đa | 6 | |
-| Cache trang | heap / 8, trong khoảng 24–96 MB; tăng tới 1.25 × lượng cần, tối đa heap / 3 | Tính 4 byte mỗi điểm ảnh, kể cả bitmap hardware |
+| Cache trang | heap / 8, trong khoảng 24-96 MB; tăng tới 1.25 x lượng cần, tối đa heap / 3 | Tính 4 byte mỗi điểm ảnh, kể cả bitmap hardware |
 | Prefetch | Chỉ lấp phần trống của cache | Đẩy trang đang thấy ra để lấy chỗ cho trang chưa thấy làm trang nhấp nháy |
 | Thumbnail | JPEG 270 px (chất lượng 72) trên đĩa cho mỗi trang đã render; 16 MB trong RAM dạng RGB_565 | Trang đã thấy một lần hiện ngay khi fling quay lại |
 | Lỗi | Thử lại sau 1, 2, 4, 8 s, rồi mỗi 15 s (5 phút sau lỗi 403); `onPageError` một lần; mở lại tài liệu sau 2 lần lỗi không do I/O | Lần đọc lỗi không bao giờ được cache thành trang trắng |
@@ -105,7 +105,7 @@ iOS giữ cùng hàng đợi và key. Giới hạn cache theo bộ nhớ vật l
 
 | Nguồn | PDFium lấy byte thế nào |
 | --- | --- |
-| File (`file://…`) | PDFium tự đọc file (`FPDF_LoadDocument`) |
+| File (`file://...`) | PDFium tự đọc file (`FPDF_LoadDocument`) |
 | URL | `HttpRangeSource`: thăm dò độ dài bằng `Range: bytes=0-0`, rồi đọc chunk 256 KB căn lề, giữ 64 chunk trong RAM (16 MB). Server phải trả lời được yêu cầu theo đoạn |
 | Sách bảo vệ | `SealedRangeSource`: chunk niêm phong được tải theo lô có chữ ký, giữ trên đĩa nguyên dạng, giải mã từng chunk trong RAM ([Sách bảo vệ](PROTECTED-BOOKS.md)) |
 
@@ -128,7 +128,7 @@ Mỗi tài liệu có một khoá, dùng cho ghi chú và tiến độ đọc:
 | `mode="horizontal"` | Mỗi trang một ô rộng bằng view, trang vừa khít; vuốt trái hoặc phải để lật trang |
 
 - `contentInset` chừa chỗ cho thanh của app phía trên trang đầu và dưới trang cuối. Ở chế độ cuộn liên tục, đổi inset sẽ dời vị trí cuộn đúng bằng chừng đó, nên thanh ẩn đi mà trang không xê dịch.
-- Zoom: pinch (1 tới 6 quanh các ngón tay); chạm đúp zoom 2.5× tại chỗ chạm, hoặc về 1×; chạm đúp, giữ rồi kéo để zoom bằng một ngón. Chạm đúp chờ 220 ms xem có lần chạm thứ ba (bookmark) không.
+- Zoom: pinch (1 tới 6 quanh các ngón tay); chạm đúp zoom 2.5x tại chỗ chạm, hoặc về 1x; chạm đúp, giữ rồi kéo để zoom bằng một ngón. Chạm đúp chờ 220 ms xem có lần chạm thứ ba (bookmark) không.
 - Chế độ lật trang: fling từ 500 px/s lật một trang; thả chậm hơn thì dừng ở trang gần hơn.
 - Xoay và đổi kích thước: trước khi dàn lại, view ghi nhớ điểm nào của trang nào đang ở giữa màn hình, rồi đặt lại điểm đó sau khi dàn. Khi đang ở đầu trang, hoặc ở chế độ lật trang, nó giữ cả trang. Có test trên cả hai nền tảng (`RotationTest`, `RotationTests`).
 - `pageDirection="rtl"`: trang ngang chạy từ phải sang trái, minimap sang mép trái, ruy băng bookmark sang góc trên bên trái.
@@ -152,7 +152,7 @@ PDFium cho từng ký tự và khung của nó. `TextPage` giữ chúng cho 12 t
 
 - Chọn chữ: nhấn giữ chọn một từ; tay cầm có tầm với 28 dp và nhắm cao hơn ngón tay 16 dp. Sao chép theo giấy phép (`canCopy`).
 - Tìm kiếm (`searchPages`, bên dưới `searchDocument`): không phân biệt hoa thường; chỉ phân biệt dấu khi câu tìm có dấu, và `đ` là `d`; khoảng trắng và gạch nối cuối dòng gộp thành một dấu cách, nên cụm từ bị ngắt qua hai dòng vẫn tìm được. Tối đa 500 kết quả mỗi trang, 2000 kết quả tổng.
-- Chế độ đọc (`ReflowReader`): `getPageBlocks` gom dòng thành đoạn và tiêu đề (dòng to bằng 1.25 × cỡ chữ thân là tiêu đề). Trang được hiện dưới dạng ảnh khi là trang scan (ít hơn 8 ký tự, hoặc ít chữ trên một ảnh phủ nửa trang) hoặc không đọc được (hơn 4 % ký tự lạ: font không có bảng Unicode, hay gặp với font tiếng Việt cũ).
+- Chế độ đọc (`ReflowReader`): `getPageBlocks` gom dòng thành đoạn và tiêu đề (dòng to bằng 1.25 x cỡ chữ thân là tiêu đề). Trang được hiện dưới dạng ảnh khi là trang scan (ít hơn 8 ký tự, hoặc ít chữ trên một ảnh phủ nửa trang) hoặc không đọc được (hơn 4 % ký tự lạ: font không có bảng Unicode, hay gặp với font tiếng Việt cũ).
 - Trợ lý (`pageForAI`): chữ của trang theo thứ tự đọc, hoặc ảnh JPEG 1100 px với trang scan.
 
 ## 9. Ghi chú, hoàn tác và sao lưu
@@ -207,7 +207,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 `Reader` là một màn hình đọc đầy đủ, chỉ dùng API công khai: thanh tiêu đề, các tab công cụ (Read, Annotate, Fill & Sign), các sheet (mục lục, cài đặt hiển thị, thêm, chữ ký, link), trợ lý, thông báo có nút hoàn tác. Nó là một entry point riêng (`exports` trong `package.json`) để app chỉ dùng `PdfReaderView` không cần các thư viện của nó (Reanimated, Gesture Handler, `expo-screen-orientation`, `expo-status-bar`).
 
 - `features` tắt từng phần; `strings` thay bất kỳ chữ nào; `headerActions`, `menuItems`, `tools` và `renderOverlay` thêm phần của app; `viewRef` cho `PdfReaderView` bên trong. Xem [Tuỳ biến UI](CUSTOM-UI.md).
-- Cài đặt (chế độ màu, bố cục, cỡ chữ, xoay…) được giữ bằng `getPreferences` / `setPreferences`.
+- Cài đặt (chế độ màu, bố cục, cỡ chữ, xoay...) được giữ bằng `getPreferences` / `setPreferences`.
 - Các thanh nổi trên trang; `contentInset` chừa chỗ cho chúng, nên ẩn thanh (chạm, hoặc xoay ngang) không làm trang xê dịch.
 - Sheet giữ nguyên nội dung và kích thước khi đang trượt xuống: một sheet đổi chiều cao lúc đóng từng bị kéo về điểm dừng rồi mới đóng tiếp.
 
@@ -235,7 +235,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 ## 15. Hạn chế đã biết
 
 - Phiên bản 0.x: trước 1.0, một bản minor có thể đổi API (ghi ở mục **Breaking** trong [changelog](../../CHANGELOG.md)).
-- PDF có mật khẩu mở được để đọc và in (truyền `password`, hoặc để trình đọc hỏi), nhưng chưa chú thích hay ký được — luồng ghi thêm từ chối file đã mã hoá.
+- PDF có mật khẩu mở được để đọc và in (truyền `password`, hoặc để trình đọc hỏi), nhưng chưa chú thích hay ký được: luồng ghi thêm từ chối file đã mã hoá.
 - Nguồn URL chỉ giữ chunk trong RAM: không cache đĩa, không prefetch, reader không gửi header.
 - Một khoá PDFium cho cả tiến trình: hai reader render lần lượt. Lượt render đã bắt đầu không huỷ được, và tác vụ điều khiển dài (tìm trên nhiều trang) chạy trước các lượt render đang chờ.
 - Cache trang chỉ tăng, không giảm khi tài liệu còn mở.

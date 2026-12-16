@@ -4,9 +4,9 @@
 
 [![npm](https://img.shields.io/npm/v/expo-pdf-reader)](https://www.npmjs.com/package/expo-pdf-reader) [![CI](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml/badge.svg)](https://github.com/anhtuank7c/expo-pdf-reader/actions/workflows/ci.yml) [![docs](https://img.shields.io/badge/docs-website-b5451f)](https://anhtuank7c.github.io/expo-pdf-reader/) [![license](https://img.shields.io/npm/l/expo-pdf-reader)](LICENSE)
 
-A PDF reader for Expo built for very large books (scans of several hundred MB): PDFium in native code on Android and iOS, tiled rendering, ranged streaming from your server with an encrypted cache, and reading tools — highlights, notes, handwriting, search, signing — that work the same on every Android version.
+A PDF reader for Expo built for very large books (scans of several hundred MB): PDFium in native code on Android and iOS, tiled rendering, ranged streaming from your server with an encrypted cache, and reading tools, highlights, notes, handwriting, search, signing, that work the same on every Android version.
 
-**[Documentation and live demo →](https://anhtuank7c.github.io/expo-pdf-reader/)**
+**[Documentation and live demo](https://anhtuank7c.github.io/expo-pdf-reader/)**
 
 ![expo-pdf-reader at a glance](docs/diagrams/svg/en/0-overview.svg)
 
@@ -14,7 +14,7 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
 - **The same on every phone.** PDFium (Chrome's engine) is in the package, prebuilt, so search, selection and annotations do not depend on the Android version.
 - **For reading, not only viewing.** Highlights, notes, handwriting, bookmarks with undo and sync; accent-insensitive search; a minimap; a reflowed reading mode; auto scroll at the reader's pace.
 - **Signing.** PAdES signatures with a visible stamp, and verification of the signatures already in the file.
-- **Protected books.** Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, a forensic watermark — with a sample server.
+- **Protected books.** Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, a forensic watermark, with a sample server.
 - **A ready screen or your own.** `expo-pdf-reader/ui` is a whole reader; `PdfReaderView` is only the pages.
 
 ## Install
@@ -44,15 +44,15 @@ import { Reader } from 'expo-pdf-reader/ui';
 | | expo-pdf-reader | react-native-better-pdf |
 | --- | --- | --- |
 | Engine | PDFium, in the package, Android and iOS | The platform's: `PdfRenderer` (Android), PDFKit (iOS) |
-| Search, selection, annotations on Android | Every version | Android 15+ (or 12–14 with SDK extension 13) |
+| Search, selection, annotations on Android | Every version | Android 15+ (or 12-14 with SDK extension 13) |
 | Large PDF from a URL | Ranged reads, no full download (how much is read depends on the file's layout) | Downloaded whole first |
 | Annotations | Create, edit, undo, sync | Shown, not editable |
 | Digital signatures | Sign (PAdES) and verify | Not signable |
-| Protected books (DRM) | Yes | – |
+| Protected books (DRM) | Yes | - |
 | Forms, screen readers | Not yet | Yes |
 | Password-protected PDFs | Open and print (the reader prompts) | Yes (Android 15+) |
 | Printing | PDF and images, from a file or in-memory bytes | Loaded document only |
-| App size per Android ABI | Larger (PDFium ≈ 6.6 MB uncompressed) | ≈ 2.1 MB |
+| App size per Android ABI | Larger (PDFium ~6.6 MB uncompressed) | ~2.1 MB |
 
 Every row, with sources: [docs/en/COMPARISON.md](docs/en/COMPARISON.md).
 
@@ -82,23 +82,23 @@ All in `PdfReaderView` (Android), kept on the phone in SQLite and backed up to t
 | Layout | `mode="vertical"`: one continuous scroll through the pages, or with `snapToPage` one page at a time, each page fit to the screen, a swipe up or down turning the page; `mode="horizontal"`: page by page, a swipe left or right. In the paged layouts a release between two pages settles on the nearer one, zoomed pages pan freely, and auto scrolling turns the page when its time is up |
 | Page color | `pageTheme`: `day` as printed, `sepia` warm paper with softer contrast, `night` light text on a dark gray page (colors keep their hue; white becomes dark gray, not black). The example adds Auto: the phone's dark theme, or night from 7 pm to 6 am (`systemNightMode()`) |
 | Full screen | Bars float over the pages: `contentInset={{ top, bottom }}` keeps room for them at the ends, so they hide without the pages moving. `setImmersive(true)` hides the status and navigation bars (a swipe from the edge shows them for a moment); `systemInsets()` gives their heights. `keepAwake` keeps the screen on |
-| Preferences | `getPreferences(defaults)` / `setPreferences(prefs)`: the reader's choices (look, layout, text size…) kept on the phone |
+| Preferences | `getPreferences(defaults)` / `setPreferences(prefs)`: the reader's choices (look, layout, text size...) kept on the phone |
 | Bookmarks | A triple tap anywhere on a page, or a tap on the ribbon in its top corner (an outline until the page is bookmarked; `bookmarkCorner`), bookmarks the page or takes the bookmark off (`onBookmarkToggle`, undoable). A double tap waits 220 ms for a possible third tap before zooming. The example lists the bookmarks (page, chapter, date) from the Bookmarks button, to jump to one or remove it |
-| Reading direction | `pageDirection="rtl"` for Arabic, Hebrew, Persian…: horizontal pages turn right to left, the minimap runs along the left edge (from the right in horizontal mode), the ribbon sits top left. The example keeps the choice per document (View → Page direction) and follows the app's direction (`I18nManager.isRTL`) otherwise; its bars use start/end layout, so they mirror in a right-to-left app |
-| Notes | A note written on the page shows as a small sticky note where it was placed (`noteDisplay="icon"`, the default), so the page stays readable; `noteDisplay="text"` shows a compact card with the start of the note instead. A highlight with a note gets the same small icon at its end. A long press selects text (drag the handles to adjust); the example then offers four highlight colors, Note (highlights it and opens a note on it), Copy (when the license allows) and Ask (the assistant explains it). Notes anywhere on the page come from Annotate → Note. The example writes notes in a card at the top of the screen (the keyboard never covers it), with Done and Cancel in its header, five colors, and delete; a tap outside is Done, an emptied note is deleted, and adding or deleting one can be undone |
+| Reading direction | `pageDirection="rtl"` for Arabic, Hebrew, Persian...: horizontal pages turn right to left, the minimap runs along the left edge (from the right in horizontal mode), the ribbon sits top left. The example keeps the choice per document (View, Page direction) and follows the app's direction (`I18nManager.isRTL`) otherwise; its bars use start/end layout, so they mirror in a right-to-left app |
+| Notes | A note written on the page shows as a small sticky note where it was placed (`noteDisplay="icon"`, the default), so the page stays readable; `noteDisplay="text"` shows a compact card with the start of the note instead. A highlight with a note gets the same small icon at its end. A long press selects text (drag the handles to adjust); the example then offers four highlight colors, Note (highlights it and opens a note on it), Copy (when the license allows) and Ask (the assistant explains it). Notes anywhere on the page come from Annotate, then Note. The example writes notes in a card at the top of the screen (the keyboard never covers it), with Done and Cancel in its header, five colors, and delete; a tap outside is Done, an emptied note is deleted, and adding or deleting one can be undone |
 | Minimap | The whole document on a thin rail along the edge (the bottom in `horizontal` mode), for a sense of the whole reading at a glance: what is read is filled, chapters (the outline) are ticks, bookmarks and notes are dots beside it, search hits are orange ticks, and the thumb is what is on screen (while scrolling, a label beside it gives the page and how far into the book). Drag the thumb, or touch anywhere on the rail, to go anywhere: a card shows the page you will land on (its preview, rendered on demand), its chapter, and how much of the book is read. Sliding the finger away from the rail while dragging slows the scrub to half, then a quarter, for one page at a time in a long book. `minimapAutoHide` (full screen): it shows while scrolling and fades out after. `minimap={false}` hides it |
 | Search | `searchDocument(ref, query, pageCount, { onProgress, signal })` searches a few pages at a time (`searchPages(from, to, query)` underneath): case never matters, accents only if the query has some ("thue" finds "thuế"), a phrase broken over two lines is found. Hits come with their boxes and the words around them; `setSearchHits(hits, current)` marks them on the pages and brings the current one into view |
 | Table of contents | `getOutline()`: the document's outline (title, level, page) |
 | Where you left off | Each document reopens at its last page; pages that stayed on screen count as read (`Annotations.progress`) |
 | Select text | Long press a word, drag the handles; `onSelectionChange` gives the text, its boxes and where to put a toolbar. Copying follows the license (`canCopy`) |
 | Highlights | `highlightSelection(color, note)`; tap one to change its color or note, or delete it |
-| Notes on the page | A yellow card written on the page, which zooms with it (`tool="note"`, then `Annotations.put({ kind: 'note', … })`) |
+| Notes on the page | A yellow card written on the page, which zooms with it (`tool="note"`, then `Annotations.put({ kind: 'note', ... })`) |
 | Handwriting | `tool="ink"`: one finger writes, two fingers scroll and zoom |
 | Bookmarks | `Annotations.toggleBookmark(doc, page)`, a ribbon on the page |
 | Reading mode | `<ReflowReader>`: the text laid out again for the screen, with its size, spacing, serif or not, light, sepia or dark. For PDFs made from Word or InDesign; scans, and pages whose fonts have no Unicode mapping (common with legacy Vietnamese fonts), are shown as images among the text, with their highlights, handwriting and watermark |
 | Undo, redo | `Annotations.undo(doc)` / `redo(doc)`: an annotation added, changed or deleted comes back as it was; handwriting goes back stroke by stroke; `onHistoryChange` says when undo and redo are possible and what they would do. The history lasts while the app runs |
 | Auto scrolling | `autoScroll`: reads by itself at the reader's own pace. Vertical: the pages move up continuously, each page at the time this reader takes to read it; horizontal: the page turns when its time is up (a thin bar counts down). The pace is learned while reading: words per minute for pages with text (a dense page goes slower than a picture), seconds per page for scans; `nudgePace(1.15)` (faster) or `0.87` (slower) tunes it for good. A touch pauses for a moment |
-| Links, numbers, dates, codes | The document's links work (to a page of it, or out); addresses, emails, Vietnamese phone numbers (mobile, landline, 1800/1900) and dates (`13/11/2026`, `2026-11-13`, `ngày 13 tháng 11 năm 2026`) in the text are underlined and open the browser, an email, the dialer (never a direct call) or a new calendar event; QR codes and barcodes printed on the pages are read (ZXing: QR, Data Matrix, PDF417, Aztec, EAN, Code 128…), with VietQR payment codes spelled out (name, bank, account, amount). `onLinkPress`, `getTargets(page)`, `openTarget`; off with `detectLinks` / `detectCodes` |
+| Links, numbers, dates, codes | The document's links work (to a page of it, or out); addresses, emails, Vietnamese phone numbers (mobile, landline, 1800/1900) and dates (`13/11/2026`, `2026-11-13`, `ngày 13 tháng 11 năm 2026`) in the text are underlined and open the browser, an email, the dialer (never a direct call) or a new calendar event; QR codes and barcodes printed on the pages are read (ZXing: QR, Data Matrix, PDF417, Aztec, EAN, Code 128...), with VietQR payment codes spelled out (name, bank, account, amount). `onLinkPress`, `getTargets(page)`, `openTarget`; off with `detectLinks` / `detectCodes` |
 | Backup | `Annotations.sync()` with the sample server (`POST /v1/annotations/sync`: last write wins, deletions as tombstones, pages read anywhere stay read), or `exportChanges` / `importChanges` for your own backend |
 
 Annotations are keyed by document: `book:<id>` for books of the server, `pdf:<permanent file id>` for files, so a signed copy of a file keeps its notes. Positions are normalized to the page (0..1), so they hold on any screen and at any zoom.
@@ -126,12 +126,12 @@ Everything in it can be changed:
 | `features` | Turn parts off: `annotate`, `sign`, `search`, `contents`, `autoScroll`, `textView`, `viewSettings`. `assistant` (Ask AI) and `backup` need a server of yours and are off unless turned on. With only Read left, the tabs row goes away |
 | `strings` | Any of its words (`READER_STRINGS`, English): plain strings, or functions for those with numbers (`` bookmarked: (page) => `Đã đánh dấu trang ${page}` ``). `pageLabels` goes to the page view's `labels`, `stamp` to the signature stamp, `linkReason(detail, english)` words the link warnings, `error(message, code)` the errors |
 | `palettes`, `icons` | Its colors for each look, and any of its icons (see below) |
-| `headerActions`, `menuItems`, `tools` | The app's own buttons: in the title bar, in the More sheet, at the end of a tab's bottom bar (`tools={{ read: […] }}`). Each gets a `ReaderContext`: the page, the page count, the document key, the page view, `say(text)`, `setFullScreen(on)`, `close()` |
+| `headerActions`, `menuItems`, `tools` | The app's own buttons: in the title bar, in the More sheet, at the end of a tab's bottom bar (`tools={{ read: [...] }}`). Each gets a `ReaderContext`: the page, the page count, the document key, the page view, `say(text)`, `setFullScreen(on)`, `close()` |
 | `renderOverlay` | Anything of the app's own over the pages, under the bars, with the same context |
 | `viewRef` | The `PdfReaderView` inside, for all of its API |
 | `defaults`, `persist` | The settings a new reader starts with; `persist={false}` keeps the person's choices for this time only |
 | `rotation`, `landscapeFullScreen` | Fixed by the app (their settings are then hidden) |
-| `onPageChange`, `onReady`, `onClose`, `onOpenFile`, `signIn`, `p12` | What happens around it: a signed copy to open, signing in before the server is asked… |
+| `onPageChange`, `onReady`, `onClose`, `onOpenFile`, `signIn`, `p12` | What happens around it: a signed copy to open, signing in before the server is asked... |
 
 ```tsx
 <Reader
@@ -152,7 +152,7 @@ The screen is one file of the module (`src/ui/Reader.tsx`): for changes beyond t
 
 ## Icons
 
-Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `search`…) and can be replaced, like the icons of expo-morph-menu, by an element, an SVG component, an image (one-color images are tinted), or a function of `{ size, color, active }`. The defaults are Material Community Icons from `@expo/vector-icons` (a peer dependency).
+Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `search`...) and can be replaced, like the icons of expo-morph-menu, by an element, an SVG component, an image (one-color images are tinted), or a function of `{ size, color, active }`. The defaults are Material Community Icons from `@expo/vector-icons` (a peer dependency).
 
 ```tsx
 <ReaderIconsProvider
@@ -161,20 +161,20 @@ Every icon of the reader has a name (`ReaderIconName`: `bookmark`, `pen`, `searc
     pen: ({ size, color }) => <PenSvg width={size} height={size} fill={color} />,
     search: <Ionicons name="search" size={22} />,
   }}
-  // or every icon at once: fallback={({ name, size, color }) => …}
+  // or every icon at once: fallback={({ name, size, color }) => ...}
 >
-  <Reader … />
+  <Reader ... />
 </ReaderIconsProvider>
 ```
 
-`useReaderIcons().icon(name, size, color, active)` and `<ReaderIconView name=… />` draw them in your own bars; `Reader` takes `icons` directly.
+`useReaderIcons().icon(name, size, color, active)` and `<ReaderIconView name=... />` draw them in your own bars; `Reader` takes `icons` directly.
 
 ## Colors and themes
 
 `colors` gives the reader the app's colors: the minimap (`accent` for its thumb and what is read, `track` for the rail), its bubble and card (`bubble`, `bubbleText`), and the room around the pages (`background`). It takes any color React Native takes (`#RRGGBB`, `#RRGGBBAA`, `rgb()`, `hsl()`, a name). Each color left out follows `pageTheme`.
 
 ```tsx
-<PdfReaderView source={…} pageTheme="night" colors={{ accent: '#f0a06a', track: '#ffffff40', bubble: '#2c251d', bubbleText: '#f3ebdd', background: '#16130f' }} />
+<PdfReaderView source={...} pageTheme="night" colors={{ accent: '#f0a06a', track: '#ffffff40', bubble: '#2c251d', bubbleText: '#f3ebdd', background: '#16130f' }} />
 ```
 
 With NativeWind, keep the colors in one place (`tailwind.config.js`) and pass the same values to the reader, so the pages, the bars and the app's own navigation and tab bars match:
@@ -184,7 +184,7 @@ import resolveConfig from 'tailwindcss/resolveConfig';
 import config from './tailwind.config';
 const { colors } = resolveConfig(config).theme;
 
-<PdfReaderView colors={{ accent: colors.brand[500], background: colors.stone[200], bubble: colors.stone[800], bubbleText: colors.white }} … />
+<PdfReaderView colors={{ accent: colors.brand[500], background: colors.stone[200], bubble: colors.stone[800], bubbleText: colors.white }} ... />
 ```
 
 `Reader` takes `palettes`: for each look (`day`, `sepia`, `night`), any of its colors (bars, sheets, text, accent, the minimap). The example builds them from `theme.ts`, the colors of the library, so the reader, the menus and the library share one theme (`READER_PALETTES`).
@@ -201,18 +201,18 @@ const { colors } = resolveConfig(config).theme;
       railBubble: '{page} · {percent}%',
       cardPage: 'Trang {page}/{count}',
       cardRead: 'Đã đọc {percent}% · {read}/{count} trang',
-      scrubHalf: 'Kéo chậm ½',
-      scrubQuarter: 'Kéo chậm ¼',
-      pageRetrying: 'Không tải được trang, đang thử lại…',
+      scrubHalf: 'Kéo chậm 1/2',
+      scrubQuarter: 'Kéo chậm 1/4',
+      pageRetrying: 'Không tải được trang, đang thử lại...',
       pageError: '', // hides the technical message under it
     }}
   />
   ```
 
-- **Link safety**: `analyzeLink` and a target's `safety` give `details` beside `reasons` (English): a `code` per reason (`http`, `port`, `download`, `lookalike`, `shownMismatch`…, see `LinkReason`) and its `params` (`{ port: '8080' }`, `{ brand, site }`…), to put in the app's own words.
-- **The signature stamp**: `signPdf(…, { stampLabels: { signedBy: 'Signed by: {name}', date: 'Date: {date}', reason: 'Reason: {reason}', dateFormat: 'yyyy-MM-dd HH:mm' } })`. Vietnamese by default.
+- **Link safety**: `analyzeLink` and a target's `safety` give `details` beside `reasons` (English): a `code` per reason (`http`, `port`, `download`, `lookalike`, `shownMismatch`..., see `LinkReason`) and its `params` (`{ port: '8080' }`, `{ brand, site }`...), to put in the app's own words.
+- **The signature stamp**: `signPdf(..., { stampLabels: { signedBy: 'Signed by: {name}', date: 'Date: {date}', reason: 'Reason: {reason}', dateFormat: 'yyyy-MM-dd HH:mm' } })`. Vietnamese by default.
 
-Errors keep an English message; their `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`…) is what to translate from.
+Errors keep an English message; their `code` (`ERR_UNSAFE_LINK`, `ERR_OFFLINE`, `ERR_NO_APP`...) is what to translate from.
 
 ## Rotation and full screen
 
@@ -231,7 +231,7 @@ Signing and writing by hand work on files of hundreds of MB: the PDF is read a b
 
 Every link goes through two checks before it opens, whether it is in the text, embedded in the PDF, or in a QR code:
 
-- **On the phone, from its form** (`analyzeLink`). Danger, not opened unless the reader insists: schemes that run code or open apps and files (`javascript:`, `intent:`, `file:`, `content:`, `data:`…, which never open even then), an address hidden behind `user@` (`https://vietcombank.com.vn@203.0.113.7`), a name mixing alphabets (`аpple.com` with a Cyrillic "а"), text on the page showing one domain while the link goes to another, apps and programs to download (`.apk`, `.exe`…), and PDF actions that launch files. Caution: http, a bare IP, punycode, link shorteners and QR redirect services, unusual ports, top-level domains much used for scams, and names that look like a bank, wallet or public service but are not on its domain (`vietcornbank-xacthuc.top`).
+- **On the phone, from its form** (`analyzeLink`). Danger, not opened unless the reader insists: schemes that run code or open apps and files (`javascript:`, `intent:`, `file:`, `content:`, `data:`..., which never open even then), an address hidden behind `user@` (`https://vietcombank.com.vn@203.0.113.7`), a name mixing alphabets (`аpple.com` with a Cyrillic "а"), text on the page showing one domain while the link goes to another, apps and programs to download (`.apk`, `.exe`...), and PDF actions that launch files. Caution: http, a bare IP, punycode, link shorteners and QR redirect services, unusual ports, top-level domains much used for scams, and names that look like a bank, wallet or public service but are not on its domain (`vietcornbank-xacthuc.top`).
 - **On the server** (`checkLink`, `POST /v1/links/check`): the operator's block list (`PUT /admin/links/blocklist`, a domain per line, subdomains included), and Google Safe Browsing (v5) when `GOOGLE_SAFE_BROWSING_KEY` is set. Only 4-byte prefixes of SHA-256 hashes of the link's host and path expressions are sent; the full hashes that come back are compared on the server, so Google never sees the link.
 
 The reader shows where a link really goes before opening it; `openTarget` refuses a dangerous link without `force`.
@@ -248,7 +248,7 @@ The API key stays on the server: the app goes through `POST /v1/ai/ask` of the s
 
 - `<SignaturePad>` draws a signature on a surface of its own (`result()`, `undo()`, `clear()`), or shows a kept one (`shown`).
 - `Signatures.list/save/remove` keep them to be used again (20 at most): on this phone only, encrypted with a key of the Android Keystore, never synced or backed up.
-- `reader.placeSignature(signature)` puts one in the middle of the screen, held: drag it (onto another page too), pull its corner or pinch to resize, × deletes it. With `signatureEditing`, a tap takes hold of one again; `onSignatureEdit` says which.
+- `reader.placeSignature(signature)` puts one in the middle of the screen, held: drag it (onto another page too), pull its corner or pinch to resize, x deletes it. With `signatureEditing`, a tap takes hold of one again; `onSignatureEdit` says which.
 - They are ink annotations (`isSignature`): list them by page, `reader.showAnnotation(id)` goes to one, `Annotations.removeAll(doc, ids)` clears them as one step to undo.
 - `writeInkToPdf(input, output, docKey, ids)` writes those into a copy. `fileOrigin(path)` says afterwards what was written into a copy, on which pages and from which file, and `revertFile(path)` takes it back (deletes the copy, gives the signatures back to move or delete), also after the app was closed, until the copy is marked as sent.
 
@@ -265,7 +265,7 @@ Measured on a tax notice signed 9 times (CAdES, by three signers): all 9 valid, 
 
 **Undoing a signature.** A signed copy is a draft until the app says it was sent (`markSent(path)`): signing and not sending is not consenting yet. Undoing it deletes the copy (overwritten first, so the signed draft does not linger), gives back the handwriting written into it, and returns the file to reopen. Once sent, it cannot be undone here: the other side has the signed copy, and withdrawing consent is a matter for the parties (a notice of withdrawal, a cancelling document), not for a button. Signing again makes a new signature with its own time: a signature cannot be taken out of a file without breaking it. Pass `doc` to `signPdf` to make signing an undo step.
 
-A signature has legal value in Vietnam when its certificate comes from a licensed CA (VNPT, Viettel, FPT, BKAV…). Signing through a provider's remote service (SmartCA, MySign) needs that provider's API and is not included. Timestamps (PAdES-T) are not added yet.
+A signature has legal value in Vietnam when its certificate comes from a licensed CA (VNPT, Viettel, FPT, BKAV...). Signing through a provider's remote service (SmartCA, MySign) needs that provider's API and is not included. Timestamps (PAdES-T) are not added yet.
 
 ### Measured on a Redmi Note 8 Pro
 
@@ -276,11 +276,11 @@ The 455 MB scanned book (1,041 pages) over the secure API, release build:
 | License + Keystore unwrap | 1 + 29 ms | 6 + 22 ms |
 | Open | 190 ms, 2.2 MB downloaded | 33 ms, nothing downloaded |
 | Sizes of all pages | 516 ms | 34 ms |
-| A page at screen width | 143–566 ms | 82–411 ms |
-| A 512 px tile at 4× zoom | 113 ms | 110 ms |
+| A page at screen width | 143-566 ms | 82-411 ms |
+| A 512 px tile at 4x zoom | 113 ms | 110 ms |
 | Chunks | 119 from the network | 77 from disk, 0 from the network |
 
-The reader turning 60 pages of the same book (`pdfreader://read?…&tour=1`): 1,277 frames, 2 janky (0.16%), 99th percentile 9 ms, no missed vsync, no slow bitmap upload; 60 MB native heap and 103 MB graphics memory.
+The reader turning 60 pages of the same book (`pdfreader://read?...&tour=1`): 1,277 frames, 2 janky (0.16%), 99th percentile 9 ms, no missed vsync, no slow bitmap upload; 60 MB native heap and 103 MB graphics memory.
 
 ## Developing
 

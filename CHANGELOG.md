@@ -6,6 +6,8 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ### Added
 
+- Password-protected PDFs: a source now takes an optional `password` (`{ uri, password }`, `{ base64, password }`, `{ asset, password }`) to open an encrypted PDF for reading and printing. When a protected PDF opens without a password or with the wrong one, `onError` fires with `code: 'password'`; the ready-made `Reader` screen catches that and shows a built-in password prompt, reopening the document once a password is entered. (Annotating or signing an encrypted file is still not supported.)
+
 - `content://` sources (Android): a `{ uri: 'content://…' }` source now opens a document from the Storage Access Framework, "Open with…" or a share, read by ranges through its file descriptor (a new `ContentRangeSource`) — no copy to the app's storage first. The provider must give a seekable descriptor, as a file-backed document provider does.
 
 - Bundled asset source: `PdfReaderView` (and `PdfCover`, `documentCover` and the `Reader` screen) now open a `{ asset }` source, passed straight from `require('./doc.pdf')` — for a manual, template or sample shipped in the app, with no download. It is resolved to a file with `expo-asset` before it opens (add `pdf` to `resolver.assetExts` in `metro.config.js`). `expo-asset` joins the peer dependencies.

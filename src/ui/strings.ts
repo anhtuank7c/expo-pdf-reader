@@ -93,6 +93,14 @@ export const READER_STRINGS = {
   tapToNote: 'Tap the page to place a note',
   cancel: 'Cancel',
   done: 'Done',
+
+  /* --- password-protected PDFs ---------------------------------------------------------- */
+  passwordTitle: 'Protected PDF',
+  passwordPrompt: 'This document is password-protected.',
+  passwordWrong: 'Wrong password. Try again.',
+  passwordPlaceholder: 'Password',
+  passwordOpen: 'Open',
+  passwordNeeded: 'A password is needed to open this PDF.',
   nextPageIn: (time: string) => `Next page in ${time}`,
   wordsPerMinute: (n: number) => `${n} words/min`,
   secondsPerPage: (n: number) => `${n} s per page`,

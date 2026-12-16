@@ -16,7 +16,8 @@ export async function resolveSource(source: PdfSource): Promise<PdfSource> {
   if (!isAssetSource(source)) return source;
   const asset = Asset.fromModule(source.asset);
   if (!asset.localUri) await asset.downloadAsync();
-  return { uri: asset.localUri ?? asset.uri };
+  const uri = asset.localUri ?? asset.uri;
+  return source.password != null ? { uri, password: source.password } : { uri };
 }
 
 const keyOf = (source: PdfSource): string | null => (isAssetSource(source) ? `asset:${JSON.stringify(source.asset)}` : null);

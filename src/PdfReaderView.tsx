@@ -15,22 +15,27 @@ export type PdfSource =
    * A file path, an http(s) URL served with Range support, or (Android) a
    * `content://` document from the Storage Access Framework, "Open with…" or a
    * share. A `content://` provider must give a seekable file descriptor.
+   *
+   * `password` opens a password-protected PDF. When a protected PDF opens
+   * without one (or with the wrong one), `onError` fires with `code: 'password'`
+   * — reopen the source with the password filled in. The ready-made `Reader`
+   * screen does this with a built-in prompt.
    */
-  | { uri: string }
+  | { uri: string; password?: string }
   /**
    * A whole PDF held in memory, as base64 (the bytes alone, no `data:` prefix) —
    * for a document the app builds at runtime, such as an in-app bill, receipt or
    * report, with nothing written to disk. Not a sealed book: always printable and
    * copyable. The same bytes reopen to the same annotation key.
    */
-  | { base64: string }
+  | { base64: string; password?: string }
   /**
    * A PDF bundled in the app, passed straight from `require('./doc.pdf')`. It is
    * resolved to a file with `expo-asset` before it opens, so the app ships a
    * manual or template with no download. (Metro must treat `pdf` as an asset:
    * add it to `resolver.assetExts` in `metro.config.js`.)
    */
-  | { asset: AssetModule };
+  | { asset: AssetModule; password?: string };
 
 /** A rectangle in view points, to place a toolbar or a popover next to it. */
 export type Anchor = { x: number; y: number; width: number; height: number };
@@ -184,7 +189,8 @@ export type PdfReaderViewProps = ViewProps & {
   onLoad?: (event: PdfLoadEvent) => void;
   /** 0-based page under the middle of the view. */
   onPageChange?: (event: { page: number; pageCount: number; readPages: number }) => void;
-  onError?: (event: { message: string }) => void;
+  /** `code` is `'password'` when the document is encrypted and needs a (or a correct) password. */
+  onError?: (event: { message: string; code?: string }) => void;
   /**
    * A page could not be loaded (offline, server down, quota). The reader
    * shows it on the page and retries by itself (1 s, 2 s, 4 s… up to 15 s).

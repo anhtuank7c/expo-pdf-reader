@@ -163,6 +163,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // A PDF bundled in the app (test hooks only): exercises `source: { asset }`
       // from a `require()`, resolved with expo-asset before it opens.
       ...(TEST_HOOKS ? [{ id: 'demo:bundled-asset', title: 'Bundled sample (asset)', source: { asset: require('./assets/sample.pdf') }, kind: 'file' as const, bytes: 621, modifiedAt: 0 }] : []),
+      // A password-protected PDF (test hooks only): no password in the source, so
+      // the reader prompts — the password is "test".
+      ...(TEST_HOOKS ? [{ id: 'demo:locked', title: 'Protected sample (password: test)', source: { asset: require('./assets/locked.pdf') }, kind: 'file' as const, bytes: 1100, modifiedAt: 0 }] : []),
       ...files.map((f) => ({ id: `${f.path}|${f.bytes}|${f.modifiedAt}`, ...nameOf(f.name), source: { uri: f.path }, kind: 'file' as const, bytes: f.bytes, modifiedAt: f.modifiedAt })),
       ...sealed.map((b) => ({ id: `book:${b.id}`, title: b.title, source: { bookId: b.id }, kind: 'sealed' as const, bytes: b.fileSize, modifiedAt: 0 })),
     ];

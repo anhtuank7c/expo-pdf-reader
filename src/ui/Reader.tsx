@@ -354,6 +354,11 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
   const [page, setPage] = useState(initialPage ?? 0);
   const [count, setCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Password-protected PDFs: the entered password (reopens the source with it),
+  // a prompt when one is needed, and the live input.
+  const [password, setPassword] = useState<string | null>(null);
+  const [pwPrompt, setPwPrompt] = useState<{ wrong: boolean } | null>(null);
+  const [pwInput, setPwInput] = useState('');
   const [info, setInfo] = useState<string[]>([]);
   const [doc, setDoc] = useState<{ key: string; isFile: boolean; signatures: number; allowAI: boolean; canCopy: boolean; canPrint: boolean; reader: number } | null>(null);
   const [section, setSection] = useState<Section>('read');
@@ -1368,7 +1373,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         }}
         labels={T.pageLabels}
         style={StyleSheet.absoluteFill}
-        source={source}
+        source={password != null && !('bookId' in source) ? ({ ...source, password } as typeof source) : source}
         mode={mode}
         snapToPage={mode === 'vertical' && prefs.snap}
         pageDirection={direction}
@@ -1438,6 +1443,13 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           more.onPageChange?.(e.page, e.pageCount);
         }}
         onError={(e) => {
+          // A protected PDF: prompt instead of showing the error (wrong = a
+          // password was already tried).
+          if (e.code === 'password') {
+            setPwPrompt({ wrong: password != null });
+            onReady?.();
+            return;
+          }
           setError(e.message);
           onReady?.();
         }}
@@ -2476,6 +2488,50 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
           onDelete={noteEdit.annotation && (noteEdit.annotation.kind === 'note' || noteEdit.annotation.note) ? deleteNote : undefined}
         />
       )}
+      {pwPrompt && (
+        <View style={styles.pwOverlay}>
+          <View style={[styles.pwCard, { backgroundColor: c.sheet }]}>
+            <Text style={[styles.pwTitle, { color: c.fg }]}>{T.passwordTitle}</Text>
+            <Text style={{ color: pwPrompt.wrong ? c.danger : c.dim }}>{pwPrompt.wrong ? T.passwordWrong : T.passwordPrompt}</Text>
+            <TextInput
+              style={[styles.pwInput, { color: c.fg, borderColor: c.line }]}
+              value={pwInput}
+              onChangeText={setPwInput}
+              placeholder={T.passwordPlaceholder}
+              placeholderTextColor={c.dim}
+              secureTextEntry
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              onSubmitEditing={() => {
+                if (!pwInput) return;
+                setPassword(pwInput);
+                setPwPrompt(null);
+                setError(null);
+              }}
+            />
+            <View style={styles.pwButtons}>
+              <Pressable
+                onPress={() => {
+                  setPwPrompt(null);
+                  setPwInput('');
+                  setError(T.passwordNeeded);
+                }}>
+                <Text style={{ color: c.dim, fontSize: 16, padding: 8 }}>{T.cancel}</Text>
+              </Pressable>
+              <Pressable
+                disabled={!pwInput}
+                onPress={() => {
+                  setPassword(pwInput);
+                  setPwPrompt(null);
+                  setError(null);
+                }}>
+                <Text style={{ color: pwInput ? c.accent : c.dim, fontSize: 16, fontWeight: '700', padding: 8 }}>{T.passwordOpen}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
     </SecureArea>
   );
 }
@@ -2808,6 +2864,12 @@ function makeStyles(c: Palette) {
   return StyleSheet.create({
     screen: { flex: 1 },
     fg: { color: c.fg },
+
+    pwOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+    pwCard: { width: '100%', maxWidth: 380, borderRadius: 16, padding: 20, gap: 12 },
+    pwTitle: { fontSize: 18, fontWeight: '700' },
+    pwInput: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+    pwButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16, marginTop: 4 },
 
     top: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: c.bar, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line, elevation: 3 },
     titleRow: { height: TITLE_ROW, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },

@@ -864,7 +864,11 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       if (renderer !== r) return@open
       if (d == null) {
         settle(false)
-        onError(mapOf("message" to (error?.message ?: "Could not open the document")))
+        if (error is PdfPasswordException) {
+          onError(mapOf("message" to (error.message ?: "This PDF needs a password"), "code" to "password"))
+        } else {
+          onError(mapOf("message" to (error?.message ?: "Could not open the document")))
+        }
         return@open
       }
       doc = d

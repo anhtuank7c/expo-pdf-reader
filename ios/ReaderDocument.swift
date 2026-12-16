@@ -108,8 +108,8 @@ final class ReaderDocument {
     return d
   }
 
-  static func open(_ s: RangeSource) -> PdfiumDocument? {
-    PdfiumDocument.openLength(s.length, password: nil) { pos, buf, n in s.readAt(pos, buf, Int(n)) }
+  static func open(_ s: RangeSource, _ password: String? = nil) -> PdfiumDocument? {
+    PdfiumDocument.openLength(s.length, password: password) { pos, buf, n in s.readAt(pos, buf, Int(n)) }
   }
 
   static func open(_ source: [String: Any]) throws -> ReaderDocument {
@@ -134,11 +134,16 @@ final class ReaderDocument {
       guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !data.isEmpty else { throw PdfError("source base64 is not valid PDF bytes") }
       range = DataRangeSource(data)
     } else { throw PdfError("source needs a bookId, a uri, or base64") }
+    let password = source["password"] as? String
     let path = range == nil ? plainPath(uri ?? "") : nil
-    guard let pdf = range.map({ open($0) }) ?? PdfiumDocument.openPath(path ?? "", password: nil) else {
+    guard let pdf = range.map({ open($0, password) }) ?? PdfiumDocument.openPath(path ?? "", password: password) else {
       let e = range?.lastError.get
+      let needsPassword = e == nil && PdfiumDocument.lastError() == 4
       range?.close()
-      throw e ?? PdfError("PDFium could not open the document (error \(PdfiumDocument.lastError()))")
+      if let e = e { throw e }
+      throw needsPassword
+        ? PdfError("This PDF needs a password", code: "password")
+        : PdfError("PDFium could not open the document (error \(PdfiumDocument.lastError()))")
     }
     let sizes: [CGSize]
     let known: [Bool]

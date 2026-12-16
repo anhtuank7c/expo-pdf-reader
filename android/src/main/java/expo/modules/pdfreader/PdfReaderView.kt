@@ -859,7 +859,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     )
     renderer = r
     val cacheDir = appContext.reactContext?.cacheDir ?: context.cacheDir
-    r.open({ ReaderDocument.open(s, cacheDir).also { it.signatureCount = Pdfium.signatureCount(it.handle) } }) { d, error ->
+    val resolver = context.contentResolver
+    r.open({ ReaderDocument.open(s, cacheDir, resolver).also { it.signatureCount = Pdfium.signatureCount(it.handle) } }) { d, error ->
       if (renderer !== r) return@open
       if (d == null) {
         settle(false)

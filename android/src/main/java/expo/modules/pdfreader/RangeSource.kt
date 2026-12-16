@@ -1,6 +1,10 @@
 package expo.modules.pdfreader
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import java.io.File
+import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -79,6 +83,45 @@ class FileRangeSource(file: File) : RangeSource() {
   }
 
   override fun close() = raf.close()
+}
+
+/**
+ * A `content://` document (from the Storage Access Framework, "Open with…" or a
+ * share), read by ranges through its file descriptor. The provider must give a
+ * seekable descriptor, as document providers backed by a file do.
+ */
+class ContentRangeSource(resolver: ContentResolver, uri: Uri) : RangeSource() {
+  private val pfd: ParcelFileDescriptor =
+    resolver.openFileDescriptor(uri, "r") ?: throw IllegalArgumentException("Cannot open content source: $uri")
+  private val input = FileInputStream(pfd.fileDescriptor)
+  private val channel = input.channel
+  override val length = pfd.statSize.takeIf { it >= 0 } ?: channel.size()
+
+  override fun read(position: Long, dst: ByteBuffer): Int {
+    var pos = position
+    var total = 0
+    while (dst.hasRemaining()) {
+      val n = channel.read(dst, pos)
+      if (n <= 0) break
+      pos += n
+      total += n
+    }
+    requests.incrementAndGet()
+    bytesRead.addAndGet(total.toLong())
+    return total
+  }
+
+  override fun close() {
+    try {
+      channel.close()
+    } finally {
+      try {
+        input.close()
+      } finally {
+        pfd.close()
+      }
+    }
+  }
 }
 
 /**

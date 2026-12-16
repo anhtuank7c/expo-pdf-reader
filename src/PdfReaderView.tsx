@@ -11,7 +11,11 @@ export type AssetModule = number | string;
 export type PdfSource =
   /** A sealed book of the secure server (call `secureLogin` first). */
   | { bookId: string }
-  /** A file path, or an http(s) URL served with Range support. */
+  /**
+   * A file path, an http(s) URL served with Range support, or (Android) a
+   * `content://` document from the Storage Access Framework, "Open with…" or a
+   * share. A `content://` provider must give a seekable file descriptor.
+   */
   | { uri: string }
   /**
    * A whole PDF held in memory, as base64 (the bytes alone, no `data:` prefix) —

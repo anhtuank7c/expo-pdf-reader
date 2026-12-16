@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CoverArt, RATIO } from '../../components/BookCover';
 import { size } from '../../components/Details';
-import { isFinished, isStarted, useLibrary, type Book } from '../../library';
+import { isFinished, isStarted, TEST_HOOKS, useLibrary, type Book } from '../../library';
 import { SERIF, useTheme, type Theme } from '../../theme';
 
 const TITLES: Record<string, string> = { search: 'Find a book', add: 'Add a PDF', stats: 'My reading', developer: 'Developer tools' };
@@ -116,6 +116,20 @@ function Add({ c }: { c: Theme }) {
       setState({ text: `Could not add it: ${e instanceof Error ? e.message : String(e)}`, kind: 'error' });
     }
   };
+  // Test hook: open the picked file in place, without copying. On Android the
+  // picker returns a content:// URI, so this exercises the ContentRangeSource.
+  const pickDirect = async () => {
+    setState(null);
+    try {
+      const r = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: false });
+      if (r.canceled) return;
+      const a = r.assets[0];
+      dismiss({ closeMenu: true });
+      openFile(a.uri, a.name.replace(/\.pdf$/i, '') || 'Document');
+    } catch (e) {
+      setState({ text: `Could not open it: ${e instanceof Error ? e.message : String(e)}`, kind: 'error' });
+    }
+  };
   return (
     <View style={styles.add}>
       <MaterialCommunityIcons name="file-plus-outline" size={72} color={c.accent} />
@@ -123,6 +137,11 @@ function Add({ c }: { c: Theme }) {
       <Pressable disabled={state?.kind === 'busy'} onPress={pick} style={[styles.button, { backgroundColor: c.accent }]}>
         {state?.kind === 'busy' ? <ActivityIndicator color={c.onAccent} /> : <Text style={{ color: c.onAccent, fontSize: 17, fontWeight: '700' }}>Choose a PDF</Text>}
       </Pressable>
+      {TEST_HOOKS && (
+        <Pressable disabled={state?.kind === 'busy'} onPress={pickDirect} style={[styles.button, { backgroundColor: c.chip }]}>
+          <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>Open in place (content://)</Text>
+        </Pressable>
+      )}
       {state && <Text style={{ color: state.kind === 'error' ? '#c62828' : c.dim, textAlign: 'center' }}>{state.text}</Text>}
     </View>
   );

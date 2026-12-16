@@ -172,6 +172,18 @@ await PdfCache.download(
 // later: PdfCache.evict(source) removes one copy, PdfCache.clear() removes all.
 ```
 
+## Accessibility
+
+TalkBack and VoiceOver read the document: each page on screen is a screen-reader element announced as "Page X of Y" followed by the page's text, in document order, and the screen reader's scroll gestures move page by page (VoiceOver announces the page as it changes). It works on every Android version, not only Android 15+.
+
+Set `pageAccessibilityLabel` to change or localise the label; `{page}` and `{pageCount}` are filled in. The ready-made `Reader` passes it from its strings, so translating the strings translates the label.
+
+```tsx
+<PdfReaderView source={{ uri }} pageAccessibilityLabel="Page {page} of {pageCount}" />
+```
+
+Alt text for images inside a page is not exposed (the PDF renderers do not surface it).
+
 ## The ref API
 
 | Group | Methods |

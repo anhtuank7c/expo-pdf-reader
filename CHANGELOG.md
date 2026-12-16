@@ -10,6 +10,8 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 - Request headers for remote sources: an `{ uri }` source now takes `headers` (an `Authorization` token, a cookie, an API key), sent with every request for the document and with cache downloads and revalidations. Their values are never logged.
 
+- Screen-reader access to page text: TalkBack and VoiceOver now read a document. Each on-screen page is an accessibility element announced as "Page X of Y", followed by the page's text, in document order; TalkBack's scroll gestures move page by page, and VoiceOver announces the page on change. A `pageAccessibilityLabel` prop sets the label (`{page}` and `{pageCount}` are filled in; the `Reader` screen localises it through its strings). Works on every Android version, not only Android 15+.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

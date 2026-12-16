@@ -565,6 +565,7 @@ class PdfReaderModule : Module() {
       Prop("autoScroll") { view: PdfReaderView, on: Boolean? -> view.setAutoScroll(on) }
       Prop("detectLinks") { view: PdfReaderView, on: Boolean? -> view.setDetectLinks(on) }
       Prop("detectCodes") { view: PdfReaderView, on: Boolean? -> view.setDetectCodes(on) }
+      Prop("pageAccessibilityLabel") { view: PdfReaderView, label: String? -> view.setPageAccessibilityLabel(label) }
       AsyncFunction("nudgePace") { view: PdfReaderView, factor: Double -> view.nudgePace(factor.toFloat()) }.runOnQueue(Queues.MAIN)
       AsyncFunction("readingPace") { view: PdfReaderView -> view.readingPace() }.runOnQueue(Queues.MAIN)
       AsyncFunction("getTargets") { view: PdfReaderView, page: Int, promise: Promise ->

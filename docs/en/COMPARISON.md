@@ -38,15 +38,15 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **Reading tools** | Minimap with chapters and notes, where you left off, reading mode (reflowed text), auto scroll at your pace | - |
 | **Ready-made screen** | `expo-pdf-reader/ui`: contents, search, annotations, signatures, settings | Viewer and page overlays; the screen is yours |
 | **Printing** | Yes: the reader's More menu and `view.print()` (honoring the license's `canPrint`), plus `printPdf(source)` and `printImage(source)` for a file path or in-memory bytes (`{ base64 }` / `{ data }`), a PDF or a QR/barcode the app builds, nothing on disk | Yes: `view.print()` prints the loaded document (protected and `content://` included); no standalone or image printing (uses `expo-print` / `react-native-print` for files) |
-| **Screen readers** | No (page text is not exposed yet) | VoiceOver, TalkBack (Android 15+ for page text) |
+| **Screen readers** | VoiceOver and TalkBack read each page's text, announced as "Page X of Y", on every version | VoiceOver, TalkBack (Android 15+ for page text) |
 | **Sandboxing untrusted PDFs** | In-process (PDFium, as in Chrome but without its sandbox) | In-process |
 
 ## Which one to choose
 
-**react-native-better-pdf** when the app shows ordinary documents (invoices, forms, manuals) that the user has on the phone or downloads whole, mostly on recent Android versions: forms, passwords and screen readers are there, the app stays small, and the platform's engine gets the platform's updates.
+**react-native-better-pdf** when the app shows ordinary documents (invoices, forms, manuals) that the user has on the phone or downloads whole, mostly on recent Android versions: form filling is there, the app stays small, and the platform's engine gets the platform's updates.
 
 **expo-pdf-reader** when the documents are large (scanned books of hundreds of MB), come from your server, must be protected, or are read rather than glanced at: it reads them by ranges instead of downloading them whole, behaves the same on every Android version, lets the reader highlight, write and sign, and keeps the book encrypted at rest. It also prints a PDF or a QR/barcode the app builds in memory, for receipts and in-app bills, with nothing written to disk.
 
 ## Not done yet in expo-pdf-reader
 
-Annotating or signing a password-protected PDF (it opens for reading and printing), filling forms, screen reader access to the page text, facing pages. They are on the list; see [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).
+Annotating or signing a password-protected PDF (it opens for reading and printing), filling forms, facing pages. They are on the list; see [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).

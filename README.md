@@ -49,7 +49,8 @@ import { Reader } from 'expo-pdf-reader/ui';
 | Annotations | Create, edit, undo, sync | Shown, not editable |
 | Digital signatures | Sign (PAdES) and verify | Not signable |
 | Protected books (DRM) | Yes | - |
-| Forms, screen readers | Not yet | Yes |
+| Screen readers | VoiceOver and TalkBack, every version | VoiceOver, TalkBack (Android 15+) |
+| Forms | Not yet | Yes |
 | Password-protected PDFs | Open and print (the reader prompts) | Yes (Android 15+) |
 | Printing | PDF and images, from a file or in-memory bytes | Loaded document only |
 | App size per Android ABI | Larger (PDFium ~6.6 MB uncompressed) | ~2.1 MB |

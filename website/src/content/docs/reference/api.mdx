@@ -20,6 +20,7 @@ The native view that draws the pages. Key props:
 | `autoScroll` | `boolean` | Read by itself at the reader's pace |
 | `tool` | `'none' \| 'ink' \| 'note' \| ...` | The annotation tool in use |
 | `detectLinks`, `detectCodes` | `boolean` | Find links / QR and barcodes on the page |
+| `pageAccessibilityLabel` | `string` | Screen-reader label per page (its text is read after it); `{page}` / `{pageCount}` filled in |
 | `contentInset` | `{ top, bottom }` | Room for floating bars |
 
 Events: `onLoad` (gives `docKey`, page count, rights, and `isStale` when a cached copy was served offline), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onHistoryChange`.

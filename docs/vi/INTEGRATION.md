@@ -172,6 +172,18 @@ await PdfCache.download(
 // sau đó: PdfCache.evict(source) xóa một bản, PdfCache.clear() xóa tất cả.
 ```
 
+## Trợ năng
+
+TalkBack và VoiceOver đọc được tài liệu: mỗi trang trên màn hình là một phần tử cho trình đọc màn hình, báo "Trang X trên Y" rồi đến chữ của trang, theo thứ tự tài liệu, và cử chỉ cuộn của trình đọc màn hình chuyển từng trang (VoiceOver báo trang khi đổi). Chạy trên mọi phiên bản Android, không riêng Android 15+.
+
+Đặt `pageAccessibilityLabel` để đổi hoặc bản địa hóa nhãn; `{page}` và `{pageCount}` được điền vào. `Reader` có sẵn truyền nhãn này từ strings của nó, nên dịch strings là dịch luôn nhãn.
+
+```tsx
+<PdfReaderView source={{ uri }} pageAccessibilityLabel="Trang {page} trên {pageCount}" />
+```
+
+Chữ thay thế (alt text) cho ảnh trong trang không được đưa ra (engine PDF cũng không cung cấp).
+
 ## Ref API
 
 | Nhóm | Phương thức |

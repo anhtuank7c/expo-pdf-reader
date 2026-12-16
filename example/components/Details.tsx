@@ -1,11 +1,11 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { printPdf } from 'expo-pdf-reader';
+import { printImage, printPdf } from 'expo-pdf-reader';
 import { useEffect } from 'react';
 import { Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { isFinished, isStarted, readPart, TEST_HOOKS, useLibrary, type Book } from '../library';
+import { DEMO_QR_BASE64, isFinished, isStarted, readPart, TEST_HOOKS, useLibrary, type Book } from '../library';
 import { SERIF, type Theme } from '../theme';
 import { CoverArt, ProgressBar, RATIO } from './BookCover';
 
@@ -63,6 +63,14 @@ export function Details({ c }: { c: Theme }) {
               style={[styles.button, { backgroundColor: c.chip }]}
               onPress={() => printPdf({ base64: (book.source as { base64: string }).base64 }, { jobName: book.title }).catch((e) => Alert.alert('Print failed', String(e)))}>
               <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>Print from memory</Text>
+            </Pressable>
+          )}
+          {TEST_HOOKS && 'base64' in book.source && (
+            // Phase C: print an in-memory image (a QR/barcode the app rendered).
+            <Pressable
+              style={[styles.button, { backgroundColor: c.chip }]}
+              onPress={() => printImage({ base64: DEMO_QR_BASE64 }, { jobName: 'Demo QR' }).catch((e) => Alert.alert('Print failed', String(e)))}>
+              <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>Print QR image</Text>
             </Pressable>
           )}
         </View>

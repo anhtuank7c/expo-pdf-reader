@@ -3,7 +3,7 @@ import { Platform, StatusBar } from 'react-native';
 
 import type { PdfReaderViewRef } from './PdfReaderView';
 import type { PdfSource } from './PdfReaderView';
-import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkSafety, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult } from './types';
+import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkSafety, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult } from './types';
 
 export type SyncResult = {
   sent: number;
@@ -122,6 +122,7 @@ type NativeModule = {
   extendSignature(input: string, output: string): Promise<{ path: string }>;
   verifyPdf(path: string, roots: string[] | null): Promise<PdfSignature[]>;
   printPdf(source: { path?: string; base64?: string }, options: PrintOptions | null): Promise<PrintResult>;
+  printImage(source: { path?: string; base64?: string }, options: PrintOptions | null): Promise<PrintResult>;
   aiAsk(body: object): Promise<AssistantAnswer>;
   analyzeLink(url: string, shown: string | null): LinkSafety;
   checkLink(url: string): Promise<LinkCheck>;
@@ -488,14 +489,24 @@ const toBase64 = (bytes: Uint8Array): string => {
   return out;
 };
 
-/** Normalize a `PrintSource` to what the native side takes: a file path or base64 bytes. */
-const printSource = (source: PrintSource): { path?: string; base64?: string } => {
+/** Normalize a `PrintSource`/`ImageSource` to what the native side takes: a file path or base64 bytes. */
+const printSource = (source: PrintSource | ImageSource): { path?: string; base64?: string } => {
   if (typeof source === 'string') return { path: source.replace(/^file:\/\//, '') };
   if ('base64' in source) return { base64: source.base64 };
   return { base64: toBase64(source.data) };
 };
 
-export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
+/**
+ * Prints an image — a PNG or JPEG — through the system print dialog, scaled to
+ * fit the page. `source` is a file path, or the image held in memory as
+ * `{ base64 }` or `{ data }`: for a QR code, barcode or label the app renders at
+ * runtime, with nothing written to disk. Resolves once the dialog closes;
+ * `completed` is false if the user dismissed it (iOS; on Android the framework
+ * does not report it, so `completed` is true once the dialog is dismissed).
+ */
+export const printImage = (source: ImageSource, options?: PrintOptions) => native.printImage(printSource(source), options ?? null);
+
+export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
 export { searchDocument, type SearchProgress } from './search';
 export { ReaderIconsProvider, ReaderIconView, renderReaderIcon, useReaderIcons, DEFAULT_READER_ICONS, type ReaderIcon, type ReaderIconName, type ReaderIcons, type ReaderIconRenderProps } from './icons';
 export { ReflowReader, type ReflowReaderProps, type ReflowTheme } from './ReflowReader';

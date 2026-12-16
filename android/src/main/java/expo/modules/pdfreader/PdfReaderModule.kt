@@ -492,6 +492,22 @@ class PdfReaderModule : Module() {
       val name = jobName ?: file.name
       activity.runOnUiThread { PdfPrint.print(activity, file, name) { completed -> promise.resolve(mapOf("completed" to completed)) } }
     }
+    AsyncFunction("printImage") { source: Map<String, Any?>, options: Map<String, Any?>?, promise: Promise ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject("ERR_PRINT", "No activity to print from", null)
+      val name = (options?.get("jobName") as? String) ?: "Image"
+      val base64 = source["base64"] as? String
+      val bitmap = try {
+        if (base64 != null) {
+          val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+          android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } else {
+          android.graphics.BitmapFactory.decodeFile((source["path"] as? String ?: "").removePrefix("file://"))
+        }
+      } catch (e: Exception) {
+        null
+      } ?: return@AsyncFunction promise.reject("ERR_PRINT", "source is not a valid image", null)
+      activity.runOnUiThread { PdfPrint.printImage(activity, bitmap, name) { completed -> promise.resolve(mapOf("completed" to completed)) } }
+    }
 
     View(PdfReaderView::class) {
       Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit")

@@ -1,6 +1,7 @@
 package expo.modules.pdfreader
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -33,6 +34,17 @@ object PdfPrint {
   /** Print a PDF held in memory. Call on the UI thread with an Activity context. */
   fun print(context: Context, bytes: ByteArray, jobName: String, done: (Boolean) -> Unit) =
     print(context, jobName, { ByteArrayInputStream(bytes) }, done)
+
+  /**
+   * Print an image, scaled to fit the page. Call on the UI thread with an
+   * Activity context. The framework does not report whether the user confirmed,
+   * so `done(true)` fires once the dialog is dismissed.
+   */
+  fun printImage(context: Context, bitmap: Bitmap, jobName: String, done: (Boolean) -> Unit) {
+    val helper = androidx.print.PrintHelper(context)
+    helper.scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT
+    helper.printBitmap(jobName, bitmap) { done(true) }
+  }
 
   private fun print(context: Context, jobName: String, open: () -> InputStream, done: (Boolean) -> Unit) {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager

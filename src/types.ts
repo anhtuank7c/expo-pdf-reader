@@ -203,6 +203,14 @@ export type PrintOptions = {
  */
 export type PrintSource = string | { base64: string } | { data: Uint8Array };
 
+/**
+ * An image to print: a file path (or a `file://` URL) to a PNG or JPEG, or the
+ * image held in memory as `{ base64 }` or `{ data }`. For a QR code, barcode or
+ * label the app renders in memory. The image is scaled to fit the page, keeping
+ * its aspect ratio.
+ */
+export type ImageSource = string | { base64: string } | { data: Uint8Array };
+
 /** The outcome of a print request: `completed` is false when the user dismissed the dialog without printing. */
 export type PrintResult = { completed: boolean };
 

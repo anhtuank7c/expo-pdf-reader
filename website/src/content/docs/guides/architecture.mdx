@@ -240,5 +240,5 @@ Every link goes through two checks before it opens:
 - The page cache grows but never shrinks while the document is open.
 - After a crash, the chunks of a protected book already on disk are fetched again (which ones are present is saved on close).
 - Android: only `arm64-v8a` and `x86_64`; no 32-bit phones.
-- Signatures: no revocation check, no timestamps (PAdES-T), no remote signing services (SmartCA, MySign).
+- Signatures: the open SDK signs CAdES-BES (no timestamp, no embedded revocation data); the `signing` subscription adds RFC-3161 timestamps and an embedded CRL (PAdES-T/LT/LTA). No remote signing services (SmartCA, MySign), and verification still checks neither revocation nor timestamps.
 - Undo history is in memory: it ends when the app closes (signed copies can still be reverted with `revertFile`).

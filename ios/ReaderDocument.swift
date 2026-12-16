@@ -24,14 +24,16 @@ final class ReaderDocument {
   let rights: [String: Any]
   let licenseId: String?
   let docKey: String
-  /// The local file, when the document is one.
+  /// The local file, when the document is one (or a cached remote copy).
   let path: String?
+  /// True when a cached copy was served because the server could not be reached.
+  let isStale: Bool
   var signatureCount = 0
 
-  private init(pdf: PdfiumDocument, source: RangeSource?, sizes: [CGSize], known: [Bool], thumbs: ThumbnailStore, watermark: String, rights: [String: Any], licenseId: String?, docKey: String, path: String?) {
+  private init(pdf: PdfiumDocument, source: RangeSource?, sizes: [CGSize], known: [Bool], thumbs: ThumbnailStore, watermark: String, rights: [String: Any], licenseId: String?, docKey: String, path: String?, isStale: Bool = false) {
     self.pdf = pdf; self.source = source; self.sizes = sizes; self.known = known; self.allKnown = !known.contains(false); self.pageCount = sizes.count
     self.thumbs = thumbs; self.watermark = watermark
-    self.rights = rights; self.licenseId = licenseId; self.docKey = docKey; self.path = path
+    self.rights = rights; self.licenseId = licenseId; self.docKey = docKey; self.path = path; self.isStale = isStale
   }
 
   func sizeKnown(_ i: Int) -> Bool {
@@ -103,7 +105,7 @@ final class ReaderDocument {
     sizesLock.lock()
     let (sz, kn) = (sizes, known)
     sizesLock.unlock()
-    let d = ReaderDocument(pdf: p, source: s, sizes: sz, known: kn, thumbs: thumbs, watermark: watermark, rights: rights, licenseId: licenseId, docKey: docKey, path: path)
+    let d = ReaderDocument(pdf: p, source: s, sizes: sz, known: kn, thumbs: thumbs, watermark: watermark, rights: rights, licenseId: licenseId, docKey: docKey, path: path, isStale: isStale)
     d.signatureCount = signatureCount
     return d
   }
@@ -116,8 +118,12 @@ final class ReaderDocument {
     let book = source["bookId"] as? String
     if let b = book, !SealedRangeSource.isBookId(b) { throw PdfError("Not a book id") }
     let uri = source["uri"] as? String
+    let headers = (source["headers"] as? [String: String]) ?? [:]
+    let cache = (source["cache"] as? String).flatMap { $0 == "session" || $0 == "persistent" ? $0 : nil }
     var license: [String: Any]?
     var range: RangeSource?
+    var cachedPath: String?
+    var isStale = false
     if let b = book {
       guard let c = SecureClient.shared.get else { throw PdfError("Call secureLogin before opening a sealed book") }
       do { license = try c.license(b) } catch let e as SecureClient.HttpError {
@@ -129,13 +135,22 @@ final class ReaderDocument {
       }
       range = try SealedRangeSource(c, license ?? [:])
     } else if let u = uri {
-      if u.hasPrefix("http") { range = try HttpRangeSource(url: u) }
+      if u.hasPrefix("http") {
+        if let cache = cache {
+          let maxAge = (source["maxAgeMs"] as? NSNumber)?.doubleValue
+          let r = try PdfCache.shared.ensure(url: u, headers: headers, cache: cache, maxAgeMs: maxAge, cacheKey: source["cacheKey"] as? String)
+          cachedPath = r.path
+          isStale = r.isStale
+        } else {
+          range = try HttpRangeSource(url: u, headers: headers)
+        }
+      }
     } else if let b64 = source["base64"] as? String {
       guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !data.isEmpty else { throw PdfError("source base64 is not valid PDF bytes") }
       range = DataRangeSource(data)
     } else { throw PdfError("source needs a bookId, a uri, or base64") }
     let password = source["password"] as? String
-    let path = range == nil ? plainPath(uri ?? "") : nil
+    let path = range != nil ? nil : (cachedPath ?? plainPath(uri ?? ""))
     guard let pdf = range.map({ open($0, password) }) ?? PdfiumDocument.openPath(path ?? "", password: password) else {
       let e = range?.lastError.get
       let needsPassword = e == nil && PdfiumDocument.lastError() == 4
@@ -161,7 +176,9 @@ final class ReaderDocument {
       sizes = Array(repeating: s0, count: n)
       known = (0..<n).map { $0 == 0 && first.count == 2 && first[0] > 0 }
     }
-    let name = path ?? uri ?? ""
+    // A cached remote copy keys its thumbnails on the URL, not the cache file,
+    // so they survive the file being re-downloaded.
+    let name = cachedPath != nil ? (uri ?? "") : (path ?? uri ?? "")
     let contentKey = (range as? DataRangeSource)?.contentKey
     let thumbs = (range as? SealedRangeSource).map { ThumbnailStore(SealedRangeSource.safe(book ?? ""), $0.key) } ?? ThumbnailStore(String((contentKey ?? sha256Hex(thumbKey(name))).prefix(16)), nil)
     var rights: [String: Any] = [:]
@@ -173,7 +190,7 @@ final class ReaderDocument {
     let key = book.map { "book:\($0)" }
       ?? (!id.isEmpty ? "pdf:" + id.map { String(format: "%02x", $0) }.joined()
         : contentKey.map { "data:" + $0.prefix(32) } ?? "file:" + sha256Hex(StoredPath.pack(name)).prefix(32))
-    return ReaderDocument(pdf: pdf, source: range, sizes: sizes, known: known, thumbs: thumbs, watermark: license?["watermark"] as? String ?? "", rights: rights, licenseId: license?["licenseId"] as? String, docKey: key, path: path)
+    return ReaderDocument(pdf: pdf, source: range, sizes: sizes, known: known, thumbs: thumbs, watermark: license?["watermark"] as? String ?? "", rights: rights, licenseId: license?["licenseId"] as? String, docKey: key, path: path, isStale: isStale)
   }
 
   /// A file written again at the same path has other thumbnails.

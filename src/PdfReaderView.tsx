@@ -8,6 +8,41 @@ import type { Annotation, PageTarget, PdfSignature, PrintOptions, PrintResult, S
 /** A PDF bundled in the app: the result of `require('./doc.pdf')` (a module id), or an asset URI. */
 export type AssetModule = number | string;
 
+/** Where a cached remote PDF is kept: cleared next launch, or across launches. */
+export type CacheMode = 'session' | 'persistent';
+
+/** Options for an http(s) `{ uri }` source: request headers and the offline cache. */
+export type RemoteSourceOptions = {
+  /**
+   * Headers sent with every request for an http(s) source (an `Authorization`
+   * token, a cookie, an API key). Their values are never logged.
+   */
+  headers?: Record<string, string>;
+  /**
+   * Keep a copy of the PDF on disk for offline reading. Opt-in: without it the
+   * reader streams the document by HTTP ranges and stores nothing. `'session'`
+   * copies are cleared the next time the app starts; `'persistent'` copies are
+   * kept across launches (under a folder excluded from device backups; the OS
+   * may still purge it under storage pressure). With `cache` set, the whole
+   * file is downloaded once and read from the copy after, so a large document
+   * is best fetched ahead of time with {@link PdfCache.download} (which reports
+   * progress) rather than on first open.
+   */
+  cache?: CacheMode;
+  /**
+   * Revalidate a cached copy with the server (via `ETag` / `Last-Modified`)
+   * once it is older than this many milliseconds. A `304` keeps the copy; a
+   * `200` replaces it. Offline, the stored copy is served and `onLoad` reports
+   * `isStale`. Omit to never revalidate (the copy is used until evicted).
+   */
+  maxAgeMs?: number;
+  /**
+   * A stable id for the cache entry, for a signed URL whose query string
+   * changes between launches. Defaults to a hash of the URL and headers.
+   */
+  cacheKey?: string;
+};
+
 export type PdfSource =
   /** A sealed book of the secure server (call `secureLogin` first). */
   | { bookId: string }
@@ -20,8 +55,11 @@ export type PdfSource =
    * without one (or with the wrong one), `onError` fires with `code: 'password'`
    * — reopen the source with the password filled in. The ready-made `Reader`
    * screen does this with a built-in prompt.
+   *
+   * For an http(s) URL, `headers`, `cache`, `maxAgeMs` and `cacheKey` tune the
+   * request and the offline cache (see {@link RemoteSourceOptions}).
    */
-  | { uri: string; password?: string }
+  | ({ uri: string; password?: string } & RemoteSourceOptions)
   /**
    * A whole PDF held in memory, as base64 (the bytes alone, no `data:` prefix) —
    * for a document the app builds at runtime, such as an in-app bill, receipt or
@@ -234,6 +272,11 @@ export type PdfLoadEvent = {
   readPages: number;
   /** A local file (it can be signed). */
   isFile: boolean;
+  /**
+   * True when a cached copy was opened because the server could not be reached
+   * (offline). The pages are from the stored copy, which may be out of date.
+   */
+  isStale: boolean;
   /** The number of this reader, for `PdfPageImage` and `SecureArea`. */
   reader: number;
   watermark?: string;

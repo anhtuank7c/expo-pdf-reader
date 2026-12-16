@@ -136,10 +136,41 @@ Các prop chính:
 | Nguồn | Ghi chú |
 | --- | --- |
 | `{ uri: 'file://...' }` | File trên máy: `localPdfs()` liệt kê các file trong thư mục của app; `expo-document-picker` cho các file khác (chép vào app) |
-| `{ uri: 'https://...' }` | Đọc theo đoạn 256 KB: server phải trả lời yêu cầu `Range` với `Content-Range` |
+| `{ uri: 'https://...' }` | Đọc theo đoạn 256 KB: server phải trả lời yêu cầu `Range` với `Content-Range`. Truyền `headers` cho token hoặc cookie, và `cache` để giữ bản sao cho đọc offline (xem bên dưới) |
+| `{ uri: 'content://...' }` | (Android) tài liệu từ Storage Access Framework, "Mở bằng..." hoặc chia sẻ; provider phải cấp mô tả file seek được |
 | `{ bookId }` | Sách bảo vệ của server bạn, sau `secureLogin` ([Sách bảo vệ](PROTECTED-BOOKS.md)) |
+| `{ base64 }` | Toàn bộ PDF giữ trong bộ nhớ (chỉ byte, không tiền tố `data:`): hóa đơn hay biên nhận trong app, không ghi ra đĩa |
+| `{ asset }` | PDF đóng gói bằng `require('./doc.pdf')`, được `expo-asset` giải thành file trước khi mở (thêm `pdf` vào `resolver.assetExts` trong `metro.config.js`) |
 
-PDF có mật khẩu chưa mở được.
+Mọi nguồn nhận `password` cho PDF có mật khẩu. Nếu mở mà không có hoặc sai, `onError` kích hoạt với `code: 'password'`; `Reader` có sẵn khi đó hiện ô nhập mật khẩu.
+
+### Cache offline
+
+Mặc định PDF từ xa được đọc theo đoạn HTTP và không giữ lại gì. Đặt `cache` trên nguồn `{ uri }` để giữ cả file trên đĩa cho đọc offline:
+
+```tsx
+<PdfReaderView source={{ uri: 'https://example.com/manual.pdf', cache: 'persistent', maxAgeMs: 86_400_000 }} />
+```
+
+| Tùy chọn | Ghi chú |
+| --- | --- |
+| `cache: 'session'` | Giữ bản sao cho lần chạy app này; xóa ở lần mở sau |
+| `cache: 'persistent'` | Giữ bản sao qua các lần mở app (loại khỏi backup thiết bị; hệ điều hành vẫn có thể dọn khi thiếu dung lượng) |
+| `maxAgeMs` | Kiểm tra lại với server (`ETag` / `Last-Modified`) khi bản sao cũ hơn ngần này. Offline thì dùng bản sao và `onLoad` báo `isStale: true` |
+| `cacheKey` | Id ổn định cho URL có chữ ký mà query thay đổi; mặc định là hash của URL và headers |
+
+Khi đặt `cache`, cả file được tải ở lần mở đầu, nên hãy tải tài liệu lớn trước bằng `PdfCache.download` (có báo tiến độ) thay vì tải lúc mở:
+
+```ts
+import { PdfCache } from 'expo-pdf-reader';
+
+const controller = new AbortController();
+await PdfCache.download(
+  { uri: 'https://example.com/manual.pdf', cache: 'persistent' },
+  { signal: controller.signal, onProgress: ({ loaded, total }) => setPercent(total ? loaded / total : 0) },
+);
+// sau đó: PdfCache.evict(source) xóa một bản, PdfCache.clear() xóa tất cả.
+```
 
 ## Ref API
 
@@ -157,7 +188,7 @@ PDF có mật khẩu chưa mở được.
 
 | Sự kiện | Khi nào |
 | --- | --- |
-| `onLoad` | Tài liệu đã mở: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile`, `reader` (cho `PdfPageImage` và `SecureArea`) |
+| `onLoad` | Tài liệu đã mở: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile`, `isStale` (bản cache dùng khi offline), `reader` (cho `PdfPageImage` và `SecureArea`) |
 | `onPageChange` | Trang ở giữa màn hình thay đổi |
 | `onError`, `onPageError` | Tài liệu không mở được; một trang bị lỗi (tự thử lại) |
 | `onPagePress` | Chạm hoặc nhấn giữ trên trang, kèm trang và điểm chạm (0..1) |

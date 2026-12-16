@@ -3,7 +3,7 @@ import { Platform, StatusBar } from 'react-native';
 
 import { resolveSource } from './assets';
 import type { PdfReaderViewRef } from './PdfReaderView';
-import type { PdfSource } from './PdfReaderView';
+import type { CacheMode, PdfSource } from './PdfReaderView';
 import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkSafety, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult } from './types';
 
 export type SyncResult = {
@@ -104,6 +104,10 @@ type NativeModule = {
   revertFile(path: string): Promise<string>;
   toggleBookmark(doc: string, page: number, title: string | null): Promise<boolean>;
   documentCover(source: PdfSource): Promise<DocumentCover>;
+  cacheDownload(source: PdfSource, id: string): Promise<CacheEntry>;
+  cacheCancel(id: string): void;
+  cacheEvict(source: PdfSource): Promise<void>;
+  cacheClear(): void;
   readingProgress(doc: string): Promise<ReadingProgress | null>;
   annotationsSync(): Promise<SyncResult>;
   annotationsExport(): Promise<{ annotations: Annotation[]; progress: object[] }>;
@@ -134,6 +138,7 @@ type NativeModule = {
   markSent(path: string): Promise<boolean>;
   addListener(event: 'onHistoryChange', listener: (state: HistoryState) => void): { remove(): void };
   addListener(event: 'onFileProgress', listener: (p: { output: string; done: number }) => void): { remove(): void };
+  addListener(event: 'onCacheProgress', listener: (p: { id: string; loaded: number; total: number }) => void): { remove(): void };
 };
 
 const native = requireNativeModule<NativeModule>('ExpoPdfReader');
@@ -277,6 +282,71 @@ export const markSent = (path: string) => native.markSent(path.replace(/^file:\/
  * only if its license allows it (`allowCover`, or screenshots).
  */
 export const documentCover = async (source: PdfSource) => native.documentCover(await resolveSource(source));
+
+/** A cached remote PDF on disk, from {@link PdfCache.download}. */
+export type CacheEntry = {
+  /** The local file the document was read from (and will be read from offline). */
+  filePath: string;
+  /** Size of the cached file in bytes. */
+  byteSize: number;
+  /** How the copy is kept (see {@link CacheMode}). */
+  cache: CacheMode;
+  /** When the copy was last confirmed with the server (ms since the epoch). */
+  validatedAtMs: number;
+  /** True when the server could not be reached and an existing copy was kept. */
+  isStale: boolean;
+};
+
+/** Progress of a running {@link PdfCache.download}; `total` is 0 when unknown. */
+export type CacheProgress = { loaded: number; total: number };
+
+export type DownloadOptions = {
+  /** Abort the download; the promise rejects with a `cancelled` error. */
+  signal?: AbortSignal;
+  /** Called as bytes arrive, for a progress bar. */
+  onProgress?: (p: CacheProgress) => void;
+};
+
+let cacheDownloadSeq = 0;
+
+/**
+ * The offline cache of whole remote PDFs. A `{ uri }` reader source with
+ * `cache` set fills and reads this cache on its own; these calls prefetch a
+ * document for offline reading (with progress) and manage the stored copies.
+ */
+export const PdfCache = {
+  /**
+   * Download a remote PDF to disk for offline reading, reporting progress.
+   * `source` must be an http(s) `{ uri }` source; its `headers`, `cache`
+   * (default `'persistent'`), `maxAgeMs` and `cacheKey` apply. Resolves with
+   * the cached entry; a later open of the same source reads the copy.
+   */
+  async download(source: PdfSource, options: DownloadOptions = {}): Promise<CacheEntry> {
+    const resolved = await resolveSource(source);
+    if (!('uri' in resolved) || !/^https?:/i.test(resolved.uri)) {
+      throw new Error('PdfCache.download needs an http(s) { uri } source');
+    }
+    const id = `dl-${Date.now()}-${cacheDownloadSeq++}`;
+    const sub = options.onProgress
+      ? native.addListener('onCacheProgress', (p) => {
+          if (p.id === id) options.onProgress!({ loaded: p.loaded, total: p.total });
+        })
+      : null;
+    const onAbort = () => native.cacheCancel(id);
+    options.signal?.addEventListener('abort', onAbort);
+    try {
+      if (options.signal?.aborted) native.cacheCancel(id);
+      return await native.cacheDownload(resolved, id);
+    } finally {
+      sub?.remove();
+      options.signal?.removeEventListener('abort', onAbort);
+    }
+  },
+  /** Remove the cached copy of a source (by its `cacheKey`, else URL and headers). */
+  evict: async (source: PdfSource) => native.cacheEvict(await resolveSource(source)),
+  /** Remove every cached PDF (session and persistent). */
+  clear: () => native.cacheClear(),
+};
 
 /* --- AI assistant ------------------------------------------------------------------ */
 
@@ -534,5 +604,7 @@ export {
   type PdfRights,
   type PdfSource,
   type AssetModule,
+  type CacheMode,
+  type RemoteSourceOptions,
 } from './PdfReaderView';
 export { resolveSource } from './assets';

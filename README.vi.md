@@ -45,7 +45,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | --- | --- | --- |
 | Engine | PDFium, có sẵn trong package, Android và iOS | Của hệ điều hành: `PdfRenderer` (Android), PDFKit (iOS) |
 | Tìm kiếm, chọn chữ, chú thích trên Android | Mọi phiên bản | Android 15+ (hoặc 12-14 có SDK extension 13) |
-| PDF lớn từ URL | Đọc theo đoạn, không tải cả file (lượng đọc tùy cách file được sắp xếp) | Tải cả file trước |
+| PDF lớn từ URL | Đọc theo đoạn, không tải cả file (lượng đọc tùy cách file được sắp xếp); cache offline tùy chọn | Tải cả file trước |
 | Chú thích | Tạo, sửa, hoàn tác, đồng bộ | Chỉ hiển thị |
 | Chữ ký số | Ký (PAdES) và kiểm tra | Không ký được |
 | Sách bảo vệ (DRM) | Có | - |

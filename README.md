@@ -45,7 +45,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | --- | --- | --- |
 | Engine | PDFium, in the package, Android and iOS | The platform's: `PdfRenderer` (Android), PDFKit (iOS) |
 | Search, selection, annotations on Android | Every version | Android 15+ (or 12-14 with SDK extension 13) |
-| Large PDF from a URL | Ranged reads, no full download (how much is read depends on the file's layout) | Downloaded whole first |
+| Large PDF from a URL | Ranged reads, no full download (how much is read depends on the file's layout); optional offline cache | Downloaded whole first |
 | Annotations | Create, edit, undo, sync | Shown, not editable |
 | Digital signatures | Sign (PAdES) and verify | Not signable |
 | Protected books (DRM) | Yes | - |

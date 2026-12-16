@@ -236,7 +236,7 @@ Every link goes through two checks before it opens:
 
 - Version 0.x: until 1.0, a minor version can change the APIs (listed under **Breaking** in the [changelog](../../CHANGELOG.md)).
 - A password-protected PDF opens for reading and printing (pass `password`, or let the reader prompt), but not for annotating or signing: the incremental-update path refuses an encrypted file.
-- A URL source keeps chunks in memory only: no disk cache, no prefetch, no request headers from the reader.
+- A URL source streams by ranges and keeps chunks in memory only unless `cache` is set, which downloads the whole file to disk for offline reading (`PdfCache.download` prefetches with progress); ranges themselves are not persisted. Request headers pass through `headers` on the source.
 - One PDFium lock for the whole process: two reader views render one after the other. A render that has started cannot be cancelled, and long control tasks (a search over many pages) run before the queued renders.
 - The page cache grows but never shrinks while the document is open.
 - After a crash, the chunks of a protected book already on disk are fetched again (which ones are present is saved on close).

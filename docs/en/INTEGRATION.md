@@ -136,10 +136,41 @@ Main props:
 | Source | Notes |
 | --- | --- |
 | `{ uri: 'file://...' }` | A file on the phone: `localPdfs()` lists those in the app's folders; `expo-document-picker` gives others (copy them into the app) |
-| `{ uri: 'https://...' }` | Read by 256 KB ranges: the server must answer `Range` requests with `Content-Range` |
+| `{ uri: 'https://...' }` | Read by 256 KB ranges: the server must answer `Range` requests with `Content-Range`. Pass `headers` for an auth token or cookie, and `cache` to keep a copy for offline reading (see below) |
+| `{ uri: 'content://...' }` | (Android) a document from the Storage Access Framework, "Open with..." or a share; the provider must give a seekable descriptor |
 | `{ bookId }` | A protected book of your server, after `secureLogin` ([Protected books](PROTECTED-BOOKS.md)) |
+| `{ base64 }` | A whole PDF held in memory (bytes only, no `data:` prefix): an in-app bill or receipt, nothing written to disk |
+| `{ asset }` | A PDF bundled with `require('./doc.pdf')`, resolved with `expo-asset` before it opens (add `pdf` to `resolver.assetExts` in `metro.config.js`) |
 
-Password-protected PDFs do not open yet.
+Any source takes `password` for a protected PDF. Opened without one, or with the wrong one, `onError` fires with `code: 'password'`; the built-in `Reader` then shows a prompt.
+
+### Offline cache
+
+By default a remote PDF is streamed by HTTP ranges and nothing is kept. Set `cache` on an `{ uri }` source to keep the whole file on disk for offline reading:
+
+```tsx
+<PdfReaderView source={{ uri: 'https://example.com/manual.pdf', cache: 'persistent', maxAgeMs: 86_400_000 }} />
+```
+
+| Option | Notes |
+| --- | --- |
+| `cache: 'session'` | Keep a copy for this app run; cleared the next launch |
+| `cache: 'persistent'` | Keep a copy across launches (excluded from device backups; the OS may purge it under storage pressure) |
+| `maxAgeMs` | Revalidate with the server (`ETag` / `Last-Modified`) once the copy is older than this. Offline, the copy is served and `onLoad` reports `isStale: true` |
+| `cacheKey` | A stable id for a signed URL whose query string changes; defaults to a hash of the URL and headers |
+
+With `cache` set the whole file is downloaded on first open, so fetch a large document ahead of time with `PdfCache.download` (which reports progress) rather than on open:
+
+```ts
+import { PdfCache } from 'expo-pdf-reader';
+
+const controller = new AbortController();
+await PdfCache.download(
+  { uri: 'https://example.com/manual.pdf', cache: 'persistent' },
+  { signal: controller.signal, onProgress: ({ loaded, total }) => setPercent(total ? loaded / total : 0) },
+);
+// later: PdfCache.evict(source) removes one copy, PdfCache.clear() removes all.
+```
 
 ## The ref API
 
@@ -157,7 +188,7 @@ Password-protected PDFs do not open yet.
 
 | Event | When |
 | --- | --- |
-| `onLoad` | The document is open: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile`, `reader` (for `PdfPageImage` and `SecureArea`) |
+| `onLoad` | The document is open: `pageCount`, `page`, `readPages`, `docKey`, `rights`, `signatureCount`, `isFile`, `isStale` (a cached copy served offline), `reader` (for `PdfPageImage` and `SecureArea`) |
 | `onPageChange` | The page at the centre changed |
 | `onError`, `onPageError` | The document could not open; a page failed (retried by itself) |
 | `onPagePress` | A tap or a long press on a page, with the page and the point (0..1) |

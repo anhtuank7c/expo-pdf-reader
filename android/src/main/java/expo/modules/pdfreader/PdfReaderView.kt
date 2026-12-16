@@ -891,7 +891,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
         mapOf(
           "pageCount" to d.pageCount, "watermark" to d.watermark, "rights" to d.rights,
           "docKey" to d.docKey, "signatureCount" to d.signatureCount, "page" to start,
-          "readPages" to read.cardinality(), "isFile" to (d.path != null), "reader" to number,
+          "readPages" to read.cardinality(), "isFile" to (d.path != null), "isStale" to d.isStale, "reader" to number,
         ),
       )
       if (pages.isNotEmpty()) settle(true)

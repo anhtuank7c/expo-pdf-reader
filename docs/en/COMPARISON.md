@@ -22,7 +22,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **App size** | PDFium: 6.6 MB (`arm64-v8a`) / 6.9 MB (`x86_64`) uncompressed per ABI, plus the module | ~2.1 MB per ABI on Android, 526 KB on iOS (their figures) |
 | **Sources** | File, `http(s)` URL read with `Range` requests, in-memory bytes (`{ base64 }`), a bundled asset (`require()`), (Android) `content://`, sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
 | **Opening a large remote PDF** | Read by ranges, no full download: a 529 MB book opens in 134 ms reading under 1 MB, whatever its layout ([Benchmarks](BENCHMARKS.md)) | After the whole file is downloaded (the 529 MB book: ~111 s) |
-| **Cache** | Encrypted disk cache of ranges for protected books; plain URLs: memory | Downloaded copies, session or persistent, `ETag` / `Last-Modified` revalidation, offline fallback |
+| **Cache** | Opt-in disk cache of whole remote PDFs, session or persistent, `ETag` / `Last-Modified` revalidation, offline fallback with `isStale`, prefetch with progress (`PdfCache.download`); encrypted disk cache of ranges for protected books; by default plain URLs stream by ranges and keep nothing | Downloaded copies, session or persistent, `ETag` / `Last-Modified` revalidation, offline fallback |
 | **Layouts** | Vertical continuous, one page at a time (vertical or horizontal), right to left | Vertical, horizontal, paged, right to left, single page, facing pages (spreads) |
 | **Zoom** | Pinch, double tap, one-finger zoom; 512 px tiles, sharp at 6x | Pinch, double tap, `minScale`/`maxScale` |
 | **Page colors** | Day, sepia, night (hues kept) | Dark (lightness inverted, hues kept) |
@@ -49,4 +49,4 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 
 ## Not done yet in expo-pdf-reader
 
-Annotating or signing a password-protected PDF (it opens for reading and printing), filling forms, screen reader access to the page text, facing pages, a disk cache for plain URLs. They are on the list; see [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).
+Annotating or signing a password-protected PDF (it opens for reading and printing), filling forms, screen reader access to the page text, facing pages. They are on the list; see [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).

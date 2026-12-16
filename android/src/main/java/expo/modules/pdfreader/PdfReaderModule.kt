@@ -23,7 +23,7 @@ class PdfReaderModule : Module() {
     Name("ExpoPdfReader")
 
     // Undo and redo became possible or not (AnnotationHistory).
-    Events("onHistoryChange", "onFileProgress")
+    Events("onHistoryChange", "onFileProgress", "onCacheProgress")
     OnStartObserving("onHistoryChange") {
       appContext.reactContext?.let { AnnotationStore.get(it).history.addListener(historyListener) }
     }
@@ -165,6 +165,34 @@ class PdfReaderModule : Module() {
         }
       }
     }
+    // Offline cache of whole remote PDFs (PdfCache in src/index.ts).
+    AsyncFunction("cacheDownload") { source: Map<String, Any?>, id: String, promise: Promise ->
+      Covers.io.execute {
+        try {
+          val url = (source["uri"] as? String)?.takeIf { it.startsWith("http") }
+            ?: throw IllegalArgumentException("cache source needs an http(s) uri")
+          @Suppress("UNCHECKED_CAST")
+          val headers = (source["headers"] as? Map<String, String>) ?: emptyMap()
+          val cache = (source["cache"] as? String)?.takeIf { it == "session" || it == "persistent" } ?: "persistent"
+          val maxAge = (source["maxAgeMs"] as? Number)?.toDouble()
+          val entry = PdfCache.of(cacheDir()).download(url, headers, cache, maxAge, source["cacheKey"] as? String, id) { loaded, total ->
+            sendEvent("onCacheProgress", mapOf("id" to id, "loaded" to loaded.toDouble(), "total" to maxOf(total, 0L).toDouble()))
+          }
+          promise.resolve(entry)
+        } catch (t: Throwable) {
+          promise.reject("ERR_CACHE", t.message ?: t.javaClass.simpleName, t)
+        }
+      }
+    }
+    Function("cacheCancel") { id: String -> PdfCache.of(cacheDir()).cancel(id) }
+    AsyncFunction("cacheEvict") { source: Map<String, Any?> ->
+      val url = source["uri"] as? String ?: throw IllegalArgumentException("cache source needs a uri")
+      @Suppress("UNCHECKED_CAST")
+      val headers = (source["headers"] as? Map<String, String>) ?: emptyMap()
+      PdfCache.of(cacheDir()).evict(url, headers, source["cacheKey"] as? String)
+    }
+    Function("cacheClear") { PdfCache.of(cacheDir()).clear() }
+
     AsyncFunction("readingProgress") { doc: String ->
       store().progress(doc)?.let { mapOf("page" to it.page, "pageCount" to it.pageCount, "readPages" to it.read.cardinality(), "updatedAt" to it.updatedAt.toDouble()) }
     }

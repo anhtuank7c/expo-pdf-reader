@@ -10,6 +10,8 @@ example/.expo/
 # Books and documents used for local testing: never commit them.
 fixtures/
 *.pdf
+# except the tiny generated sample the example bundles as a `{ asset }` demo
+!example/assets/sample.pdf
 build.log
 build-bench.log
 benchmark-run.log

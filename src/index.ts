@@ -1,6 +1,7 @@
 import { requireNativeModule } from 'expo-modules-core';
 import { Platform, StatusBar } from 'react-native';
 
+import { resolveSource } from './assets';
 import type { PdfReaderViewRef } from './PdfReaderView';
 import type { PdfSource } from './PdfReaderView';
 import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkSafety, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult } from './types';
@@ -275,7 +276,7 @@ export const markSent = (path: string) => native.markSent(path.replace(/^file:\/
  * library. Made once, then read back from the disk. A sealed book has a cover
  * only if its license allows it (`allowCover`, or screenshots).
  */
-export const documentCover = (source: PdfSource) => native.documentCover(source);
+export const documentCover = async (source: PdfSource) => native.documentCover(await resolveSource(source));
 
 /* --- AI assistant ------------------------------------------------------------------ */
 
@@ -532,4 +533,6 @@ export {
   type PdfReaderViewRef,
   type PdfRights,
   type PdfSource,
+  type AssetModule,
 } from './PdfReaderView';
+export { resolveSource } from './assets';

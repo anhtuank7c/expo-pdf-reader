@@ -160,6 +160,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // An in-memory PDF opened from base64 (test hooks only): exercises
       // `source: { base64 }` for an app-generated bill — view, then print.
       ...(TEST_HOOKS ? [{ id: 'demo:bill-base64', title: 'In-app bill (base64)', source: { base64: DEMO_BILL_BASE64 }, kind: 'file' as const, bytes: 621, modifiedAt: 0 }] : []),
+      // A PDF bundled in the app (test hooks only): exercises `source: { asset }`
+      // from a `require()`, resolved with expo-asset before it opens.
+      ...(TEST_HOOKS ? [{ id: 'demo:bundled-asset', title: 'Bundled sample (asset)', source: { asset: require('./assets/sample.pdf') }, kind: 'file' as const, bytes: 621, modifiedAt: 0 }] : []),
       ...files.map((f) => ({ id: `${f.path}|${f.bytes}|${f.modifiedAt}`, ...nameOf(f.name), source: { uri: f.path }, kind: 'file' as const, bytes: f.bytes, modifiedAt: f.modifiedAt })),
       ...sealed.map((b) => ({ id: `book:${b.id}`, title: b.title, source: { bookId: b.id }, kind: 'sealed' as const, bytes: b.fileSize, modifiedAt: 0 })),
     ];

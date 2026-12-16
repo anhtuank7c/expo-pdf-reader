@@ -19,7 +19,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **Platforms** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 17+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, New Architecture only, React Native 0.83+ |
 | **App size** | PDFium: 6.6 MB (`arm64-v8a`) / 6.9 MB (`x86_64`) uncompressed per ABI, plus the module | ≈ 2.1 MB per ABI on Android, 526 KB on iOS (their figures) |
-| **Sources** | File, `http(s)` URL read with `Range` requests, in-memory bytes (`{ base64 }`), sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
+| **Sources** | File, `http(s)` URL read with `Range` requests, in-memory bytes (`{ base64 }`), a bundled asset (`require()`), (Android) `content://`, sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
 | **Opening a large remote PDF** | Read by ranges, no full download: a 529 MB book opens in 134 ms reading under 1 MB, whatever its layout ([Benchmarks](/expo-pdf-reader/benchmarks/)) | After the whole file is downloaded (the 529 MB book: ≈ 111 s) |
 | **Cache** | Encrypted disk cache of ranges for protected books; plain URLs: memory | Downloaded copies, session or persistent, `ETag` / `Last-Modified` revalidation, offline fallback |
 | **Layouts** | Vertical continuous, one page at a time (vertical or horizontal), right to left | Vertical, horizontal, paged, right to left, single page, facing pages (spreads) |
@@ -30,7 +30,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **Outline** | Yes | Yes |
 | **Annotations** | Create and edit highlights, notes, ink, bookmarks; undo/redo; kept in SQLite; sync with your server or export | Shown (Android: highlights, notes, free text from 15+; never ink, shapes, underline); editing not implemented |
 | **Forms** | Drawn, not fillable | Fill, read, export (Android 15+ or SDK ext 13); no JavaScript, no XFA |
-| **Password-protected PDFs** | Not yet | Yes (Android 15+) |
+| **Password-protected PDFs** | Open and print (the reader prompts for the password); not yet for annotating or signing | Yes (Android 15+) |
 | **Digital signatures** | Sign (PAdES, visible stamp, Android KeyChain / iOS Keychain / .p12), verify | Signature fields reported, not signable |
 | **Links** | Document links; URLs, emails, phone numbers, dates and QR/barcodes found on the page; link safety check | `onLinkPress` for URL links, internal links followed |
 | **Protected books (DRM)** | Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, forensic watermark, offline until expiry | Not a feature |
@@ -48,4 +48,4 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 
 ## Not done yet in expo-pdf-reader
 
-Password-protected PDFs, filling forms, screen reader access to the page text, facing pages, a disk cache for plain URLs. They are on the list; see [Architecture → Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).
+Annotating or signing a password-protected PDF (it opens for reading and printing), filling forms, screen reader access to the page text, facing pages, a disk cache for plain URLs. They are on the list; see [Architecture → Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).

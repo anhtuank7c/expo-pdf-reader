@@ -20,7 +20,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | **Nền tảng** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 17+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, chỉ New Architecture, React Native 0.83+ |
 | **Dung lượng app** | PDFium: 6,6 MB (`arm64-v8a`) / 6,9 MB (`x86_64`) chưa nén mỗi ABI, cộng phần module | ≈ 2,1 MB mỗi ABI trên Android, 526 KB trên iOS (số của họ) |
-| **Nguồn** | File, URL `http(s)` đọc bằng request `Range`, dữ liệu trong bộ nhớ (`{ base64 }`), sách niêm phong từ server của bạn | File, `http(s)` (tải cả file, `GET`), asset đóng gói, `content://`, base64, nhiều file ghép làm một |
+| **Nguồn** | File, URL `http(s)` đọc bằng request `Range`, dữ liệu trong bộ nhớ (`{ base64 }`), asset đóng gói (`require()`), (Android) `content://`, sách niêm phong từ server của bạn | File, `http(s)` (tải cả file, `GET`), asset đóng gói, `content://`, base64, nhiều file ghép làm một |
 | **Mở PDF lớn từ mạng** | Đọc theo đoạn, không tải cả file: sách scan 529 MB mở trong 134 ms, đọc dưới 1 MB, bất kể cách file được sắp xếp ([Benchmark](BENCHMARKS.md)) | Sau khi tải xong cả file (sách 529 MB: ≈ 111 s) |
 | **Cache** | Cache đĩa mã hóa theo đoạn cho sách bảo vệ; URL thường: trong bộ nhớ | Bản tải về theo phiên hoặc lâu dài, kiểm tra lại bằng `ETag` / `Last-Modified`, dùng bản cũ khi offline |
 | **Bố cục** | Cuộn dọc liên tục, từng trang (dọc hoặc ngang), phải sang trái | Dọc, ngang, theo trang, phải sang trái, một trang, hai trang đối nhau |
@@ -31,7 +31,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | **Mục lục** | Có | Có |
 | **Chú thích** | Tạo và sửa highlight, ghi chú, viết tay, bookmark; hoàn tác/làm lại; lưu SQLite; đồng bộ với server của bạn hoặc xuất ra | Chỉ hiển thị (Android: highlight, ghi chú, free text từ 15+; không bao giờ có viết tay, hình, gạch chân); chưa có sửa |
 | **Biểu mẫu** | Hiển thị, chưa điền được | Điền, đọc, xuất (Android 15+ hoặc SDK ext 13); không chạy JavaScript, không XFA |
-| **PDF có mật khẩu** | Chưa | Có (Android 15+) |
+| **PDF có mật khẩu** | Mở và in được (trình đọc hỏi mật khẩu); chưa chú thích hay ký được | Có (Android 15+) |
 | **Chữ ký số** | Ký (PAdES, con dấu hiển thị, KeyChain của Android / Keychain của iOS / .p12), kiểm tra | Báo vị trí ô chữ ký, không ký được |
 | **Liên kết** | Link trong tài liệu; URL, email, số điện thoại, ngày tháng và mã QR/mã vạch trên trang; kiểm tra độ an toàn của link | `onLinkPress` cho link URL, link nội bộ |
 | **Sách bảo vệ (DRM)** | Giấy phép gắn thiết bị, request có chữ ký, chunk niêm phong AES-256-GCM, TLS pinning, chặn chụp màn hình, watermark truy vết, đọc offline tới khi hết hạn | Không có |
@@ -49,4 +49,4 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 
 ## expo-pdf-reader chưa làm
 
-PDF có mật khẩu, điền biểu mẫu, cho trình đọc màn hình đọc chữ trên trang, hai trang đối nhau, cache đĩa cho URL thường. Các mục này đã có trong danh sách; xem [Kiến trúc → Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).
+Chú thích hay ký PDF có mật khẩu (PDF đó mở để đọc và in được), điền biểu mẫu, cho trình đọc màn hình đọc chữ trên trang, hai trang đối nhau, cache đĩa cho URL thường. Các mục này đã có trong danh sách; xem [Kiến trúc → Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).

@@ -49,7 +49,8 @@ import { Reader } from 'expo-pdf-reader/ui';
 | Chú thích | Tạo, sửa, hoàn tác, đồng bộ | Chỉ hiển thị |
 | Chữ ký số | Ký (PAdES) và kiểm tra | Không ký được |
 | Sách bảo vệ (DRM) | Có | – |
-| Biểu mẫu, mật khẩu, in, trình đọc màn hình | Chưa | Có |
+| Biểu mẫu, mật khẩu, trình đọc màn hình | Chưa | Có |
+| In | PDF và ảnh, từ file hoặc dữ liệu trong bộ nhớ | Chỉ tài liệu đang mở |
 | Dung lượng app mỗi ABI Android | Lớn hơn (PDFium ≈ 6,6 MB chưa nén) | ≈ 2,1 MB |
 
 Đủ mọi dòng, kèm nguồn: [docs/vi/COMPARISON.md](docs/vi/COMPARISON.md).

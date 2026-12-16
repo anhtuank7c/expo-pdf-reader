@@ -5,10 +5,9 @@
 Liên quan: [Kiến trúc](ARCHITECTURE.md), [Sách bảo vệ](PROTECTED-BOOKS.md), [Hướng dẫn tích hợp](INTEGRATION.md)
 
 Cách `expo-pdf-reader` vẫn là mã nguồn mở trong khi hai tính năng nâng cao của nó —
-**DRM** (sách được bảo vệ) và **ký số tin cậy** — được bán theo gói thuê bao. Tài
-liệu này là thiết kế mà mã nguồn bám theo. Bộ khung quyền tính năng (các hook ở máy
-chủ + client) đã sẵn sàng; phần logic trả phí nằm trong một lớp phủ (overlay) riêng
-tư, không publish.
+**DRM** (sách được bảo vệ) và **ký số tin cậy** — được cung cấp theo gói thuê bao.
+Trang này trình bày mô hình công khai và thiết kế tin cậy; phần logic trả phí nằm
+trong một lớp phủ (overlay) riêng tư, không publish.
 
 ## Mục lục
 
@@ -17,9 +16,7 @@ tư, không publish.
 3. [Cái gì miễn phí, cái gì trả phí](#3-cái-gì-miễn-phí-cái-gì-trả-phí)
 4. [Token quyền tính năng](#4-token-quyền-tính-năng)
 5. [Thực thi](#5-thực-thi)
-6. [Các giai đoạn](#6-các-giai-đoạn)
-7. [Mô hình dữ liệu](#7-mô-hình-dữ-liệu)
-8. [Câu hỏi còn mở](#8-câu-hỏi-còn-mở)
+6. [Tuân thủ chuẩn](#6-tuân-thủ-chuẩn)
 
 ## 1. Mô hình: mã mở, dịch vụ thương mại
 
@@ -48,15 +45,14 @@ cũng có thể xoá nó (MIT cho phép sửa đổi) và đoạn kiểm tra n�
 cổng chặn chỉ có răng khi **phần giá trị nằm trên máy chủ do người bảo trì kiểm
 soát**, nơi việc xoá kiểm tra ở client chẳng mang lại gì.
 
-- **DRM** đã thoả điều này. Nội dung được niêm phong (AES-256-GCM) và khoá được cấp
+- **DRM** thoả điều này. Nội dung được niêm phong (AES-256-GCM) và khoá được cấp
   theo từng thiết bị bởi máy chủ riêng. Một client bị vá vẫn không có nội dung và
   không có khoá.
-- **Ký số** phải được *làm cho* thoả điều này (xem [§6 Giai đoạn 2](#6-các-giai-đoạn)).
-  Hiện ký số hoàn toàn ở phía client với chứng chỉ do người gọi cung cấp, nên thực
-  tế là miễn phí. Gói trả phí dời *mỏ neo tin cậy* — một chứng chỉ chuỗi tới CA của
-  người bảo trì, cộng với một dấu thời gian RFC-3161 tin cậy — lên máy chủ. Client
-  miễn phí vẫn tự ký được, nhưng không tạo nổi chữ ký xác thực được với CA của người
-  bảo trì hay mang dấu thời gian của họ — đó mới là phần doanh nghiệp trả tiền.
+- **Ký số** thoả điều này theo cùng cách, bằng việc dời *mỏ neo tin cậy* lên máy chủ.
+  Client miễn phí vẫn tự ký được bằng chứng chỉ của mình (tự ký, không tin cậy); gói
+  trả phí cấp một chứng chỉ chuỗi tới CA của người bảo trì cùng một dấu thời gian
+  RFC-3161 tin cậy. Một client bị vá vẫn không tạo nổi chữ ký xác thực được với CA của
+  người bảo trì hay mang dấu thời gian của họ — đó mới là phần doanh nghiệp trả tiền.
 
 Các phần riêng tư vẫn riêng tư mà không che giấu phần mở. Máy chủ DRM là mã mở,
 nhưng **lớp phủ thuê bao** thương mại hoá nó (`server/private/`, bị gitignore) thì
@@ -149,141 +145,18 @@ Chế độ thuê bao được đặt trên lớp phủ (`SUBSCRIPTIONS=off|requ
 `require`. Khi hoàn toàn không có lớp phủ, máy chủ mở đơn giản phục vụ DRM cho mọi
 người.
 
-## 6. Các giai đoạn
+## 6. Tuân thủ chuẩn
 
-**Giai đoạn 1 — Bộ khung quyền tính năng (xong).** Máy chủ mở có thêm hai hook trung
-lập — `access` (chặn một hành động được bảo vệ) và một `extraRoutes` giàu ngữ cảnh
-hơn — cùng một không gian lưu trữ bền `store.ext(...)`. Lớp thuê bao dùng chúng (bản
-ghi, `GET /v1/subscription`, admin đặt/xoá, cổng chặn DRM) nằm trong **lớp phủ riêng
-tư** (`server/private/`), được máy chủ nạp tuỳ chọn để một bản clone sạch chạy hoàn
-toàn mở. Tái dùng hạ tầng khoá thiết bị, yêu cầu đã ký và ký license sẵn có.
-
-**Giai đoạn 1b — Nối client (xong).** `secureSubscription()` lấy token qua đường yêu
-cầu đã ký sẵn có, cache offline và xác minh với khoá license đã ghim (tái dùng
-`LicenseVerifier`), phơi ra dưới dạng `features` để SDK và UI `Reader` ẩn/hiện ký tin
-cậy và báo lỗi sớm. Với máy chủ mở không có lớp phủ, nó trả về gói miễn phí.
-
-**Giai đoạn 2 — Ký tin cậy (xong).** Một CA tự quản (gốc + trung gian cấp phát,
-ECDSA P-256) và một TSA RFC-3161 tự chạy nằm trong lớp phủ riêng tư. Cặp khoá sinh
-trên thiết bị (Android Keystore / iOS Secure Enclave, không xuất được) → CSR → máy
-chủ cấp chứng chỉ ngắn hạn cho người thuê bao `signing` (`POST /v1/signing/certificate`),
-máy chủ — chứ không phải CSR — đặt danh tính. `PdfSigner` ký cục bộ bằng khoá phần
-cứng và nhúng dấu thời gian tin cậy (`POST /v1/signing/timestamp`) để chữ ký PAdES
-còn hiệu lực sau khi chứng chỉ ngắn hạn hết hạn (PAdES-T). Người xác minh ghim chuỗi
-CA (`GET /v1/signing/ca`); phơi ra qua `signPdf(..., { trusted: true })`. Đường
-`{ alias }` và `{ pkcs12 }` không bị đụng tới, và máy chủ mở không có lớp phủ sẽ
-lui về CAdES-BES.
-
-**Giai đoạn 3 — Thanh toán (xong).** Nhà cung cấp **Stripe** (web/SaaS:
-người thuê bao là nhà phát triển/doanh nghiệp mua quyền truy cập backend lưu trữ,
-nên không bị nền tảng cắt phí). **Giai đoạn 3a:** một webhook Stripe trong
-lớp phủ riêng tư (`POST /v1/billing/stripe/webhook`) ánh xạ các sự kiện vòng đời
-thuê bao lên chính những bản ghi thuê bao mà admin ghi — một lần thanh toán, chứ
-không phải con người, cấp và thu hồi tính năng. Chữ ký được xác minh bằng Node
-crypto (không cần Stripe SDK); cấu hình bằng `STRIPE_WEBHOOK_SECRET` + map
-`STRIPE_PRICES`. **Giai đoạn 3b:** `POST /v1/billing/checkout` khởi tạo
-phiên Stripe Checkout cho một gói mà máy chủ bán (mang theo id tài khoản để
-webhook liên kết khách hàng), và `POST /v1/billing/portal` mở cổng khách hàng
-Stripe cho tài khoản đã liên kết — cả hai đều yêu cầu đăng nhập, đều dùng `fetch`
-mã hoá form (vẫn không cần SDK), URL quay lại do env ấn định. **Giai đoạn 3c:**
-một catalog công khai `GET /v1/billing/plans` (price, features, cùng
-name/amount/interval từ Stripe API) để ứng dụng liệt kê thay vì hardcode price
-id. Toàn bộ vòng đã chạy: thanh toán → webhook → tính năng, checkout, portal,
-catalog.
-
-**Giai đoạn 4 — Gia cố (đang làm).** **Giai đoạn 4a:** thu hồi chứng chỉ bằng
-CRL. CA ghi lại mọi chứng chỉ ký đã cấp và ký một danh sách thu hồi
-(`GET /v1/signing/crl`, DER, phục vụ công khai) cho các serial mà admin (ở
-production là webhook thanh toán khi huỷ) thu hồi theo tài khoản hoặc theo
-thiết bị; chứng chỉ cấp ra mang điểm phân phối CRL khi cấu hình URL công khai.
-**Giai đoạn 4b xong:** xác thực dài hạn (PAdES-LT). Máy chủ gói sẵn vật liệu
-xác thực — chuỗi CA, chứng chỉ TSA và CRL hiện hành (`GET /v1/signing/validation`,
-base64 DER) — và ứng dụng nhúng nó, cùng chứng chỉ ký của chính mình, thành một
-**Document Security Store** trong PDF đã ký, trong cùng lần cập nhật tăng dần với
-chữ ký. Nhờ đó một chữ ký tin cậy vẫn xác thực được offline rất lâu sau khi chứng
-chỉ sống ngắn hết hạn, không cần tải thêm gì. **Giai đoạn 4c xong:** đo mức dùng.
-Mỗi chứng chỉ ký được cấp và mỗi dấu thời gian được tạo đều được tính cho tài
-khoản trong `store.ext('usage')`, gom theo tháng UTC; admin đọc mức dùng của một
-tài khoản hoặc tổng theo tháng trên toàn bộ tài khoản. **Giai đoạn 4d xong:** áp
-hạn mức trên chính các bộ đếm đó. Một hạn mức tháng theo hạng (từ env
-`SIGNING_QUOTAS`, hạng → sự kiện → mức) được kiểm trước khi cấp chứng chỉ hay dấu
-thời gian; yêu cầu vượt mức nhận `429 quota_exceeded`, và vì sự kiện chỉ được tính
-khi thành công nên việc từ chối không tốn gì. Hạng/sự kiện không đặt mức là không
-giới hạn, mức `0` chặn tất cả, và áp hạn mức tắt hẳn khi `SIGNING_QUOTAS` không được
-đặt hoặc ở chế độ `off`. `GET /v1/signing/quota` báo mức, mức đã dùng và còn lại để
-ứng dụng hiển thị "đã dùng X trên Y trong tháng". **Giai đoạn 4e xong:** dấu thời
-gian tài liệu (PAdES-LTA). Sau khi ghi chữ ký PAdES-LT, ứng dụng nối thêm một
-`/DocTimeStamp` (ETSI.RFC3161) trong một bản cập nhật tăng dần thứ hai — một token
-RFC-3161 phủ toàn bộ tài liệu (gồm cả chữ ký và DSS), từ cùng TSA
-(`POST /v1/signing/timestamp` trên digest của byte-range; không cần endpoint mới).
-Việc này neo tài liệu theo thời gian để có thể lưu trữ và đóng dấu lại khi thuật
-toán cũ đi. Tự động cho mọi chữ ký tin cậy; nếu TSA không trả lời, giữ tài liệu
-PAdES-LT. **Giai đoạn 4f xong:** gia hạn dấu thời gian lưu trữ.
-`extendSignature(input, output)` nối thêm một bản xác thực mới — CRL hiện hành,
-chứng minh chứng chỉ TSA của dấu thời gian trước chưa bị thu hồi — và một
-`/DocTimeStamp` mới phủ toàn bộ tài liệu, mở rộng (không thay) DSS cũ nên vật liệu
-trước vẫn được giữ. Chạy định kỳ, nó tạo một chuỗi dấu thời gian chồng lấn, nên
-chữ ký vẫn xác thực được vô thời hạn khi từng chứng chỉ TSA và thuật toán băm cũ
-đi. Cần `secureLogin` và tính năng `signing` (tạo một token TSA, được đo và kiểm
-hạn mức như mọi dấu thời gian).
-
-**Đã kiểm chứng bằng bên thứ ba.** Toàn bộ stack ký được kiểm bằng một trình xác
-thực độc lập. Bộ ký iOS thật (chính mã `PdfSigner`/CMS/cập-nhật-tăng-dần của nó,
-biên dịch thành công cụ dòng lệnh) đã ký một PDF mới bằng chứng chỉ do CA cấp, một
-dấu thời gian RFC-3161 lấy trực tiếp từ TSA, và gói DSS — tạo ra một tài liệu
-PAdES-T và một PAdES-LT. **pyHanko** (trình xác thực PAdES mã nguồn mở tham chiếu),
-chỉ tin gốc CA, báo cả hai là `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>,
-UNTOUCHED`, phủ toàn bộ tệp; trình LTV riêng của nó xác thực tệp PAdES-LT ngoại
-tuyến (`PADES_LT`, kết luận true), dùng CRL nhúng để kiểm thu hồi hard-fail. openssl
-độc lập xác nhận đường dẫn leaf→trung gian→gốc, chữ ký và tính mới của CRL, điểm
-phân phối CRL trong leaf, và EKU `id-kp-timeStamping` critical duy nhất của chứng
-chỉ TSA. Vậy chữ ký ứng dụng tạo ra là PAdES đúng cấu trúc và xác thực được bằng
-công cụ bên thứ ba theo chuẩn. Bản PAdES-LTA cũng được kiểm theo cách đó: trình
-`PADES_LTA` của pyHanko báo chữ ký `INTACT:TRUSTED, …, EXTENDED_WITH_LTA_UPDATES`
-và `/DocTimeStamp` nhúng là intact, valid, trusted. Một tài liệu đã gia hạn (một
-`/DocTimeStamp` thứ hai do `extendSignature` thêm, trên một DSS đã mở rộng) cũng
-xác thực theo cách đó, với chuỗi dấu thời gian nguyên vẹn.
-
-**Tinh chỉnh ân hạn offline (xong).** Token quyền lợi mang `graceUntil` (mặc định
-14 ngày sau lease, env `SUBSCRIPTION_GRACE_MS`, giới hạn tại hạn của thuê bao); các
-client giữ token đã cache khi offline tới `graceUntil` thay vì chỉ tới lease. Xem
-*Ân hạn offline* ở trên.
-
-**Còn lại:** không còn gì trong nhánh ký tin cậy / quyền lợi — Phase 4 đã đủ tính
-năng. Thanh toán (Stripe) vẫn là hạng mục Phase 3 còn mở, dùng để điều khiển các bản
-ghi này khi chạy thật.
-
-## 7. Mô hình dữ liệu
-
-Một bản ghi thuê bao cho mỗi tài khoản, do lớp phủ riêng tư giữ trong không gian mở
-rộng của máy chủ mở (`store.ext('subscriptions')[userId]`, được lưu cùng phần còn
-lại của db):
-
-```jsonc
-{
-  "tier": "pro",
-  "features": { "drm": true, "signing": true },
-  "expiresAt": 1767600000000,   // null = không có hạn (tới khi thu hồi)
-  "revokedAt": null,
-  "updatedAt": 1765000000000
-}
-```
-
-Đặt bằng `PUT /admin/users/:userId/subscription` và xoá bằng
-`DELETE /admin/users/:userId/subscription` — cả hai do lớp phủ thêm vào. Ở production
-những thao tác này do webhook thanh toán điều khiển, không phải làm tay.
-
-## 8. Câu hỏi còn mở
-
-Những quyết định định hình các giai đoạn sau:
-
-1. **Nhà cung cấp thanh toán** *(đã chốt: Stripe, web/SaaS)* — người thuê bao là
-   nhà phát triển/doanh nghiệp mua quyền truy cập backend lưu trữ (một thương vụ
-   SaaS B2B), nên không bị nền tảng cắt phí và có sẵn cổng khách hàng. App Store /
-   Play IAP (qua RevenueCat, cắt 15–30 %) chỉ cần nếu bán cho người dùng cuối
-   trong một ứng dụng tiêu dùng; có thể thêm sau, song song với Stripe, nếu cần.
-2. **Chiến lược CA** *(đã chốt: CA trung gian tự quản)* — lớp phủ tự chạy gốc +
-   trung gian cấp phát. Người xác minh tin chữ ký bằng cách ghim CA đó; tin cậy bên
-   thứ ba (một CA được ký chéo công khai) là lựa chọn sau.
-3. **Cơ quan dấu thời gian** *(đã chốt: TSA RFC-3161 tự chạy)* — lớp phủ tự chạy
-   TSA, chứng chỉ của nó chuỗi tới cùng CA, thay vì proxy một TSA thương mại.
+Ký tin cậy tạo ra **PAdES** chuẩn, được kiểm bằng một trình xác thực độc lập. Bộ ký
+native thật (chính mã ký / CMS / cập-nhật-tăng-dần của nó, biên dịch thành công cụ
+dòng lệnh) ký một PDF bằng chứng chỉ do CA cấp, một dấu thời gian RFC-3161 trực tiếp,
+và vật liệu xác thực nhúng. **pyHanko** (trình xác thực PAdES mã nguồn mở tham chiếu),
+chỉ tin gốc CA, báo chữ ký là `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>,
+UNTOUCHED` phủ toàn bộ tệp; đường xác thực dài hạn của nó kiểm tài liệu ngoại tuyến
+(`PADES_LT`) bằng CRL nhúng để kiểm thu hồi hard-fail, và dạng lưu trữ (`PADES_LTA` —
+một dấu thời gian tài liệu phủ chữ ký và Document Security Store của nó, có thể gia
+hạn thành một chuỗi dấu thời gian chồng lấn) báo `EXTENDED_WITH_LTA_UPDATES` với dấu
+thời gian intact, valid, trusted. `openssl` độc lập xác nhận đường dẫn leaf→trung
+gian→gốc, chữ ký và tính mới của CRL, và EKU `id-kp-timeStamping` critical duy nhất
+của chứng chỉ dấu thời gian. Tóm lại, chữ ký xác thực được bằng công cụ bên thứ ba
+theo chuẩn — ngoại tuyến, và dài hạn.

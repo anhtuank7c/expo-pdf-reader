@@ -5,10 +5,9 @@
 Related: [Architecture](ARCHITECTURE.md), [Protected books](PROTECTED-BOOKS.md), [Integration guide](INTEGRATION.md)
 
 How `expo-pdf-reader` stays open source while its two advanced capabilities —
-**DRM** (protected books) and **trusted digital signing** — are sold as a
-subscription. This document is the design the code is built against. The
-entitlement backbone (server hooks + client) is in place; the paid logic itself
-lives in a private, unpublished overlay.
+**DRM** (protected books) and **trusted digital signing** — are offered as a
+subscription. This page covers the public model and the trust design; the paid
+logic itself lives in a private, unpublished overlay.
 
 ## Contents
 
@@ -17,9 +16,7 @@ lives in a private, unpublished overlay.
 3. [What is free and what is paid](#3-what-is-free-and-what-is-paid)
 4. [The entitlement token](#4-the-entitlement-token)
 5. [Enforcement](#5-enforcement)
-6. [Phases](#6-phases)
-7. [Data model](#7-data-model)
-8. [Open questions](#8-open-questions)
+6. [Standards compliance](#6-standards-compliance)
 
 ## 1. The model: open code, commercial service
 
@@ -48,16 +45,15 @@ delete it (MIT permits modification) and the check is right there in the source.
 A gate only has teeth when **the valuable part lives on a server the maintainer
 controls**, where removing the client check gains nothing.
 
-- **DRM** already satisfies this. The content is sealed (AES-256-GCM) and the
-  keys are issued per device by the private server. A patched client still has
-  no content and no key.
-- **Signing** must be *made* to satisfy it (see [§6 Phase 2](#6-phases)). Today
-  signing is fully client-side with a caller-supplied certificate, so it is
-  effectively free. The paid tier moves the *trust anchor* — a certificate that
-  chains to the maintainer's CA, plus a trusted RFC-3161 timestamp — onto the
-  server. A free client can still self-sign, but cannot produce a signature that
-  verifies against the maintainer's CA or carries its timestamp, which is the
-  part enterprises pay for.
+- **DRM** satisfies this. The content is sealed (AES-256-GCM) and the keys are
+  issued per device by the private server. A patched client still has no content
+  and no key.
+- **Signing** satisfies it the same way, by moving the *trust anchor* onto the
+  server. A free client can sign with its own certificate (self-signed,
+  untrusted); the paid tier issues a certificate that chains to the maintainer's
+  CA plus a trusted RFC-3161 timestamp. A patched client still cannot produce a
+  signature that verifies against the maintainer's CA or carries its timestamp —
+  the part enterprises pay for.
 
 The private pieces stay private without hiding the open ones. The DRM server is
 open, but the **subscription overlay** that monetizes it (`server/private/`,
@@ -153,147 +149,20 @@ Subscription mode is set on the overlay (`SUBSCRIPTIONS=off|require`, default
 `require`. Without the overlay present at all, the open server simply serves DRM
 to everyone.
 
-## 6. Phases
+## 6. Standards compliance
 
-**Phase 1 — Entitlement backbone (done).** The open server gained two neutral
-hooks — `access` (gate a protected action) and an enriched `extraRoutes` — plus
-a persisted `store.ext(...)` namespace. The subscription layer that uses them
-(records, `GET /v1/subscription`, admin set/clear, the DRM gate) lives in the
-**private overlay** (`server/private/`), loaded optionally by the server so a
-clean clone runs fully open. Reuses the device-key, signed-request, and
-license-signing infrastructure already in the server.
-
-**Phase 1b — Client wiring (done).** `secureSubscription()` fetches the token
-through the existing signed-request path, offline-cached and verified against
-the pinned license key (reusing `LicenseVerifier`), exposed as `features` so the
-SDK and `Reader` UI can show/hide trusted signing and fail early. Against an
-open server with no overlay it resolves to the free tier.
-
-**Phase 2 — Trusted signing (done).** A self-managed CA (root + issuing
-intermediate, ECDSA P-256) and a self-run RFC-3161 TSA live in the private
-overlay. On-device keypair (Android Keystore / iOS Secure Enclave, non-exportable)
-→ CSR → the server issues a short-lived certificate to `signing` subscribers
-(`POST /v1/signing/certificate`), the server — not the CSR — setting the
-identity. `PdfSigner` signs locally with the hardware key and embeds a trusted
-timestamp (`POST /v1/signing/timestamp`) so the PAdES signature survives the
-short-lived cert (PAdES-T). A verifier pins the CA chain (`GET /v1/signing/ca`);
-exposed as `signPdf(..., { trusted: true })`. The `{ alias }` and `{ pkcs12 }`
-paths are untouched, and an open server with no overlay falls back to CAdES-BES.
-
-**Phase 3 — Billing (done).** Provider **Stripe** (web/SaaS: the
-subscriber is a developer/business buying access to the hosted backend, so no
-app-store cut). **Phase 3a:** a Stripe webhook in the private overlay
-(`POST /v1/billing/stripe/webhook`) maps subscription lifecycle events onto the
-same subscription records admin writes — a payment, not a human, now grants and
-revokes features. Signature verified with Node crypto (no Stripe SDK);
-configured with `STRIPE_WEBHOOK_SECRET` + a `STRIPE_PRICES` map. **Phase 3b:**
-`POST /v1/billing/checkout` starts a hosted Stripe Checkout for a plan the
-server sells (carrying the account id so the webhook links the customer), and
-`POST /v1/billing/portal` opens the Stripe billing portal for a linked account —
-both signed-in, both plain form-encoded `fetch` (still no SDK), with return URLs
-fixed by env. **Phase 3c:** a public `GET /v1/billing/plans` catalog (price,
-features, and name/amount/interval from the Stripe API) the app lists instead
-of hardcoding price ids. The whole loop works: pay → webhook → features,
-checkout, portal, catalog.
-
-**Phase 4 — Hardening (in progress).** **Phase 4a:** certificate revocation via
-a CRL. The CA records every issued signing cert and signs a revocation list
-(`GET /v1/signing/crl`, DER, served publicly) over the serials an admin (in
-production, the billing webhook on cancellation) revokes by account or device;
-issued certs carry a CRL distribution point when a public URL is configured.
-**Phase 4b done:** long-term validation (PAdES-LT). The server bundles the
-validation material — the CA chain, the TSA leaf and the current CRL
-(`GET /v1/signing/validation`, base64 DER) — and the app embeds it, with its
-own signing leaf, as a **Document Security Store** in the signed PDF, in the
-same incremental update as the signature. So a trusted signature verifies
-offline long after its short-lived certificate expires, without fetching
-anything. **Phase 4c done:** usage metering. Each signing cert issued and
-timestamp minted is counted against the account in `store.ext('usage')`,
-bucketed by UTC month; admin reads one account's usage or a monthly total
-across accounts. **Phase 4d done:** quota enforcement on those meters. A
-per-tier monthly cap (from env `SIGNING_QUOTAS`, tier → event → cap) is checked
-before a cert or timestamp is issued; a request that would pass the cap gets
-`429 quota_exceeded`, and because the event is counted only on success a refusal
-costs nothing. Uncapped tiers/events are unlimited, a cap of `0` blocks all, and
-enforcement is off entirely when `SIGNING_QUOTAS` is unset or in `off` mode.
-`GET /v1/signing/quota` reports the account's caps, usage and remaining room so
-the app can show "X of Y used this month". **Phase 4e done:** document timestamps
-(PAdES-LTA). After writing the PAdES-LT signature, the app appends a
-`/DocTimeStamp` (ETSI.RFC3161) in a second incremental update — an RFC-3161 token
-over the whole document (signature and DSS included), from the same TSA
-(`POST /v1/signing/timestamp` over the byte-range digest; no new endpoint). This
-anchors the document in time so it can be archived and re-timestamped as
-algorithms age. It is automatic for every trusted signature; if the TSA does not
-answer, the PAdES-LT document is kept. **Phase 4f done:** archive-timestamp
-renewal. `extendSignature(input, output)` appends a fresh validation revision —
-the current CRL, proving the previous timestamp's TSA certificate was not
-revoked — and a new `/DocTimeStamp` over the whole document, extending (not
-replacing) the existing DSS so earlier material is kept. Run on a schedule it
-builds a chain of overlapping timestamps, so a signature stays verifiable
-indefinitely as individual TSA certificates and digest algorithms age. It needs
-`secureLogin` and the `signing` feature (it mints a TSA token, metered and
-quota-checked like any timestamp).
-
-**Third-party validation (confirmed).** The whole signing stack was validated
-against an independent verifier. The real native iOS signer (its actual
-`PdfSigner`/CMS/incremental-update code, compiled as a command-line tool) signed
-a fresh PDF using a cert issued by the CA, a live RFC-3161 timestamp from the
-TSA, and the DSS bundle — producing a PAdES-T and a PAdES-LT document. **pyHanko**
-(the reference open-source PAdES validator), trusting only the CA root, reported
-both as `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>, UNTOUCHED`, covering the
-entire file; its dedicated LTV validator passed the PAdES-LT file offline
-(`PADES_LT`, bottom-line true), using the embedded CRL for hard-fail revocation.
-openssl independently confirmed the leaf→intermediate→root path, the CRL's
-signature and freshness, the leaf's CRL distribution point, and the TSA cert's
-sole critical `id-kp-timeStamping` EKU. So the signatures the app emits are
-structurally correct PAdES and verify in a standards-based third-party tool. The
-PAdES-LTA output was validated the same way: pyHanko's `PADES_LTA` validator
-reports the signature `INTACT:TRUSTED, …, EXTENDED_WITH_LTA_UPDATES` and the
-embedded `/DocTimeStamp` as intact, valid and trusted. A renewed document (a
-second `/DocTimeStamp` added by `extendSignature`, over an extended DSS)
-validates the same way, with the timestamp chain intact.
-
-**Offline-grace tuning (done).** The entitlement token carries `graceUntil`
-(default 14 days past the lease, env `SUBSCRIPTION_GRACE_MS`, capped at the
-subscription's end); the clients keep a cached token offline until `graceUntil`
-rather than the bare lease. See *Offline grace* above.
-
-**Remaining:** nothing in the trusted-signing / entitlement track — Phase 4 is
-feature-complete. Billing (Stripe) remains the open Phase 3 item that drives
-these records in production.
-
-## 7. Data model
-
-A subscription record per account, kept by the private overlay in the open
-server's extension namespace (`store.ext('subscriptions')[userId]`, persisted
-with the rest of the db):
-
-```jsonc
-{
-  "tier": "pro",
-  "features": { "drm": true, "signing": true },
-  "expiresAt": 1767600000000,   // null = no end (until revoked)
-  "revokedAt": null,
-  "updatedAt": 1765000000000
-}
-```
-
-Set by `PUT /admin/users/:userId/subscription` and removed by
-`DELETE /admin/users/:userId/subscription` — both added by the overlay. In
-production these are driven by the billing webhook, not by hand.
-
-## 8. Open questions
-
-Decisions that shape later phases:
-
-1. **Payment provider** *(decided: Stripe, web/SaaS)* — the subscriber is a
-   developer/business buying access to the hosted backend (a B2B SaaS sale), so
-   no app-store cut and a built-in customer portal. App Store / Play IAP (via
-   RevenueCat, 15–30 % cut) would only be needed to sell to end users inside a
-   consumer app; it can be added later alongside Stripe if that case arises.
-2. **CA strategy** *(decided: self-managed intermediate CA)* — the overlay runs
-   its own root + issuing intermediate. A verifier trusts a signature by pinning
-   that CA; third-party trust (a publicly cross-signed CA) is a later option.
-3. **Timestamp authority** *(decided: self-run RFC-3161 TSA)* — the overlay runs
-   its own TSA, its cert chained to the same CA, rather than proxying a
-   commercial one.
+Trusted signing emits standard **PAdES**, validated against an independent
+verifier. The real native signer (its actual signing / CMS / incremental-update
+code, compiled as a command-line tool) signs a PDF with a CA-issued certificate,
+a live RFC-3161 timestamp, and the embedded validation material. **pyHanko**
+(the reference open-source PAdES validator), trusting only the CA root, reports
+the signature as `INTACT:TRUSTED, TIMESTAMP_TOKEN<INTACT:TRUSTED>, UNTOUCHED`
+over the entire file; its long-term-validation path passes the document offline
+(`PADES_LT`) using the embedded CRL for hard-fail revocation, and the archival
+form (`PADES_LTA` — a document timestamp over the signature and its Document
+Security Store, renewable into a chain of overlapping timestamps) reports
+`EXTENDED_WITH_LTA_UPDATES` with the timestamp intact, valid and trusted.
+`openssl` independently confirms the leaf→intermediate→root path, the CRL's
+signature and freshness, and the timestamp certificate's sole critical
+`id-kp-timeStamping` usage. In short, the signatures verify in standards-based
+third-party tools — offline, and for the long term.

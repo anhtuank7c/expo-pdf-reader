@@ -54,6 +54,31 @@ class ChunkedSource: RangeSource {
   }
 }
 
+/// A whole document held in memory (a PDF the app generated, passed as base64).
+final class DataRangeSource: RangeSource {
+  private let bytes: Data
+  /// SHA-256 (hex) of the bytes: a stable id for the thumbnail cache and the
+  /// annotation key, so the same document reopens to the same place.
+  let contentKey: String
+  override var length: UInt64 { UInt64(bytes.count) }
+
+  init(_ data: Data) {
+    bytes = data
+    contentKey = sha256Hex(data)
+  }
+  override func read(_ position: UInt64, _ dst: UnsafeMutablePointer<UInt8>, _ count: Int) throws -> Int {
+    let start = Int(position)
+    guard start < bytes.count else { return 0 }
+    let n = min(count, bytes.count - start)
+    bytes.withUnsafeBytes { b in
+      if let base = b.bindMemory(to: UInt8.self).baseAddress { (dst).update(from: base + start, count: n) }
+    }
+    requests.with { $0 += 1 }
+    bytesRead.with { $0 += Int64(n) }
+    return n
+  }
+}
+
 final class FileRangeSource: RangeSource {
   private let fd: Int32
   private let size: UInt64

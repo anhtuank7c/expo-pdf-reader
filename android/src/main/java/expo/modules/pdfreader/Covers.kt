@@ -58,9 +58,14 @@ object Covers {
 
   private fun id(source: Map<String, Any?>): String {
     val book = source["bookId"] as? String
-    val text = if (book != null) "book:$book" else (source["uri"] as String).removePrefix("file://").let { p ->
-      val f = File(p)
-      "$p|${f.length()}|${f.lastModified()}"
+    val base64 = source["base64"] as? String
+    val text = when {
+      book != null -> "book:$book"
+      base64 != null -> "data:$base64"
+      else -> (source["uri"] as String).removePrefix("file://").let { p ->
+        val f = File(p)
+        "$p|${f.length()}|${f.lastModified()}"
+      }
     }
     return SecureClient.sha256Hex(text.toByteArray()).take(24)
   }

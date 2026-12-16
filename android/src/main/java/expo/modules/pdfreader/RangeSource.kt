@@ -38,6 +38,27 @@ abstract class RangeSource {
   open fun close() {}
 }
 
+/** A whole document held in memory (a PDF the app generated, passed as base64). */
+class DataRangeSource(private val bytes: ByteArray) : RangeSource() {
+  override val length = bytes.size.toLong()
+
+  /**
+   * SHA-256 (hex) of the bytes: a stable id for the thumbnail cache and the
+   * annotation key, so the same document reopens to the same place.
+   */
+  val contentKey: String = SecureClient.sha256Hex(bytes)
+
+  override fun read(position: Long, dst: ByteBuffer): Int {
+    val start = position.toInt()
+    if (start < 0 || start >= bytes.size) return 0
+    val n = minOf(dst.remaining(), bytes.size - start)
+    dst.put(bytes, start, n)
+    requests.incrementAndGet()
+    bytesRead.addAndGet(n.toLong())
+    return n
+  }
+}
+
 class FileRangeSource(file: File) : RangeSource() {
   private val raf = RandomAccessFile(file, "r")
   override val length = raf.length()

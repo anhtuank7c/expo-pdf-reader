@@ -2,7 +2,11 @@ import { requireNativeViewManager } from 'expo-modules-core';
 import { forwardRef, useImperativeHandle, useMemo, useRef, type ComponentType, type ReactNode, type Ref } from 'react';
 import { Platform, View, processColor, type ColorValue, type NativeSyntheticEvent, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 
+import { useResolvedSource } from './assets';
 import type { Annotation, PageTarget, PdfSignature, PrintOptions, PrintResult, SavedSignature } from './types';
+
+/** A PDF bundled in the app: the result of `require('./doc.pdf')` (a module id), or an asset URI. */
+export type AssetModule = number | string;
 
 export type PdfSource =
   /** A sealed book of the secure server (call `secureLogin` first). */
@@ -15,7 +19,14 @@ export type PdfSource =
    * report, with nothing written to disk. Not a sealed book: always printable and
    * copyable. The same bytes reopen to the same annotation key.
    */
-  | { base64: string };
+  | { base64: string }
+  /**
+   * A PDF bundled in the app, passed straight from `require('./doc.pdf')`. It is
+   * resolved to a file with `expo-asset` before it opens, so the app ships a
+   * manual or template with no download. (Metro must treat `pdf` as an asset:
+   * add it to `resolver.assetExts` in `metro.config.js`.)
+   */
+  | { asset: AssetModule };
 
 /** A rectangle in view points, to place a toolbar or a popover next to it. */
 export type Anchor = { x: number; y: number; width: number; height: number };
@@ -393,7 +404,9 @@ const NativeCover = requireNativeViewManager('ExpoPdfReader', 'ExpoPdfCover') as
 /** The cover of a document, drawn natively (the only way for a sealed book). Empty while it loads, or without one. */
 /** `onShown`: the cover is there, faded in. */
 export function PdfCover({ source, style, onShown }: { source: PdfSource; style?: StyleProp<ViewStyle>; onShown?: () => void }) {
-  return <NativeCover source={source} style={style} pointerEvents="none" onShown={onShown} />;
+  const resolved = useResolvedSource(source);
+  if (!resolved) return <View style={style} pointerEvents="none" />;
+  return <NativeCover source={resolved} style={style} pointerEvents="none" onShown={onShown} />;
 }
 
 export type SignaturePadRef = {
@@ -429,7 +442,10 @@ const NativeView = requireNativeViewManager('ExpoPdfReader') as ComponentType<Na
  * bookmarks, a minimap, and reading progress kept per document.
  */
 export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(function PdfReaderView(props, ref) {
-  const { onLoad, onPageChange, onError, onPageError, onSelectionChange, onAnnotationPress, onPagePress, onAutoScroll, onLinkPress, onBookmarkToggle, onSignatureEdit, colors, ...rest } = props;
+  const { source, onLoad, onPageChange, onError, onPageError, onSelectionChange, onAnnotationPress, onPagePress, onAutoScroll, onLinkPress, onBookmarkToggle, onSignatureEdit, colors, ...rest } = props;
+  // A bundled `{ asset }` source resolves to a file first; any other source is
+  // returned at once, so only an asset delays the first render.
+  const resolvedSource = useResolvedSource(source);
   // Colors as numbers (0xAARRGGBB): the native side need not parse CSS.
   const key = colors && JSON.stringify(colors);
   const nativeColors = useMemo(() => {
@@ -470,9 +486,12 @@ export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(fu
     getOutline: () => call((n) => n.getOutline(), []),
   }));
   const pass = <T,>(f?: (e: T) => void): Native<T> | undefined => f && ((e) => f(e.nativeEvent));
+  // Hold the native view back until a bundled asset has resolved to a file.
+  if (!resolvedSource) return <View style={props.style} />;
   return (
     <NativeView
       {...rest}
+      source={resolvedSource}
       colors={nativeColors}
       ref={native}
       onLoad={pass(onLoad)}

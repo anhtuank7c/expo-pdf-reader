@@ -234,7 +234,7 @@ Every link goes through two checks before it opens:
 ## 15. Known limitations
 
 - Version 0.x: until 1.0, a minor version can change the APIs (listed under **Breaking** in the [changelog](https://github.com/anhtuank7c/expo-pdf-reader/blob/main/CHANGELOG.md)).
-- Password-protected PDFs do not open (the password is always empty).
+- A password-protected PDF opens for reading and printing (pass `password`, or let the reader prompt), but not for annotating or signing — the incremental-update path refuses an encrypted file.
 - A URL source keeps chunks in memory only: no disk cache, no prefetch, no request headers from the reader.
 - One PDFium lock for the whole process: two reader views render one after the other. A render that has started cannot be cancelled, and long control tasks (a search over many pages) run before the queued renders.
 - The page cache grows but never shrinks while the document is open.

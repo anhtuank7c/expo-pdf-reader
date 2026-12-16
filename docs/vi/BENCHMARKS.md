@@ -50,7 +50,7 @@ Cả ba đều vuốt mượt trên máy này, gần như không có khung giậ
 | | react-native-better-pdf | 111.141 ms | 528,9 MB | 528,9 MB | 201 MB |
 | | react-native-pdf | 117.643 ms | 528,9 MB | 528,9 MB | 1.221 MB |
 
-Đây là thứ expo-pdf-reader được sinh ra để làm. Nó đọc file bằng các yêu cầu HTTP `Range`: để mở, nó lấy bảng tham chiếu chéo và trang đầu tiên, **dưới 1 MB bất kể kích cỡ file**: và hiện trang đầu trong khoảng 130 ms. Hai thư viện kia tải cả file trước khi hiện bất cứ gì: 41 MB mất khoảng 9 giây, còn cuốn 529 MB mất **gần hai phút** (và react-native-pdf giữ cả 529 MB trong bộ nhớ, đỉnh 1,2 GB). Vuốt qua 20 trang sau đó chỉ kéo về những đoạn các trang đó cần (khoảng 11-12 MB), nên cả tài liệu không bao giờ bị tải hết.
+Đây là thứ expo-pdf-reader được sinh ra để làm. Nó đọc file bằng các yêu cầu HTTP `Range`: để mở, nó lấy bảng tham chiếu chéo và trang đầu tiên, **dưới 1 MB bất kể kích cỡ file**, và hiện trang đầu trong khoảng 130 ms. Hai thư viện kia tải cả file trước khi hiện bất cứ gì: 41 MB mất khoảng 9 giây, còn cuốn 529 MB mất **gần hai phút** (và react-native-pdf giữ cả 529 MB trong bộ nhớ, đỉnh 1,2 GB). Vuốt qua 20 trang sau đó chỉ kéo về những đoạn các trang đó cần (khoảng 11-12 MB), nên cả tài liệu không bao giờ bị tải hết.
 
 Các bản dựng trước đọc kích thước của mọi trang khi mở, mà với một file có object của từng trang nằm xen giữa các ảnh lớn thì điều đó nghĩa là phải lấy khoảng nửa file; chỉ đọc kích thước của trang đầu (phần còn lại khi trang tới gần) là điều đưa "đọc để mở" xuống còn 0,6-0,7 MB ở trên.
 

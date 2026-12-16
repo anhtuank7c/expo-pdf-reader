@@ -12,7 +12,7 @@ The clip is the example app opening a 418-page book and scrolling through it, re
 **In the clip**
 
 1. The library opens the book from where it was left off; the page renders at once, not after a download.
-2. Flinging through pages stays smooth, 512 px tiles are rendered at the zoom on screen, and memory stays flat.
+2. Flinging through pages stays smooth: 512 px tiles are rendered at the zoom on screen, and memory stays flat.
 3. The live indicator on the right shows the page and how far into the book you are.
 4. The toolbar carries Read / Annotate / Fill & Sign, search, the contents outline and text settings.
 
@@ -24,7 +24,7 @@ The same `PdfReaderView` and `Reader` UI run on iOS, here opening a book from th
 
 **On iOS**
 
-1. The same library and reader, the whole UI is cross-platform, one codebase.
+1. The same library and reader: the whole UI is cross-platform, one codebase.
 2. Auto scroll glides through the pages while the live indicator tracks position.
 3. Read / Annotate / Fill & Sign, search, contents and text settings are all there.
 
@@ -42,7 +42,7 @@ Pinch; **double tap** to zoom in where you tap (the point stays under your finge
 
 ## Page colors
 
-`pageTheme`: `day` as printed, `sepia` warm paper, `night` light text on a dark gray page, hues are kept, so white becomes dark gray, not black.
+`pageTheme`: `day` as printed, `sepia` warm paper, `night` light text on a dark gray page. Hues are kept, so white becomes dark gray, not black.
 
 ## Search
 
@@ -58,7 +58,7 @@ Highlights, notes on the page, and handwriting (`tool="ink"`: one finger writes,
 
 ## Reading mode
 
-`<ReflowReader>` lays the text out again for the screen, size, spacing, serif, light / sepia / dark. Scans and pages whose fonts have no Unicode mapping are shown as images among the text.
+`<ReflowReader>` lays the text out again for the screen: size, spacing, serif, light / sepia / dark. Scans and pages whose fonts have no Unicode mapping are shown as images among the text.
 
 ## Auto scroll
 

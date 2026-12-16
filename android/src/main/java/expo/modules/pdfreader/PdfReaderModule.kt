@@ -473,11 +473,23 @@ class PdfReaderModule : Module() {
       }
     } }
 
-    AsyncFunction("printPdf") { source: String, options: Map<String, Any?>?, promise: Promise ->
+    AsyncFunction("printPdf") { source: Map<String, Any?>, options: Map<String, Any?>?, promise: Promise ->
       val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject("ERR_PRINT", "No activity to print from", null)
-      val file = java.io.File(source.removePrefix("file://"))
+      val jobName = options?.get("jobName") as? String
+      val base64 = source["base64"] as? String
+      if (base64 != null) {
+        val bytes = try {
+          android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+        } catch (e: IllegalArgumentException) {
+          return@AsyncFunction promise.reject("ERR_PRINT", "source base64 is not valid base64", null)
+        }
+        if (bytes.isEmpty()) return@AsyncFunction promise.reject("ERR_PRINT", "source base64 is empty", null)
+        activity.runOnUiThread { PdfPrint.print(activity, bytes, jobName ?: "Document") { completed -> promise.resolve(mapOf("completed" to completed)) } }
+        return@AsyncFunction
+      }
+      val file = java.io.File((source["path"] as? String ?: "").removePrefix("file://"))
       if (!file.isFile) return@AsyncFunction promise.reject("ERR_PRINT", "No PDF file at ${file.path}", null)
-      val name = (options?.get("jobName") as? String) ?: file.name
+      val name = jobName ?: file.name
       activity.runOnUiThread { PdfPrint.print(activity, file, name) { completed -> promise.resolve(mapOf("completed" to completed)) } }
     }
 

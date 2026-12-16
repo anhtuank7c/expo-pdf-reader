@@ -334,14 +334,26 @@ public class PdfReaderModule: Module {
         return ["path": output]
       }
     }
-    AsyncFunction("printPdf") { (source: String, options: [String: Any]?, p: Promise) in
-      let path = plainPath(source)
+    AsyncFunction("printPdf") { (source: [String: Any], options: [String: Any]?, p: Promise) in
+      let jobName = options?["jobName"] as? String
+      if let b64 = source["base64"] as? String {
+        guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !data.isEmpty else {
+          return p.reject("ERR_PRINT", "source base64 is not valid PDF bytes")
+        }
+        DispatchQueue.main.async {
+          PdfPrint.present(data, jobName: jobName ?? "Document", from: nil) { completed, error in
+            if let e = error { p.reject("ERR_PRINT", e.localizedDescription) } else { p.resolve(["completed": completed]) }
+          }
+        }
+        return
+      }
+      let path = plainPath(source["path"] as? String ?? "")
       var isDir: ObjCBool = false
       guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else {
         return p.reject("ERR_PRINT", "No PDF file at \(path)")
       }
       let url = URL(fileURLWithPath: path)
-      let name = (options?["jobName"] as? String) ?? url.lastPathComponent
+      let name = jobName ?? url.lastPathComponent
       DispatchQueue.main.async {
         PdfPrint.present(url, jobName: name, from: nil) { completed, error in
           if let e = error { p.reject("ERR_PRINT", e.localizedDescription) } else { p.resolve(["completed": completed]) }

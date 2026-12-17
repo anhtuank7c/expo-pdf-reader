@@ -2,10 +2,11 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// The standard security handler of an encrypted PDF that opens without a
-/// password (RC4 and AES-128: V 1, 2 and 4): what is appended to the file has
-/// to be encrypted like the rest. It also says what the owner allows, which
-/// signing respects. Files that need a password, or use AES-256, are refused.
+/// The standard security handler of an encrypted PDF (RC4, AES-128 and
+/// AES-256: V 1, 2, 4 and 5): what is appended to the file has to be encrypted
+/// like the rest. It also says what the owner allows, which signing respects.
+/// The file key is derived from the password (empty for a file that opens
+/// without one, or the user's or owner's password otherwise).
 final class PdfCrypt {
   private let key: [UInt8]
   private let strings: String
@@ -17,7 +18,7 @@ final class PdfCrypt {
   /// Adding signature fields: annotations and modification (ISO 32000-1, table 22).
   var canSign: Bool { p & 32 != 0 && canModify }
 
-  init(_ dict: PdfFile.Dict, id: [UInt8], resolve: (PdfFile.Value?) throws -> PdfFile.Value?) throws {
+  init(_ dict: PdfFile.Dict, id: [UInt8], password: [UInt8] = [], resolve: (PdfFile.Value?) throws -> PdfFile.Value?) throws {
     let unsupported = PdfFile.Invalid("This kind of PDF encryption is not supported for signing")
     func num(_ k: String, _ or: Int32) throws -> Int32 { (try resolve(dict[k])?.long).map { Int32(truncatingIfNeeded: $0) } ?? or }
     func str(_ k: String) throws -> [UInt8] {
@@ -38,39 +39,112 @@ final class PdfCrypt {
     case 1, 2:
       strings = "V2"
       streams = "V2"
-    case 4:
+    case 4, 5:
       strings = try method("StrF")
       streams = try method("StmF")
     default: throw unsupported
     }
-    let methods: Set<String> = ["None", "V2", "AESV2"]
-    guard methods.contains(strings), methods.contains(streams) else { throw unsupported }
-    let n = v == 1 ? 5 : v == 2 ? Int(try num("Length", 40)) / 8 : 16
-    guard (5...16).contains(n) else { throw unsupported }
-    var seed = PdfCrypt.pad + PdfCrypt.copyOf(try str("O"), 32)
-    for shift in [0, 8, 16, 24] as [Int32] { seed.append(UInt8(truncatingIfNeeded: p >> shift)) }
-    seed += id
-    if r >= 4, try resolve(dict["EncryptMetadata"])?.text == "false" { seed += [0xFF, 0xFF, 0xFF, 0xFF] }
-    var k = PdfCrypt.md5(seed)
-    if r >= 3 { for _ in 0..<50 { k = PdfCrypt.md5(Array(k.prefix(n))) } }
-    key = Array(k.prefix(n))
-    // Is the empty password the right one? Otherwise what we write could not be read.
-    let u = try str("U")
-    let ok: Bool
-    if r == 2 {
-      ok = try PdfCrypt.rc4(key, PdfCrypt.pad) == PdfCrypt.copyOf(u, 32)
+    if v == 5 {
+      // AES-256: a 32-byte file key unwrapped from UE/OE with a key made from the password (Algorithm 2.A).
+      let methods: Set<String> = ["None", "AESV3"]
+      guard methods.contains(strings), methods.contains(streams), r == 5 || r == 6 else { throw unsupported }
+      let u = try str("U"), ue = try str("UE"), o = try str("O"), oe = try str("OE")
+      guard u.count >= 48, o.count >= 48 else { throw unsupported }
+      key = try PdfCrypt.deriveV5(password, u: u, ue: ue, o: o, oe: oe, r: r)
     } else {
-      var x = try PdfCrypt.rc4(key, PdfCrypt.md5(PdfCrypt.pad + id))
-      for i in 1...19 { x = try PdfCrypt.rc4(key.map { $0 ^ UInt8(i) }, x) }
-      ok = Array(x.prefix(16)) == PdfCrypt.copyOf(u, 16)
+      let methods: Set<String> = ["None", "V2", "AESV2"]
+      guard methods.contains(strings), methods.contains(streams) else { throw unsupported }
+      let n = v == 1 ? 5 : v == 2 ? Int(try num("Length", 40)) / 8 : 16
+      guard (5...16).contains(n) else { throw unsupported }
+      let metaFalse = try r >= 4 && resolve(dict["EncryptMetadata"])?.text == "false"
+      key = try PdfCrypt.deriveLegacy(password, o: try str("O"), u: try str("U"), p: p, id: id, r: r, n: n, metaFalse: metaFalse)
     }
-    guard ok else { throw PdfFile.Invalid("This PDF needs a password to be changed") }
+  }
+
+  /// RC4 / AES-128 (V 1, 2, 4): the file key from the user's password, then,
+  /// if that does not open it, from the owner's (Algorithms 2, 7).
+  private static func deriveLegacy(_ password: [UInt8], o: [UInt8], u: [UInt8], p: Int32, id: [UInt8], r: Int32, n: Int, metaFalse: Bool) throws -> [UInt8] {
+    func keyFrom(_ padded: [UInt8]) -> [UInt8] {
+      var seed = padded + copyOf(o, 32)
+      for shift in [0, 8, 16, 24] as [Int32] { seed.append(UInt8(truncatingIfNeeded: p >> shift)) }
+      seed += id
+      if metaFalse { seed += [0xFF, 0xFF, 0xFF, 0xFF] }
+      var k = md5(seed)
+      if r >= 3 { for _ in 0..<50 { k = md5(Array(k.prefix(n))) } }
+      return Array(k.prefix(n))
+    }
+    // Would what we write with this key be readable: does it reproduce U?
+    func opens(_ key: [UInt8]) throws -> Bool {
+      if r == 2 { return try rc4(key, pad) == copyOf(u, 32) }
+      var x = try rc4(key, md5(pad + id))
+      for i in 1...19 { x = try rc4(key.map { $0 ^ UInt8(i) }, x) }
+      return Array(x.prefix(16)) == copyOf(u, 16)
+    }
+    let asUser = keyFrom(pad32(password))
+    if try opens(asUser) { return asUser }
+    // The password may be the owner's: recover the user password it hides, then derive.
+    var rc4k = md5(pad32(password))
+    if r >= 3 { for _ in 0..<50 { rc4k = md5(Array(rc4k.prefix(n))) } }
+    rc4k = Array(rc4k.prefix(n))
+    var userPadded = copyOf(o, 32)
+    if r == 2 {
+      userPadded = try rc4(rc4k, userPadded)
+    } else {
+      for i in stride(from: 19, through: 0, by: -1) { userPadded = try rc4(rc4k.map { $0 ^ UInt8(i) }, userPadded) }
+    }
+    let asOwner = keyFrom(userPadded)
+    if try opens(asOwner) { return asOwner }
+    throw PdfFile.Invalid("This PDF needs a password to be changed")
+  }
+
+  /// AES-256 (V 5): validate the password against U/O, then unwrap the 32-byte
+  /// file key from UE/OE (ISO 32000-2 Algorithm 2.A).
+  private static func deriveV5(_ password: [UInt8], u: [UInt8], ue: [UInt8], o: [UInt8], oe: [UInt8], r: Int32) throws -> [UInt8] {
+    let pw = Array(password.prefix(127))
+    let uHash = Array(u.prefix(48))
+    if try hash2B(pw, Array(uHash[32..<40]), [], r: r) == Array(uHash[0..<32]) {
+      let ik = try hash2B(pw, Array(uHash[40..<48]), [], r: r)
+      return try cipher(kCCDecrypt, kCCAlgorithmAES, 0, ik, [UInt8](repeating: 0, count: 16), ue[...])
+    }
+    let oHash = Array(o.prefix(48))
+    if try hash2B(pw, Array(oHash[32..<40]), uHash, r: r) == Array(oHash[0..<32]) {
+      let ik = try hash2B(pw, Array(oHash[40..<48]), uHash, r: r)
+      return try cipher(kCCDecrypt, kCCAlgorithmAES, 0, ik, [UInt8](repeating: 0, count: 16), oe[...])
+    }
+    throw PdfFile.Invalid("This PDF needs a password to be changed")
+  }
+
+  /// The password-hashing algorithm of AES-256: plain SHA-256 for R5, the
+  /// hardened iterated hash for R6 (ISO 32000-2 Algorithm 2.B).
+  private static func hash2B(_ pw: [UInt8], _ salt: [UInt8], _ udata: [UInt8], r: Int32) throws -> [UInt8] {
+    var k = sha(0, pw + salt + udata)
+    if r < 6 { return k }
+    var round = 0
+    while true {
+      let block = pw + k + udata
+      var k1: [UInt8] = []
+      k1.reserveCapacity(block.count * 64)
+      for _ in 0..<64 { k1 += block }
+      let e = try cipher(kCCEncrypt, kCCAlgorithmAES, 0, Array(k[0..<16]), Array(k[16..<32]), k1[...])
+      let mod = Int(e[0..<16].reduce(0) { $0 + Int($1) }) % 3
+      k = sha(mod, e)
+      round += 1
+      // At least 64 rounds, then stop once the last byte of E is small enough.
+      if round >= 64, Int(e.last!) <= round - 32 { break }
+    }
+    return Array(k[0..<32])
   }
 
   private func objectKey(_ num: Int, _ gen: Int, _ method: String) -> [UInt8] {
     let extra = [num, num >> 8, num >> 16, gen, gen >> 8].map { UInt8(truncatingIfNeeded: $0) }
     let salt = method == "AESV2" ? Array("sAlT".utf8) : []
     return Array(PdfCrypt.md5(key + extra + salt).prefix(min(key.count + 5, 16)))
+  }
+
+  /// The key an AES object uses: the file key itself for AES-256 (V3), a
+  /// per-object key for RC4 and AES-128.
+  private func aesKey(_ num: Int, _ gen: Int, _ method: String) -> [UInt8] {
+    method == "AESV3" ? key : objectKey(num, gen, method)
   }
 
   private func encrypt(_ data: [UInt8], _ num: Int, _ gen: Int, _ method: String) throws -> [UInt8] {
@@ -80,7 +154,7 @@ final class PdfCrypt {
     default:
       var iv = [UInt8](repeating: 0, count: 16)
       guard SecRandomCopyBytes(kSecRandomDefault, iv.count, &iv) == errSecSuccess else { throw PdfFile.Invalid("no random numbers") }
-      let out = try PdfCrypt.cipher(kCCEncrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, objectKey(num, gen, method), iv, data[...])
+      let out = try PdfCrypt.cipher(kCCEncrypt, kCCAlgorithmAES, kCCOptionPKCS7Padding, aesKey(num, gen, method), iv, data[...])
       return iv + out
     }
   }
@@ -94,7 +168,7 @@ final class PdfCrypt {
     default:
       guard data.count >= 32, data.count % 16 == 0 else { throw PdfFile.Invalid("a damaged encrypted stream") }
       // CommonCrypto removes the padding by its last byte alone; a wrong one is an error here too.
-      let out = try PdfCrypt.cipher(kCCDecrypt, kCCAlgorithmAES, 0, objectKey(num, gen, streams), Array(data[0..<16]), data[16...])
+      let out = try PdfCrypt.cipher(kCCDecrypt, kCCAlgorithmAES, 0, aesKey(num, gen, streams), Array(data[0..<16]), data[16...])
       guard let last = out.last, last >= 1, last <= 16, out.count >= Int(last), out.suffix(Int(last)).allSatisfy({ $0 == last })
       else { throw PdfFile.Invalid("a damaged encrypted stream") }
       return Array(out.dropLast(Int(last)))
@@ -132,6 +206,19 @@ final class PdfCrypt {
   }
 
   private static func md5(_ b: [UInt8]) -> [UInt8] { Array(Insecure.MD5.hash(data: b)) }
+
+  /// A password padded to the 32 bytes the RC4/AES-128 key derivation wants.
+  private static func pad32(_ pw: [UInt8]) -> [UInt8] { Array((pw + pad).prefix(32)) }
+
+  /// SHA-256, -384 or -512 by `which` (0, 1, 2): the three AES-256 hash sizes.
+  private static func sha(_ which: Int, _ b: [UInt8]) -> [UInt8] {
+    let d = Data(b)
+    switch which {
+    case 1: return Array(SHA384.hash(data: d))
+    case 2: return Array(SHA512.hash(data: d))
+    default: return Array(SHA256.hash(data: d))
+    }
+  }
 
   private static func rc4(_ k: [UInt8], _ b: [UInt8]) throws -> [UInt8] {
     try cipher(kCCEncrypt, kCCAlgorithmRC4, 0, k, nil, b[...])

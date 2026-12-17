@@ -235,7 +235,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 ## 15. Hạn chế đã biết
 
 - Phiên bản 0.x: trước 1.0, một bản minor có thể đổi API (ghi ở mục **Breaking** trong [changelog](../../CHANGELOG.md)).
-- PDF có mật khẩu mở được để đọc và in (truyền `password`, hoặc để trình đọc hỏi), nhưng chưa chú thích hay ký được: luồng ghi thêm từ chối file đã mã hoá.
+- PDF có mật khẩu mở, in, chú thích và ký được (truyền `password`, hoặc để trình đọc hỏi): phần ghi thêm được mã hoá như phần còn lại của file (RC4, AES-128, AES-256), khoá file suy ra từ mật khẩu người dùng hoặc chủ sở hữu, và tôn trọng quyền do chủ sở hữu đặt. Mật khẩu được coi là ASCII (Latin-1 và UTF-8 trùng nhau ở đó).
 - Nguồn URL đọc theo đoạn và chỉ giữ chunk trong RAM, trừ khi đặt `cache` để tải cả file xuống đĩa cho đọc offline (`PdfCache.download` tải trước kèm tiến độ); bản thân các đoạn không được lưu lại. Header truyền qua `headers` trên nguồn.
 - Một khoá PDFium cho cả tiến trình: hai reader render lần lượt. Lượt render đã bắt đầu không huỷ được, và tác vụ điều khiển dài (tìm trên nhiều trang) chạy trước các lượt render đang chờ.
 - Cache trang chỉ tăng, không giảm khi tài liệu còn mở.

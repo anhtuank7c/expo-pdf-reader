@@ -31,10 +31,10 @@ enum PdfSigner {
   /// each page gets one more content stream with its strokes. Only that is
   /// appended. (PDFium's own incremental save wrote every object again: the
   /// copy was twice the size of the file.)
-  static func burnInk(input: String, output: String, inks: [Ink], progress: (Float) -> Void) throws {
+  static func burnInk(input: String, output: String, inks: [Ink], password: String = "", progress: (Float) -> Void) throws {
     let pdf: PdfFile
     do {
-      pdf = try PdfFile(path: input)
+      pdf = try PdfFile(path: input, password: password)
     } catch let e as PdfFile.Refused {
       throw e
     } catch {
@@ -245,12 +245,12 @@ enum PdfSigner {
   /// working `timestamp`, a document timestamp is then appended in a second
   /// incremental update (PAdES-LTA); if the TSA does not answer, the PAdES-LT
   /// document is kept.
-  static func signDigital(input: String, output: String, identity: Identity, options o: Options, dss: Dss? = nil, archival: Bool = false, timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
+  static func signDigital(input: String, output: String, identity: Identity, options o: Options, dss: Dss? = nil, archival: Bool = false, password: String = "", timestamp: @escaping ([UInt8]) -> [UInt8]? = { _ in nil }, progress: (Float) -> Void) throws -> String {
     guard let signer = identity.chain.first else { throw PdfFile.Invalid("No certificate") }
     let subject = try PdfSignatures.names(signer)
     let name = subject["CN"] ?? subject["O"] ?? "?"
     let now = Date()
-    let pdf = try PdfFile(path: input)
+    let pdf = try PdfFile(path: input, password: password)
     if pdf.crypt?.canSign == false { throw PdfFile.Refused("The owner of this PDF does not allow adding signatures") }
     let up = try PdfUpdate(input, pdf)
     let pageRef = try pdf.pageRef(o.page)
@@ -403,8 +403,8 @@ enum PdfSigner {
   /// was not revoked), which the new timestamp then protects. Existing DSS
   /// entries are kept; the fresh CRLs are appended, and certificates only when
   /// the document had none.
-  static func addDocTimestamp(input: String, output: String, timestamp: @escaping ([UInt8]) -> [UInt8]?, dss: Dss? = nil, progress: (Float) -> Void) throws {
-    let pdf = try PdfFile(path: input)
+  static func addDocTimestamp(input: String, output: String, timestamp: @escaping ([UInt8]) -> [UInt8]?, dss: Dss? = nil, password: String = "", progress: (Float) -> Void) throws {
+    let pdf = try PdfFile(path: input, password: password)
     if pdf.crypt?.canSign == false { throw PdfFile.Refused("The owner of this PDF does not allow adding signatures") }
     let up = try PdfUpdate(input, pdf)
     let pageRef = try pdf.pageRef(0)

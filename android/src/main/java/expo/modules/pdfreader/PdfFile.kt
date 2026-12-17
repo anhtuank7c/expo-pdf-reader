@@ -10,7 +10,7 @@ import java.util.zip.Inflater
  * kept in object streams. Values keep their source text (strings, numbers),
  * so a rewritten object says exactly what it said before, plus our change.
  */
-class PdfFile(file: java.io.File) : java.io.Closeable {
+class PdfFile(file: java.io.File, password: String = "") : java.io.Closeable {
   /** Bytes by position: the file, a block at a time, or a decoded object stream. */
   interface Bytes {
     val size: Long
@@ -125,7 +125,7 @@ class PdfFile(file: java.io.File) : java.io.Closeable {
     try {
       (resolve(trailer["Encrypt"]) as? Dict)?.let { e ->
         val id = ((resolve(trailer["ID"]) as? Arr)?.items?.firstOrNull() as? Raw)?.let { PdfCrypt.decodeString(it.text) } ?: ByteArray(0)
-        crypt = PdfCrypt(e, id, ::resolve)
+        crypt = PdfCrypt(e, id, password.toByteArray(Charsets.UTF_8), ::resolve)
       }
     } catch (e: Exception) {
       raf.close()

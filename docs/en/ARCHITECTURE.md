@@ -235,7 +235,7 @@ Every link goes through two checks before it opens:
 ## 15. Known limitations
 
 - Version 0.x: until 1.0, a minor version can change the APIs (listed under **Breaking** in the [changelog](../../CHANGELOG.md)).
-- A password-protected PDF opens for reading and printing (pass `password`, or let the reader prompt), but not for annotating or signing: the incremental-update path refuses an encrypted file.
+- A password-protected PDF opens, prints, annotates and signs (pass `password`, or let the reader prompt): the incremental update is encrypted like the rest of the file (RC4, AES-128, AES-256), the file key derived from the user's or owner's password, and the owner's permission bits are respected. The password is taken to be ASCII (Latin-1 / UTF-8 agree there).
 - A URL source streams by ranges and keeps chunks in memory only unless `cache` is set, which downloads the whole file to disk for offline reading (`PdfCache.download` prefetches with progress); ranges themselves are not persisted. Request headers pass through `headers` on the source.
 - One PDFium lock for the whole process: two reader views render one after the other. A render that has started cannot be cancelled, and long control tasks (a search over many pages) run before the queued renders.
 - The page cache grows but never shrinks while the document is open.

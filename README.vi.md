@@ -51,7 +51,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | Sách bảo vệ (DRM) | Có | - |
 | Trình đọc màn hình | VoiceOver và TalkBack, mọi phiên bản | VoiceOver, TalkBack (Android 15+) |
 | Biểu mẫu | Điền, đọc, xuất (mọi phiên bản) | Có (Android 15+) |
-| PDF có mật khẩu | Mở và in được (trình đọc hỏi mật khẩu) | Có (Android 15+) |
+| PDF có mật khẩu | Mở, in, chú thích và ký được (RC4, AES-128, AES-256) | Có (Android 15+) |
 | In | PDF và ảnh, từ file hoặc dữ liệu trong bộ nhớ | Chỉ tài liệu đang mở |
 | Dung lượng app mỗi ABI Android | Lớn hơn (PDFium ~6,6 MB chưa nén) | ~2,1 MB |
 
@@ -231,7 +231,7 @@ Sheet View của `Reader` có cả hai: Rotation (Auto, Portrait, Landscape) và
 
 ## File lớn
 
-Ký số và ký tay chạy được trên file hàng trăm MB: PDF được đọc từng khối, chỉ phần thay đổi và bảng xref được ghi thêm vào cuối (phần gốc giữ nguyên từng byte), bản sao được ghi ra file tạm, kiểm tra rồi mới đổi tên. `onFileProgress` báo tiến độ. Tối đa 2 GB; dung lượng trống được kiểm tra trước. File mã hoá không cần mật khẩu để mở (RC4, AES-128) được ký bằng chính khoá của file, nếu chủ file cho phép sửa; AES-256 và file cần mật khẩu thì từ chối.
+Ký số và ký tay chạy được trên file hàng trăm MB: PDF được đọc từng khối, chỉ phần thay đổi và bảng xref được ghi thêm vào cuối (phần gốc giữ nguyên từng byte), bản sao được ghi ra file tạm, kiểm tra rồi mới đổi tên. `onFileProgress` báo tiến độ. Tối đa 2 GB; dung lượng trống được kiểm tra trước. File mã hoá được chú thích và ký bằng chính khoá của file (RC4, AES-128, AES-256), nếu chủ file cho phép sửa; file cần mật khẩu thì truyền mật khẩu qua `documentPassword` (trình đọc tự truyền mật khẩu đã mở).
 
 ## An toàn khi mở link
 

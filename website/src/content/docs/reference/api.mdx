@@ -64,6 +64,8 @@ writeInkToPdf(input, output, doc, ids?)    // burn handwriting into the PDF
 fileOrigin(path) / revertFile(path) / markSent(path)
 ```
 
+For a password-protected PDF (RC4, AES-128, AES-256), pass the open password so the appended objects are encrypted like the rest of the file: `signPdf`'s options take `documentPassword`, and `writeInkToPdf` / `extendSignature` take a final `{ documentPassword }`. The owner's permission bits are respected.
+
 ## Printing
 
 ```ts

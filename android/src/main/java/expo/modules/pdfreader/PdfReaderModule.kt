@@ -399,12 +399,12 @@ class PdfReaderModule : Module() {
       KeyChain.choosePrivateKeyAlias(activity, { alias -> promise.resolve(alias) }, arrayOf("RSA", "EC"), null, null, -1, null)
     }
     /** Handwriting into the PDF: the document's ink annotations (or those listed) become page content. */
-    AsyncFunction("writeInkToPdf") { input: String, output: String, doc: String, ids: List<String>?, promise: Promise -> heavy(promise) {
+    AsyncFunction("writeInkToPdf") { input: String, output: String, doc: String, ids: List<String>?, options: Map<String, Any?>?, promise: Promise -> heavy(promise) {
       requireNewFile(input, output)
       val s = store()
       val inks = s.list(doc).filter { it.kind == "ink" && (ids == null || it.id in ids) }
       require(inks.isNotEmpty()) { "Nothing written by hand on this document" }
-      PdfSigner.burnInk(input.removePrefix("file://"), output.removePrefix("file://"), inks) { fileProgress(output, it) }
+      PdfSigner.burnInk(input.removePrefix("file://"), output.removePrefix("file://"), inks, options?.get("documentPassword") as? String ?: "") { fileProgress(output, it) }
       s.setOrigin(output.removePrefix("file://"), "handwriting", input.removePrefix("file://"), inks)
       // Now part of the document: no longer drawn over it. One undo step
       // deletes the copy and gives the strokes back.
@@ -454,6 +454,7 @@ class PdfReaderModule : Module() {
         ),
         dss,
         archival = options["trusted"] == true,
+        password = options["documentPassword"] as? String ?: "",
         timestamp = timestamp,
       ) { fileProgress(output, it) }
       store().setOrigin(output.removePrefix("file://"), "sign", input.removePrefix("file://"), emptyList(), name, (options["page"] as? Number)?.toInt() ?: 0)
@@ -470,13 +471,13 @@ class PdfReaderModule : Module() {
      * certificate ages. Uses the subscription TSA — needs secureLogin and the
      * `signing` feature, like trusted signing.
      */
-    AsyncFunction("extendSignature") { input: String, output: String, promise: Promise -> heavy(promise) {
+    AsyncFunction("extendSignature") { input: String, output: String, options: Map<String, Any?>?, promise: Promise -> heavy(promise) {
       requireNewFile(input, output)
       val c = requireClient()
       val timestamp: (ByteArray) -> ByteArray? = { hash -> c.timestamp(hash)?.let { Base64.decode(it, Base64.NO_WRAP) } }
       val dss = c.validationMaterial()?.let { (vCerts, vCrls) -> PdfSigner.Dss(vCerts, vCrls) }
       try {
-        PdfSigner.addDocTimestamp(input.removePrefix("file://"), output.removePrefix("file://"), timestamp, dss) { fileProgress(output, it) }
+        PdfSigner.addDocTimestamp(input.removePrefix("file://"), output.removePrefix("file://"), timestamp, dss, options?.get("documentPassword") as? String ?: "") { fileProgress(output, it) }
       } catch (e: PdfSigner.NoTimestamp) {
         throw IllegalStateException("The timestamp service did not answer — a signing subscription is required to extend a signature")
       }

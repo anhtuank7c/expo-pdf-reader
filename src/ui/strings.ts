@@ -199,6 +199,7 @@ export const READER_STRINGS = {
   continuous: 'Continuous',
   verticalPages: 'Vertical pages',
   horizontalPages: 'Horizontal pages',
+  facingPages: 'Facing pages',
   textView: 'Text view',
   textViewDetail: 'The text laid out again for the screen, at your size',
   points: (n: number) => `${n} pt`,

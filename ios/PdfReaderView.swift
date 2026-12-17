@@ -30,6 +30,10 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
 
   // props
   var horizontal = false
+  /// Facing pages (two-up spreads): a horizontal-paged mode where a slot holds two pages.
+  var spread = false
+  /// The first page stands alone, like a book cover, so the rest pair as (1,2), (3,4)...
+  var facingCover = true
   private var source: [String: Any]?
   private var initialPage = -1
   var snapToPage = false
@@ -79,6 +83,32 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   var h: CGFloat { box.bounds.height }
   var scale: CGFloat { window?.screen.scale ?? UIScreen.main.scale }
   var paged: Bool { horizontal || snapToPage }
+
+  // Facing pages: pages are grouped into slots (spreads). Without a cover, slot s
+  // holds pages (2s, 2s+1); with a cover, page 0 is alone in slot 0 and the rest
+  // pair from slot 1. Non-facing: one page per slot. These keep the slot math in
+  // one place for layout, scrolling and the current-page report.
+  private var spreadBase: Int { spread && facingCover ? 1 : 0 }
+  /// How many slots the pages fill (equals the page count when not facing).
+  var slotCount: Int {
+    guard let d = doc else { return 0 }
+    let n = d.pageCount
+    guard spread, n > spreadBase else { return n }
+    return spreadBase + (n - spreadBase + 1) / 2
+  }
+  /// The slot a page sits in.
+  func slotOf(_ page: Int) -> Int {
+    guard spread, page >= spreadBase else { return page }
+    return spreadBase + (page - spreadBase) / 2
+  }
+  /// The pages in a slot, lowest first (one or two).
+  func pagesInSlot(_ slot: Int) -> [Int] {
+    guard let d = doc else { return [] }
+    let n = d.pageCount
+    guard spread, slot >= spreadBase else { return slot < n ? [slot] : [] }
+    let lo = spreadBase + (slot - spreadBase) * 2
+    return [lo, lo + 1].filter { $0 < n }
+  }
 
   // views
   let box = SecureContainer()
@@ -294,7 +324,11 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     layoutPages()
     scrollToPage(page, animated: false)
   }
-  func setMode(_ v: String?) { if (v == "horizontal") != horizontal { relayout { horizontal.toggle(); zoom = 1 } } }
+  func setMode(_ v: String?) {
+    let h = v == "horizontal" || v == "facing", sp = v == "facing"
+    if h != horizontal || sp != spread { relayout { horizontal = h; spread = sp; zoom = 1 } }
+  }
+  func setFacingCover(_ v: Bool?) { let b = v ?? true; if b != facingCover { relayout { facingCover = b; zoom = 1 } } }
   func setSnapToPage(_ v: Bool?) { if (v == true) != snapToPage { relayout { snapToPage.toggle(); zoom = 1 } } }
   func setPageDirection(_ v: String?) { if (v == "rtl") != rtl { relayout { rtl.toggle() } } }
   func setBookmarkCorner(_ v: Bool?) { bookmarkCorner = v ?? true; redraw() }
@@ -539,6 +573,30 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
       }
       contentW = w
       contentH = y + insetBottom
+    } else if spread {
+      out = Array(repeating: .zero, count: n)
+      let half = w / 2
+      for slot in 0..<slotCount {
+        let col = CGFloat(rtl ? slotCount - 1 - slot : slot)
+        let x0 = col * w
+        let ps = pagesInSlot(slot)
+        if ps.count == 1 {
+          let i = ps[0], a = d.aspect(i)
+          let pw = min(w, free / a), ph = pw * a
+          out[i] = CGRect(x: x0 + (w - pw) / 2, y: insetTop + (free - ph) / 2, width: pw, height: ph)
+        } else {
+          for (k, i) in ps.enumerated() {
+            let a = d.aspect(i)
+            let pw = min(half, free / a), ph = pw * a
+            // The lower page index sits on the left (on the right in RTL); the pair meets at the slot's centre.
+            let onLeft = rtl ? k == 1 : k == 0
+            let x = onLeft ? x0 + half - pw : x0 + half
+            out[i] = CGRect(x: x, y: insetTop + (free - ph) / 2, width: pw, height: ph)
+          }
+        }
+      }
+      contentW = w * CGFloat(slotCount)
+      contentH = h
     } else {
       for i in 0..<n {
         let a = d.aspect(i)
@@ -602,9 +660,11 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
 
   private func slotAtCenter() -> Int {
     guard w > 0, h > 0, !pages.isEmpty else { return 0 }
+    let units = spread ? slotCount : pages.count
     let v = horizontal ? (scroll.x + w / 2) / (w * zoom) : (scroll.y + h / 2) / (h * zoom)
-    let slot = min(max(Int(v), 0), pages.count - 1)
-    return rtl && horizontal ? pages.count - 1 - slot : slot
+    let s = min(max(Int(v), 0), units - 1)
+    let slot = rtl && horizontal ? units - 1 - s : s
+    return spread ? (pagesInSlot(slot).first ?? 0) : slot
   }
   func currentPage() -> Int {
     if pages.isEmpty { return 0 }
@@ -619,7 +679,10 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   }
   func pageOffset(_ page: Int) -> CGPoint {
     let i = min(max(page, 0), pages.count - 1)
-    if horizontal { return CGPoint(x: CGFloat(rtl ? pages.count - 1 - i : i) * w * zoom, y: scroll.y) }
+    if horizontal {
+      let units = spread ? slotCount : pages.count, slot = slotOf(i)
+      return CGPoint(x: CGFloat(rtl ? units - 1 - slot : slot) * w * zoom, y: scroll.y)
+    }
     if snapToPage { return CGPoint(x: scroll.x, y: CGFloat(i) * h * zoom) }
     return CGPoint(x: scroll.x, y: (pages[i].minY - gap - insetTop) * zoom)
   }
@@ -1147,7 +1210,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     let n = page >= 0 ? normalized(page, p) : .zero
     let off = pages.isEmpty ? .zero : pageOffset(currentPage())
     let aligned = !paged || zoom > 1.01 || (horizontal ? abs(scroll.x - off.x) < 1 : abs(scroll.y - off.y) < 1)
-    return ["zoom": Double(zoom), "scrollX": Double(scroll.x * scale), "scrollY": Double(scroll.y * scale), "width": Int(w * scale), "height": Int(h * scale), "mode": horizontal ? "horizontal" : "vertical",
+    return ["zoom": Double(zoom), "scrollX": Double(scroll.x * scale), "scrollY": Double(scroll.y * scale), "width": Int(w * scale), "height": Int(h * scale), "mode": spread ? "facing" : (horizontal ? "horizontal" : "vertical"),
             "page": currentPage(), "pointPage": page, "pointX": Double(n.x), "pointY": Double(n.y), "pageAligned": aligned, "touches": touches, "doubleTaps": doubleTaps]
   }
 

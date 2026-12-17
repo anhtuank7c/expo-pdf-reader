@@ -72,7 +72,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   private val onPagePress by EventDispatcher()
   private val onFormChange by EventDispatcher()
 
-  enum class Mode { VERTICAL, HORIZONTAL }
+  enum class Mode { VERTICAL, HORIZONTAL, FACING }
 
   private val density = resources.displayMetrics.density
   private val gap = 8 * density
@@ -165,10 +165,26 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   fun setMode(value: String?) {
-    val m = if (value == "horizontal") Mode.HORIZONTAL else Mode.VERTICAL
+    val m = when (value) {
+      "horizontal" -> Mode.HORIZONTAL
+      "facing" -> Mode.FACING
+      else -> Mode.VERTICAL
+    }
     if (m == mode) return
     val page = currentPage()
     mode = m
+    zoom = 1f
+    layoutPages()
+    scrollToPage(page, animated = false)
+  }
+
+  /** Facing pages: the first page stands alone like a cover, so the rest pair as (1,2), (3,4)... */
+  private var facingCover = true
+  fun setFacingCover(value: Boolean?) {
+    val b = value ?: true
+    if (b == facingCover) return
+    val page = currentPage()
+    facingCover = b
     zoom = 1f
     layoutPages()
     scrollToPage(page, animated = false)
@@ -280,14 +296,41 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   /** One page per screen: horizontal mode, or vertical with snapToPage. */
-  private val paged get() = mode == Mode.HORIZONTAL || snapToPage
+  /** Both paged side-scrolling modes: plain horizontal and facing (two-up). */
+  private val horizontal get() = mode == Mode.HORIZONTAL || mode == Mode.FACING
+  private val spread get() = mode == Mode.FACING
+  private val paged get() = horizontal || snapToPage
+
+  // Facing pages: pages are grouped into slots (spreads). Without a cover, slot s
+  // holds pages (2s, 2s+1); with a cover, page 0 is alone in slot 0 and the rest
+  // pair from slot 1. Non-facing: one page per slot. Kept in one place for layout,
+  // scrolling and the current-page report.
+  private val spreadBase get() = if (spread && facingCover) 1 else 0
+  private val slotCount: Int
+    get() {
+      val n = doc?.pageCount ?: 0
+      if (!spread || n <= spreadBase) return n
+      return spreadBase + (n - spreadBase + 1) / 2
+    }
+  private fun slotOf(page: Int): Int {
+    if (!spread || page < spreadBase) return page
+    return spreadBase + (page - spreadBase) / 2
+  }
+  private fun pagesInSlot(slot: Int): List<Int> {
+    val n = doc?.pageCount ?: 0
+    if (!spread || slot < spreadBase) return if (slot in 0 until n) listOf(slot) else emptyList()
+    val lo = spreadBase + (slot - spreadBase) * 2
+    return listOf(lo, lo + 1).filter { it < n }
+  }
 
   /** The page slot under the middle of the screen, in a paged mode. */
   private fun slotAtCenter(w: Int = width, h: Int = height): Int {
-    val slot = (if (mode == Mode.HORIZONTAL) (scrollXf + w / 2f) / (w * zoom) else (scrollYf + h / 2f) / (h * zoom))
-      .toInt().coerceIn(0, max(pages.size - 1, 0))
+    val units = if (spread) slotCount else pages.size
+    val raw = (if (horizontal) (scrollXf + w / 2f) / (w * zoom) else (scrollYf + h / 2f) / (h * zoom))
+      .toInt().coerceIn(0, max(units - 1, 0))
     // Right to left: the first page is the rightmost slot.
-    return if (rtl && mode == Mode.HORIZONTAL) pages.size - 1 - slot else slot
+    val slot = if (rtl && horizontal) units - 1 - raw else raw
+    return if (spread) pagesInSlot(slot).firstOrNull() ?: 0 else slot
   }
 
   /** Settles on the nearest page after a release, a zoom back, between two pages. */
@@ -758,7 +801,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       // Enlarged: down the page meanwhile, then on to the top of the next.
       if (zoom > 1.01f) {
         val slot = height * zoom
-        val top = if (mode == Mode.HORIZONTAL) 0f else page * slot
+        val top = if (horizontal) 0f else page * slot
         val most = top + slot - height
         if (scrollYf < most) scrollYf = min(most, scrollYf + (slot - height) / (seconds * 0.9f) * dt)
       }
@@ -768,11 +811,13 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
         emitAutoScroll()
       }
       if (pageTimer >= seconds) {
-        if (page >= pages.size - 1) return finishAutoScroll()
+        if (slotOf(page) >= slotCount - 1) return finishAutoScroll()
         pageTimer = 0f
-        val (x, y) = pageOffset(page + 1)
+        // Facing: step to the first page of the next spread.
+        val next = if (spread) pagesInSlot(slotOf(page) + 1).firstOrNull() ?: (page + 1) else page + 1
+        val (x, y) = pageOffset(next)
         // Enlarged: the same part across, from the top.
-        if (zoom > 1.01f && mode == Mode.HORIZONTAL) animateScroll(scrollXf + (if (rtl) -1 else 1) * width * zoom, 0f)
+        if (zoom > 1.01f && horizontal) animateScroll(scrollXf + (if (rtl) -1 else 1) * width * zoom, 0f)
         else if (zoom > 1.01f) animateScroll(scrollXf, y)
         else animateScroll(x, y)
       }
@@ -1061,6 +1106,35 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       }
       contentW = w
       contentH = y + insetBottom
+    } else if (spread) {
+      // Facing pages: a slot one screen wide holds up to two pages, side by side.
+      val free = h - insetTop - insetBottom
+      val half = w / 2
+      val top = insetTop
+      for (slot in 0 until slotCount) {
+        val col = if (rtl) slotCount - 1 - slot else slot
+        val x0 = col * w
+        val ps = pagesInSlot(slot)
+        if (ps.size == 1) {
+          val i = ps[0]
+          val a = d.aspect(i)
+          val pw = min(w, free / a)
+          val ph = pw * a
+          pages[i].set(x0 + (w - pw) / 2, top + (free - ph) / 2, x0 + (w + pw) / 2, top + (free + ph) / 2)
+        } else {
+          ps.forEachIndexed { k, i ->
+            val a = d.aspect(i)
+            val pw = min(half, free / a)
+            val ph = pw * a
+            // The lower page index sits on the left (on the right in RTL); the pair meets at the slot's centre.
+            val onLeft = if (rtl) k == 1 else k == 0
+            val x = if (onLeft) x0 + half - pw else x0 + half
+            pages[i].set(x, top + (free - ph) / 2, x + pw, top + (free + ph) / 2)
+          }
+        }
+      }
+      contentW = w * slotCount
+      contentH = h
     } else {
       // Between the bars when they show.
       val free = h - insetTop - insetBottom
@@ -1105,7 +1179,11 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
     val p = pages[page.coerceIn(0, pages.size - 1)]
     val i = page.coerceIn(0, pages.size - 1)
     return when {
-      mode == Mode.HORIZONTAL -> Pair((if (rtl) pages.size - 1 - i else i) * width * zoom, scrollYf)
+      horizontal -> {
+        val units = if (spread) slotCount else pages.size
+        val slot = slotOf(i)
+        Pair((if (rtl) units - 1 - slot else slot) * width * zoom, scrollYf)
+      }
       snapToPage -> Pair(scrollXf, i * height * zoom)
       else -> Pair(scrollXf, (p.top - gap - insetTop) * zoom)
     }
@@ -1182,7 +1260,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
         // One page per fling, in the direction of the swipe.
         val current = slotAtCenter()
         // Right to left: a swipe to the right goes forward.
-        val v = if (mode == Mode.HORIZONTAL) (if (rtl) -vx else vx) else vy
+        val v = if (horizontal) (if (rtl) -vx else vx) else vy
         val target = when {
           v < -500 -> current + 1
           v > 500 -> current - 1
@@ -1406,7 +1484,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
       "width" to width, "height" to height, "mode" to mode.name.lowercase(), "page" to currentPage(),
       "pointPage" to page, "pointX" to nx.toDouble(), "pointY" to ny.toDouble(),
       // Horizontal mode at 1×: is a page exactly in view?
-      "pageAligned" to (!paged || zoom > 1.01f || if (mode == Mode.HORIZONTAL) abs(scrollXf - pageOffset(currentPage()).first) < 1 else abs(scrollYf - currentPage() * height) < 1),
+      "pageAligned" to (!paged || zoom > 1.01f || if (horizontal) abs(scrollXf - pageOffset(currentPage()).first) < 1 else abs(scrollYf - currentPage() * height) < 1),
       "touches" to touches, "doubleTaps" to doubleTaps,
     )
   }

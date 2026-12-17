@@ -417,6 +417,7 @@ public class PdfReaderModule: Module {
       Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit", "onFormChange")
       Prop("source") { (v: PdfReaderView, x: [String: Any]?) in v.setSource(x) }
       Prop("mode") { (v: PdfReaderView, x: String?) in v.setMode(x) }
+      Prop("facingCover") { (v: PdfReaderView, x: Bool?) in v.setFacingCover(x) }
       Prop("snapToPage") { (v: PdfReaderView, x: Bool?) in v.setSnapToPage(x) }
       Prop("pageDirection") { (v: PdfReaderView, x: String?) in v.setPageDirection(x) }
       Prop("bookmarkCorner") { (v: PdfReaderView, x: Bool?) in v.setBookmarkCorner(x) }

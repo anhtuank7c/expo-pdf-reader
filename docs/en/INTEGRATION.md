@@ -105,7 +105,7 @@ const ref = useRef<PdfReaderViewRef>(null);
   ref={ref}
   style={{ flex: 1 }}
   source={{ uri: 'file:///.../contract.pdf' }}
-  mode="vertical"               // or "horizontal"; snapToPage for one page at a time
+  mode="vertical"               // "horizontal", or "facing" (two-up spreads); snapToPage for one page at a time
   pageTheme="day"               // "sepia", "night"
   contentInset={{ top: 100, bottom: 80 }}   // room for your bars
   onLoad={(e) => setCount(e.pageCount)}
@@ -123,7 +123,7 @@ Main props:
 | --- | --- |
 | `source` | `{ uri }` (file or URL) or `{ bookId }` (protected book) |
 | `initialPage` | The page to open at (by default where the reader left off) |
-| `mode`, `snapToPage`, `pageDirection` | Layout: vertical or horizontal, one page at a time, right to left |
+| `mode`, `facingCover`, `snapToPage`, `pageDirection` | Layout: vertical, horizontal or facing (two-up spreads; `facingCover` keeps the first page alone), one page at a time, right to left |
 | `pageTheme`, `colors`, `labels` | Page color, the app's colors for the minimap and around the pages, the words drawn by the view |
 | `contentInset`, `minimapAutoHide`, `keepAwake` | Full screen: room for bars, the minimap fading, the screen kept on |
 | `tool`, `inkColor`, `inkWidth`, `signatureEditing` | `none`, `ink` (one finger writes, two scroll), `note`, `place` |

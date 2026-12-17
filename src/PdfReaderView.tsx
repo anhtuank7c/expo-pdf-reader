@@ -131,8 +131,18 @@ export type PdfReaderLabels = {
 
 export type PdfReaderViewProps = ViewProps & {
   source: PdfSource;
-  /** `vertical`: continuous scroll. `horizontal`: one page at a time, swiped. */
-  mode?: 'vertical' | 'horizontal';
+  /**
+   * `vertical`: continuous scroll. `horizontal`: one page at a time, swiped.
+   * `facing`: two pages side by side per swipe (spreads), for tablets and
+   * landscape.
+   */
+  mode?: 'vertical' | 'horizontal' | 'facing';
+  /**
+   * `facing` mode only: the first page stands alone, like a book cover, so the
+   * rest pair as (1,2), (3,4)… Default true. Set false to pair from the first
+   * page: (0,1), (2,3)…
+   */
+  facingCover?: boolean;
   /** 0-based page shown when the document opens. By default, where the reader left off. */
   /**
    * `vertical` mode only: one page at a time, each page fit to the screen, a
@@ -449,7 +459,7 @@ export type PdfReaderViewRef = {
     scrollY: number;
     width: number;
     height: number;
-    mode: 'vertical' | 'horizontal';
+    mode: 'vertical' | 'horizontal' | 'facing';
     page: number;
     pointPage: number;
     pointX: number;

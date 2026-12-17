@@ -59,6 +59,7 @@ export type ReaderIconName =
   | 'layoutScroll'
   | 'layoutVertical'
   | 'layoutHorizontal'
+  | 'layoutFacing'
   | 'day'
   | 'sepia'
   | 'night'
@@ -113,6 +114,7 @@ const GLYPHS: Record<ReaderIconName, [MciName, MciName?]> = {
   layoutScroll: ['view-sequential-outline'],
   layoutVertical: ['view-day-outline'],
   layoutHorizontal: ['book-open-page-variant-outline'],
+  layoutFacing: ['book-open-variant'],
   day: ['white-balance-sunny'],
   sepia: ['coffee-outline'],
   night: ['weather-night'],

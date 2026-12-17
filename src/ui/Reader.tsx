@@ -125,7 +125,7 @@ export type ReaderAction = {
 /** The reader's choices, kept on the phone between documents. */
 export type ReaderSettings = {
   theme: Look | 'auto';
-  mode: 'vertical' | 'horizontal';
+  mode: 'vertical' | 'horizontal' | 'facing';
   /** Vertical, one page at a time. */
   snap: boolean;
   fontSize: number;
@@ -146,7 +146,7 @@ export type ReaderProps = {
   source: PdfSource;
   initialPage?: number;
   /** Overrides the reader's saved layout. */
-  initialMode?: 'vertical' | 'horizontal';
+  initialMode?: 'vertical' | 'horizontal' | 'facing';
   /** What the reader offers (see ReaderFeatures). */
   features?: ReaderFeatures;
   /** The words of the reader: any of READER_STRINGS, in another language or other words. */
@@ -329,7 +329,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     });
   const [modeOverride, setModeOverride] = useState(initialMode);
   const mode = modeOverride ?? prefs.mode;
-  const setMode = (m: 'vertical' | 'horizontal', snap = prefs.snap) => {
+  const setMode = (m: 'vertical' | 'horizontal' | 'facing', snap = prefs.snap) => {
     setModeOverride(undefined);
     setPref({ mode: m, snap });
   };
@@ -1918,15 +1918,16 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
                     ['scroll', T.continuous, 'vertical', false],
                     ['vpages', T.verticalPages, 'vertical', true],
                     ['hpages', T.horizontalPages, 'horizontal', true],
+                    ['facing', T.facingPages, 'facing', true],
                   ] as const
                 ).map(([key, name, m, snap]) => {
-                  const on = !reflow && mode === m && (m === 'horizontal' || prefs.snap === snap);
+                  const on = !reflow && mode === m && (m === 'horizontal' || m === 'facing' || prefs.snap === snap);
                   return (
                     <Pressable key={key} onPress={() => {
                         leaveReflow();
                         setMode(m, m === 'vertical' ? snap : prefs.snap);
                       }} style={[styles.segmentItem, styles.segmentWideItem, styles.layoutItem, on && styles.segmentOn]}>
-                      {icon(key === 'scroll' ? 'layoutScroll' : key === 'vpages' ? 'layoutVertical' : 'layoutHorizontal', 22, on ? c.onAccent : c.fg)}
+                      {icon(key === 'scroll' ? 'layoutScroll' : key === 'vpages' ? 'layoutVertical' : key === 'facing' ? 'layoutFacing' : 'layoutHorizontal', 22, on ? c.onAccent : c.fg)}
                       <Text style={[styles.segmentText, styles.layoutText, on && styles.segmentTextOn]}>{name}</Text>
                     </Pressable>
                   );

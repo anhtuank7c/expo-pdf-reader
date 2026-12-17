@@ -105,7 +105,7 @@ const ref = useRef<PdfReaderViewRef>(null);
   ref={ref}
   style={{ flex: 1 }}
   source={{ uri: 'file:///.../contract.pdf' }}
-  mode="vertical"               // hoặc "horizontal"; snapToPage để lật từng trang
+  mode="vertical"               // "horizontal", hoặc "facing" (hai trang đối nhau); snapToPage để lật từng trang
   pageTheme="day"               // "sepia", "night"
   contentInset={{ top: 100, bottom: 80 }}   // chỗ cho thanh của bạn
   onLoad={(e) => setCount(e.pageCount)}
@@ -123,7 +123,7 @@ Các prop chính:
 | --- | --- |
 | `source` | `{ uri }` (file hoặc URL) hoặc `{ bookId }` (sách bảo vệ) |
 | `initialPage` | Trang mở đầu (mặc định là chỗ đọc dở) |
-| `mode`, `snapToPage`, `pageDirection` | Bố cục: dọc hoặc ngang, lật từng trang, phải sang trái |
+| `mode`, `facingCover`, `snapToPage`, `pageDirection` | Bố cục: dọc, ngang hoặc facing (hai trang đối nhau; `facingCover` giữ trang đầu đứng riêng), lật từng trang, phải sang trái |
 | `pageTheme`, `colors`, `labels` | Màu trang, màu của app cho minimap và vùng quanh trang, chữ mà view tự vẽ |
 | `contentInset`, `minimapAutoHide`, `keepAwake` | Toàn màn hình: chỗ cho thanh, minimap tự mờ, giữ màn hình sáng |
 | `tool`, `inkColor`, `inkWidth`, `signatureEditing` | `none`, `ink` (một ngón viết, hai ngón cuộn), `note`, `place` |

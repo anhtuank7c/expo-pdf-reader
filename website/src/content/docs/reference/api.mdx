@@ -12,7 +12,8 @@ The native view that draws the pages. Key props:
 | Prop | Type | |
 | --- | --- | --- |
 | `source` | `PdfSource` | `{ uri }` (file, `http(s)` or `content://`), `{ bookId }` (sealed book), `{ base64 }` (in-memory) or `{ asset }` (`require()`). Any source takes `password`; an `http(s)` `{ uri }` also takes `headers`, `cache`, `maxAgeMs` and `cacheKey` (see [Offline cache](#offline-cache)) |
-| `mode` | `'vertical' \| 'horizontal'` | Continuous scroll, or page by page |
+| `mode` | `'vertical' \| 'horizontal' \| 'facing'` | Continuous scroll, page by page, or two-up spreads |
+| `facingCover` | `boolean` | Facing mode: keep the first page alone like a cover (default true) |
 | `snapToPage` | `boolean` | One page at a time in vertical mode |
 | `pageTheme` | `'day' \| 'sepia' \| 'night'` | Page colors (hues kept) |
 | `pageDirection` | `'ltr' \| 'rtl'` | Right-to-left for Arabic, Hebrew, Persian |

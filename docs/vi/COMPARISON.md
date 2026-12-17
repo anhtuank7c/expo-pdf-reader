@@ -23,7 +23,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | **Nguồn** | File, URL `http(s)` đọc bằng request `Range`, dữ liệu trong bộ nhớ (`{ base64 }`), asset đóng gói (`require()`), (Android) `content://`, sách niêm phong từ server của bạn | File, `http(s)` (tải cả file, `GET`), asset đóng gói, `content://`, base64, nhiều file ghép làm một |
 | **Mở PDF lớn từ mạng** | Đọc theo đoạn, không tải cả file: sách scan 529 MB mở trong 134 ms, đọc dưới 1 MB, bất kể cách file được sắp xếp ([Benchmark](BENCHMARKS.md)) | Sau khi tải xong cả file (sách 529 MB: ~111 s) |
 | **Cache** | Cache đĩa tùy chọn cho toàn bộ PDF từ xa, theo phiên hoặc lâu dài, kiểm tra lại bằng `ETag` / `Last-Modified`, dùng bản cũ khi offline kèm `isStale`, tải trước kèm tiến độ (`PdfCache.download`); cache đĩa mã hóa theo đoạn cho sách bảo vệ; mặc định URL thường đọc theo đoạn và không giữ gì | Bản tải về theo phiên hoặc lâu dài, kiểm tra lại bằng `ETag` / `Last-Modified`, dùng bản cũ khi offline |
-| **Bố cục** | Cuộn dọc liên tục, từng trang (dọc hoặc ngang), phải sang trái | Dọc, ngang, theo trang, phải sang trái, một trang, hai trang đối nhau |
+| **Bố cục** | Cuộn dọc liên tục, từng trang (dọc hoặc ngang), hai trang đối nhau (dạng spread, có hoặc không có bìa đứng riêng), phải sang trái | Dọc, ngang, theo trang, phải sang trái, một trang, hai trang đối nhau |
 | **Phóng to** | Chụm, chạm đúp, phóng bằng một ngón; tile 512 px, nét ở 6x | Chụm, chạm đúp, `minScale`/`maxScale` |
 | **Màu trang** | Ngày, sepia, đêm (giữ sắc màu) | Tối (đảo độ sáng, giữ sắc màu) |
 | **Chọn chữ** | Có, tay kéo, sao chép (theo giấy phép của sách) | Có (Android 15+) |
@@ -49,4 +49,4 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 
 ## expo-pdf-reader chưa làm
 
-Chú thích hay ký PDF có mật khẩu (PDF đó mở để đọc và in được), hai trang đối nhau. Các mục này đã có trong danh sách; xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).
+Chú thích hay ký PDF có mật khẩu (PDF đó mở để đọc và in được). Mục này đã có trong danh sách; xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).

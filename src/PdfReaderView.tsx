@@ -221,6 +221,15 @@ export type PdfReaderViewProps = ViewProps & {
    */
   pageAccessibilityLabel?: string;
   /**
+   * Let the reader fill AcroForm fields: a tap toggles a checkbox or radio in
+   * place, or opens an editor for a text or choice field. Each change is
+   * reported with `onFormChange`. Read fields with `getFormFields`, set them
+   * with `setFormFieldValues`, and write a filled copy with `exportDocument`.
+   */
+  enableFormFilling?: boolean;
+  /** A form field was changed in the reader (not by `setFormFieldValues`). */
+  onFormChange?: (event: { field: FormField }) => void;
+  /**
    * A link, address, number, date or code was tapped (a link to another page
    * of the document is followed directly). Check `safety`, and the server's
    * `checkLink`, before `openTarget`.
@@ -322,6 +331,25 @@ export type OutlineItem = { title: string; level: number; page?: number };
 
 export type PdfBlock ={ type: 'heading' | 'paragraph'; text: string; /** Size relative to the body text. */ scale: number };
 
+export type FormFieldType = 'text' | 'checkbox' | 'radio' | 'combo' | 'list' | 'signature' | 'unknown';
+/** Where a field is drawn, normalized to its page (0..1, y from the top), like `onPagePress`. */
+export type FormWidget = { page: number; x: number; y: number; width: number; height: number };
+export type FormField = {
+  /** The field's fully qualified name (its key for `setFormFieldValues`). */
+  name: string;
+  type: FormFieldType;
+  /** The current value. For a checkbox or radio, its on-state name or "Off" — see `isChecked`. */
+  value: string;
+  /** Checkbox and radio only: whether it is on. */
+  isChecked?: boolean;
+  /** Radio, combo and list: the values that can be chosen. */
+  options?: string[];
+  isRequired: boolean;
+  isReadOnly: boolean;
+  /** One box per place the field is drawn (a radio group has several). */
+  widgets: FormWidget[];
+};
+
 export type PdfReaderViewRef = {
   /** Puts a signature in the middle of what is on screen, held: drag it, resize it. Waits for the document if it is being opened (again). Resolves to its annotation id, or null if it could not. */
   placeSignature(signature: SavedSignature): Promise<string | null>;
@@ -349,7 +377,35 @@ export type PdfReaderViewRef = {
   }>;
   /** Checks the document's digital signatures. `trustedRoots`: PEM roots to trust besides the system's (Android or iOS). */
   getSignatures(trustedRoots?: string[]): Promise<PdfSignature[]>;
-  getDocumentInfo(): Promise<{ docKey: string; path: string | null; pageCount: number; page: number; signatureCount: number; canPrint: boolean } | null>;
+  getDocumentInfo(): Promise<{
+    docKey: string;
+    path: string | null;
+    pageCount: number;
+    page: number;
+    signatureCount: number;
+    canPrint: boolean;
+    /** Whether the reader can fill this document's form fields (always true: PDFium fills on every device). */
+    canFillForms: boolean;
+    /** Whether `exportDocument` can write a filled copy (false for streamed or sealed documents). */
+    canExport: boolean;
+  } | null>;
+  /** Every fillable AcroForm field of the document (empty if it has no form). */
+  getFormFields(): Promise<FormField[]>;
+  /**
+   * Fills fields by name, all or nothing. A text or editable-combo field takes a
+   * string; a checkbox or radio a boolean or the on-state / option value; a combo
+   * or list an option. Rejects with `invalid-argument` (unknown field or a value of
+   * the wrong kind) or `not-permitted` (read-only) without changing anything.
+   * Does not fire `onFormChange` — that reports edits made in the reader.
+   */
+  setFormFieldValues(values: Record<string, string | number | boolean>): Promise<{ updated: number }>;
+  /**
+   * Writes the document, with its fields as filled, to a new file and resolves with
+   * the path (`filePath` chooses where; otherwise a file next to the source). The
+   * source is never changed and password protection is kept. Local files only: a
+   * streamed or sealed document rejects with `not-supported`.
+   */
+  exportDocument(options?: { filePath?: string }): Promise<{ filePath: string }>;
   /**
    * Prints the open document through the system print dialog (iOS
    * `UIPrintInteractionController`, Android `PrintManager`). A file prints
@@ -414,7 +470,8 @@ type Handlers =
   | 'onAutoScroll'
   | 'onLinkPress'
   | 'onBookmarkToggle'
-  | 'onSignatureEdit';
+  | 'onSignatureEdit'
+  | 'onFormChange';
 type NativeRef = Omit<PdfReaderViewRef, 'highlightSelection' | 'getSignatures' | 'selectAt' | 'setSearchHits' | 'simulateRail'> & {
   simulateRail(action: number, along: number, away: number): Promise<void>;
   setSearchHits(hits: SearchHit[] | null, current: number | null): Promise<void>;
@@ -501,7 +558,7 @@ const NativeView = requireNativeViewManager('ExpoPdfReader') as ComponentType<Na
  * bookmarks, a minimap, and reading progress kept per document.
  */
 export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(function PdfReaderView(props, ref) {
-  const { source, onLoad, onPageChange, onError, onPageError, onSelectionChange, onAnnotationPress, onPagePress, onAutoScroll, onLinkPress, onBookmarkToggle, onSignatureEdit, colors, ...rest } = props;
+  const { source, onLoad, onPageChange, onError, onPageError, onSelectionChange, onAnnotationPress, onPagePress, onAutoScroll, onLinkPress, onBookmarkToggle, onSignatureEdit, onFormChange, colors, ...rest } = props;
   // A bundled `{ asset }` source resolves to a file first; any other source is
   // returned at once, so only an asset delays the first render.
   const resolvedSource = useResolvedSource(source);
@@ -527,6 +584,9 @@ export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(fu
     getPageBlocks: (page) => call((n) => n.getPageBlocks(page), { page, scan: false, unreadable: false, blocks: [] }),
     getSignatures: (roots) => call((n) => n.getSignatures(roots ?? null), []),
     getDocumentInfo: () => call((n) => n.getDocumentInfo(), null),
+    getFormFields: () => call((n) => n.getFormFields(), []),
+    setFormFieldValues: (values) => native.current!.setFormFieldValues(values),
+    exportDocument: (options) => native.current!.exportDocument(options),
     print: (options) => call((n) => n.print(options), { completed: false }),
     simulateDoubleTap: (x, y) => call((n) => n.simulateDoubleTap(x, y), undefined),
     simulateSwipe: (x0, y0, x1, y1, ms) => call((n) => n.simulateSwipe(x0, y0, x1, y1, ms), undefined),
@@ -564,6 +624,7 @@ export const PdfReaderView = forwardRef<PdfReaderViewRef, PdfReaderViewProps>(fu
       onLinkPress={pass(onLinkPress)}
       onBookmarkToggle={pass(onBookmarkToggle)}
       onSignatureEdit={onSignatureEdit && ((e) => onSignatureEdit({ ...e.nativeEvent, id: e.nativeEvent.id || null }))}
+      onFormChange={pass(onFormChange)}
     />
   );
 });

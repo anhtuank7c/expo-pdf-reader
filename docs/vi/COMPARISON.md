@@ -30,7 +30,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | **Tìm kiếm** | Không phân biệt dấu ("thue" ra "thuế"), cụm từ qua dòng, trả dần, hủy được, kết quả hiện trên minimap | Tìm, kế tiếp/trước, màu highlight (Android 15+) |
 | **Mục lục** | Có | Có |
 | **Chú thích** | Tạo và sửa highlight, ghi chú, viết tay, bookmark; hoàn tác/làm lại; lưu SQLite; đồng bộ với server của bạn hoặc xuất ra | Chỉ hiển thị (Android: highlight, ghi chú, free text từ 15+; không bao giờ có viết tay, hình, gạch chân); chưa có sửa |
-| **Biểu mẫu** | Hiển thị, chưa điền được | Điền, đọc, xuất (Android 15+ hoặc SDK ext 13); không chạy JavaScript, không XFA |
+| **Biểu mẫu** | Điền, đọc và xuất trường AcroForm (checkbox, radio, text, lựa chọn), mọi phiên bản; không chạy JavaScript, không XFA | Điền, đọc, xuất (Android 15+ hoặc SDK ext 13); không chạy JavaScript, không XFA |
 | **PDF có mật khẩu** | Mở và in được (trình đọc hỏi mật khẩu); chưa chú thích hay ký được | Có (Android 15+) |
 | **Chữ ký số** | Ký (PAdES, con dấu hiển thị, KeyChain của Android / Keychain của iOS / .p12), kiểm tra | Báo vị trí ô chữ ký, không ký được |
 | **Liên kết** | Link trong tài liệu; URL, email, số điện thoại, ngày tháng và mã QR/mã vạch trên trang; kiểm tra độ an toàn của link | `onLinkPress` cho link URL, link nội bộ |
@@ -43,10 +43,10 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 
 ## Nên chọn cái nào
 
-**react-native-better-pdf** khi app hiển thị tài liệu thông thường (hóa đơn, biểu mẫu, hướng dẫn) mà người dùng có sẵn trên máy hoặc tải về cả file, phần lớn trên Android đời mới: có điền biểu mẫu, app nhỏ, và engine được cập nhật theo hệ điều hành.
+**react-native-better-pdf** khi app hiển thị tài liệu thông thường (hóa đơn, biểu mẫu, hướng dẫn) mà người dùng có sẵn trên máy hoặc tải về cả file, phần lớn trên Android đời mới: app nhỏ, và engine được cập nhật theo hệ điều hành.
 
 **expo-pdf-reader** khi tài liệu lớn (sách scan hàng trăm MB), đến từ server của bạn, cần được bảo vệ, hoặc để đọc lâu chứ không phải xem qua: đọc theo đoạn thay vì tải cả file, chạy như nhau trên mọi phiên bản Android, cho người đọc highlight, viết và ký, và giữ sách ở dạng mã hóa trên máy. App cũng in được một PDF hoặc mã QR/mã vạch do app tạo trong bộ nhớ, cho hóa đơn và bill trong app, mà không ghi ra đĩa.
 
 ## expo-pdf-reader chưa làm
 
-Chú thích hay ký PDF có mật khẩu (PDF đó mở để đọc và in được), điền biểu mẫu, hai trang đối nhau. Các mục này đã có trong danh sách; xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).
+Chú thích hay ký PDF có mật khẩu (PDF đó mở để đọc và in được), hai trang đối nhau. Các mục này đã có trong danh sách; xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).

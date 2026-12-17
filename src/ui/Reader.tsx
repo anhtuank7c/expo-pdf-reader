@@ -92,6 +92,8 @@ export type ReaderFeatures = {
   textView?: boolean;
   /** The View sheet (colors, layout, rotation…). */
   viewSettings?: boolean;
+  /** Fill AcroForm fields by tapping them while reading (checkbox, radio, text, choice). */
+  forms?: boolean;
 };
 
 /** Where the reader is, for the app's own buttons. Pages count from 0. */
@@ -282,7 +284,7 @@ const TITLE_ROW = 52;
 const TABS_ROW = 44;
 const BOTTOM_ROW = 62;
 
-const ALL: Required<ReaderFeatures> = { annotate: true, sign: true, assistant: false, backup: false, print: true, search: true, contents: true, autoScroll: true, textView: true, viewSettings: true };
+const ALL: Required<ReaderFeatures> = { annotate: true, sign: true, assistant: false, backup: false, print: true, search: true, contents: true, autoScroll: true, textView: true, viewSettings: true, forms: true };
 
 /**
  * A whole reading screen around PdfReaderView: the title bar, the tabs of
@@ -1401,6 +1403,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
         detectLinks={prefs.detect}
         detectCodes={prefs.detect}
         pageAccessibilityLabel={T.pageA11yLabel}
+        enableFormFilling={has.forms}
         contentInset={chrome ? { top: topH, bottom: bottomH } : { top: 0, bottom: 0 }}
         onLinkPress={(e) => {
           const target = e as PageTarget;

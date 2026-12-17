@@ -12,6 +12,12 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 - Screen-reader access to page text: TalkBack and VoiceOver now read a document. Each on-screen page is an accessibility element announced as "Page X of Y", followed by the page's text, in document order; TalkBack's scroll gestures move page by page, and VoiceOver announces the page on change. A `pageAccessibilityLabel` prop sets the label (`{page}` and `{pageCount}` are filled in; the `Reader` screen localises it through its strings). Works on every Android version, not only Android 15+.
 
+- Form filling: AcroForm fields can now be read, set and exported, with PDFium on every Android and iOS version. A new `enableFormFilling` prop lets a tap fill a field in the reader — a checkbox or radio toggles in place, a text field opens an input, a combo box or list a picker — and each reader edit is reported with `onFormChange`. `getFormFields()` lists every field (`name`, `type`, `value`, `isChecked`, `options`, `isRequired`, `isReadOnly`, `widgets`); `setFormFieldValues(values)` fills fields by name, all-or-nothing, rejecting `invalid-argument` (unknown field or wrong value) or `not-permitted` (read-only) without changing anything and without firing `onFormChange`; `exportDocument({ filePath? })` writes a filled copy to a new file, never changing the source and keeping password protection (local files only — a streamed or sealed document rejects with `not-supported`). `getDocumentInfo()` reports `canFillForms` and `canExport`. The ready-made `Reader` enables filling with its `forms` feature (on by default). Not supported: XFA forms, form JavaScript and field calculations.
+
+### Fixed
+
+- Android accessibility: the TalkBack scroll actions added in the previous entry referenced `AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD.id`, which does not compile (the constant is an `Int`); page-by-page scrolling by a screen reader now works.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

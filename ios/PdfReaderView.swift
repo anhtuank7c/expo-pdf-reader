@@ -18,6 +18,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   let onLinkPress = EventDispatcher()
   let onBookmarkToggle = EventDispatcher()
   let onSignatureEdit = EventDispatcher()
+  let onFormChange = EventDispatcher()
 
   typealias Annotation = AnnotationStore.Annotation
   static let signature = "signature"
@@ -49,6 +50,9 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   var insetTop: CGFloat = 0
   var insetBottom: CGFloat = 0
   var signatureEditing = false
+  var formFilling = false
+  /// Fillable fields, read once per document (nil until first asked / needed).
+  var formFieldCache: [[String: Any]]?
 
   // document
   var renderer: PageRenderer?
@@ -712,6 +716,17 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
   }
   func redrawLater(_ s: TimeInterval) { redrawAt = min(redrawAt ?? .infinity, now + s); wake() }
 
+  /// A page's content changed (a form field was filled): drop its cached render
+  /// and layers so it rasterizes again, and forget the read-once field values.
+  func refreshPage(_ page: Int) {
+    renderer?.invalidate(page)
+    themedThumbs[page] = nil
+    if let l = pageLayers[page] { l.removeFromSuperlayer(); pageLayers[page] = nil }
+    for (k, l) in tileLayers where k.page == page { l.removeFromSuperlayer(); tileLayers[k] = nil }
+    formFieldCache = nil
+    redraw()
+  }
+
   private var lastTick: TimeInterval = 0
   private func tick(_ l: CADisplayLink) {
     let dt = lastTick == 0 ? 1 / 60 : min(max(l.timestamp - lastTick, 0), 0.1)
@@ -1032,6 +1047,7 @@ final class PdfReaderView: ExpoView, UIGestureRecognizerDelegate {
     if tool == "place" { return emitPagePress(p, long: false) }
     if selection != nil { return clearSelection() }
     if tool == "none", let c = ribbonAt(p) { return toggleBookmarkAt(c) }
+    if formFilling, tool == "none", handleFormTap(p) { return }
     let hit = annotationAt(p)
     if let a = hit, a.kind == "ink", signatureEditing { return beginEdit(a) }
     if editing != nil { return endEdit() }

@@ -30,7 +30,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **Search** | Accent-insensitive ("thue" finds "thuế"), phrases across line breaks, progressive, cancellable, hits on a minimap | Search, next/previous, highlight colors (Android 15+) |
 | **Outline** | Yes | Yes |
 | **Annotations** | Create and edit highlights, notes, ink, bookmarks; undo/redo; kept in SQLite; sync with your server or export | Shown (Android: highlights, notes, free text from 15+; never ink, shapes, underline); editing not implemented |
-| **Forms** | Drawn, not fillable | Fill, read, export (Android 15+ or SDK ext 13); no JavaScript, no XFA |
+| **Forms** | Fill, read and export AcroForm fields (checkbox, radio, text, choice), every version; no JavaScript, no XFA | Fill, read, export (Android 15+ or SDK ext 13); no JavaScript, no XFA |
 | **Password-protected PDFs** | Open and print (the reader prompts for the password); not yet for annotating or signing | Yes (Android 15+) |
 | **Digital signatures** | Sign (PAdES, visible stamp, Android KeyChain / iOS Keychain / .p12), verify | Signature fields reported, not signable |
 | **Links** | Document links; URLs, emails, phone numbers, dates and QR/barcodes found on the page; link safety check | `onLinkPress` for URL links, internal links followed |
@@ -43,10 +43,10 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 
 ## Which one to choose
 
-**react-native-better-pdf** when the app shows ordinary documents (invoices, forms, manuals) that the user has on the phone or downloads whole, mostly on recent Android versions: form filling is there, the app stays small, and the platform's engine gets the platform's updates.
+**react-native-better-pdf** when the app shows ordinary documents (invoices, forms, manuals) that the user has on the phone or downloads whole, mostly on recent Android versions: the app stays small, and the platform's engine gets the platform's updates.
 
 **expo-pdf-reader** when the documents are large (scanned books of hundreds of MB), come from your server, must be protected, or are read rather than glanced at: it reads them by ranges instead of downloading them whole, behaves the same on every Android version, lets the reader highlight, write and sign, and keeps the book encrypted at rest. It also prints a PDF or a QR/barcode the app builds in memory, for receipts and in-app bills, with nothing written to disk.
 
 ## Not done yet in expo-pdf-reader
 
-Annotating or signing a password-protected PDF (it opens for reading and printing), filling forms, facing pages. They are on the list; see [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).
+Annotating or signing a password-protected PDF (it opens for reading and printing), facing pages. They are on the list; see [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).

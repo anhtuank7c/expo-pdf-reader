@@ -242,3 +242,4 @@ Every link goes through two checks before it opens:
 - Android: only `arm64-v8a` and `x86_64`; no 32-bit phones.
 - Signatures: the open SDK signs CAdES-BES (no timestamp, no embedded revocation data); the `signing` subscription adds RFC-3161 timestamps and an embedded CRL (PAdES-T/LT/LTA). No remote signing services (SmartCA, MySign), and verification still checks neither revocation nor timestamps.
 - Undo history is in memory: it ends when the app closes (signed copies can still be reverted with `revertFile`).
+- Forms: AcroForm fields fill, read and export through PDFium on every version; `exportDocument` writes a filled copy of a local file (a streamed or sealed source rejects). No XFA, no form JavaScript or field calculations; signature fields are signed through the signing APIs, not the form APIs.

@@ -243,3 +243,4 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 - Android: chỉ `arm64-v8a` và `x86_64`; không hỗ trợ máy 32 bit.
 - Chữ ký: SDK mở ký CAdES-BES (không có dấu thời gian, không nhúng dữ liệu thu hồi); gói đăng ký `signing` thêm dấu thời gian RFC-3161 và nhúng CRL (PAdES-T/LT/LTA). Chưa có dịch vụ ký từ xa (SmartCA, MySign), và khâu kiểm tra vẫn chưa kiểm thu hồi lẫn dấu thời gian.
 - Lịch sử hoàn tác nằm trong RAM: mất khi app đóng (bản đã ký vẫn có thể hoàn lại bằng `revertFile`).
+- Biểu mẫu: trường AcroForm điền, đọc và xuất qua PDFium trên mọi phiên bản; `exportDocument` ghi bản đã điền của file cục bộ (nguồn streaming hoặc sealed sẽ từ chối). Không hỗ trợ XFA, không chạy JavaScript hay tính toán trong biểu mẫu; ô chữ ký được ký qua API ký, không qua API biểu mẫu.

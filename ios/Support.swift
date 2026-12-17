@@ -83,5 +83,8 @@ struct LRU<K: Hashable, V> {
   mutating func remove(_ k: K) {
     if let old = items.removeValue(forKey: k) { total -= old.cost }
   }
+  mutating func removeWhere(_ pred: (K) -> Bool) {
+    for k in items.keys where pred(k) { if let old = items.removeValue(forKey: k) { total -= old.cost } }
+  }
   mutating func clear() { items = [:]; total = 0 }
 }

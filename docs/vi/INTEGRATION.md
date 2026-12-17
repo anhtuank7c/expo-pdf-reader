@@ -184,6 +184,32 @@ TalkBack và VoiceOver đọc được tài liệu: mỗi trang trên màn hình
 
 Chữ thay thế (alt text) cho ảnh trong trang không được đưa ra (engine PDF cũng không cung cấp).
 
+## Biểu mẫu
+
+Trình đọc điền trường AcroForm bằng PDFium, trên mọi phiên bản Android và iOS. Đặt `enableFormFilling` và chạm vào một trường để sửa: checkbox hay radio bật/tắt tại chỗ, ô text mở hộp nhập, combo box hay list mở bộ chọn. Mỗi lần sửa trong trình đọc được báo qua `onFormChange({ field })` (thay đổi bằng lệnh thì không). `Reader` có sẵn bật tính năng này qua `forms` (mặc định bật); chạm chỉ điền trường khi đang đọc, không khi đang chú thích hay ký.
+
+```tsx
+<PdfReaderView source={{ uri }} enableFormFilling onFormChange={(e) => console.log(e.field.name, e.field.value)} />
+```
+
+Đọc và đặt giá trị trường qua ref:
+
+```tsx
+const fields = await reader.current.getFormFields();
+// [{ name, type: 'text' | 'checkbox' | 'radio' | 'combo' | 'list' | 'signature', value, isChecked?, options?, isRequired, isReadOnly, widgets }]
+await reader.current.setFormFieldValues({ fullName: 'An', agree: true, country: 'Việt Nam' });
+```
+
+`setFormFieldValues` là tất-cả-hoặc-không: nó từ chối (`invalid-argument` khi trường không tồn tại hoặc giá trị sai kiểu, `not-permitted` khi trường chỉ đọc) mà không thay đổi gì, và không kích hoạt `onFormChange`. Trường text hoặc combo cho sửa nhận chuỗi; checkbox hay radio nhận boolean hoặc giá trị on-state / lựa chọn; combo hay list nhận nhãn lựa chọn.
+
+Ghi một bản đã điền ra file mới (file nguồn không bị đổi, giữ nguyên bảo vệ mật khẩu):
+
+```tsx
+const { filePath } = await reader.current.exportDocument();
+```
+
+Chỉ với file cục bộ: URL streaming hay sách sealed sẽ từ chối với `not-supported` (`getDocumentInfo().canExport` cho biết). Giá trị bạn điền hay đặt đã nằm trong tài liệu đang mở, nên có thể điền biểu mẫu rồi `signPdf` file đã xuất. Không hỗ trợ: biểu mẫu XFA, JavaScript và tính toán trong biểu mẫu.
+
 ## Ref API
 
 | Nhóm | Phương thức |

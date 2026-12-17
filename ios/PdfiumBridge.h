@@ -46,6 +46,25 @@ typedef BOOL (^PdfReadBlock)(uint64_t position, uint8_t *buffer, NSUInteger leng
 /// points: floats x, y (normalized); counts: int32 per stroke; width: a fraction of the page width.
 - (BOOL)addInk:(NSInteger)page points:(NSData *)points counts:(NSData *)counts argb:(uint32_t)argb width:(float)width;
 - (BOOL)saveIncremental:(NSString *)path;
+
+// --- AcroForm fields
+/// True if the document has an interactive form with at least one fillable field.
+@property(nonatomic, readonly) BOOL hasForm;
+/// Every form field, grouped by fully qualified name. Each dictionary holds:
+/// "name" (String), "type" (Int, FPDF_FORMFIELD_*), "value" (String),
+/// "flags" (Int, FPDF_FORMFLAG_*), "options" ([String] labels, choice fields),
+/// "widgets" ([[page, left, top, right, bottom]] normalized 0..1, y from the top).
+- (NSArray<NSDictionary<NSString *, id> *> *)formFields;
+/// The field whose widget is at the normalized point (0..1, y from the top) on
+/// the page, or nil. Same keys as a `formFields` entry, plus "checked" (Bool).
+- (nullable NSDictionary<NSString *, id> *)formFieldAtPage:(NSInteger)page x:(double)x y:(double)y NS_SWIFT_NAME(formField(atPage:x:y:));
+/// Click (toggle a checkbox / select a radio) at the normalized point; returns the
+/// field afterwards, or nil if the point is not on a checkbox or radio.
+- (nullable NSDictionary<NSString *, id> *)clickFormFieldAtPage:(NSInteger)page x:(double)x y:(double)y NS_SWIFT_NAME(clickFormField(atPage:x:y:));
+/// Set a field's value by fully qualified name; returns NO if it was not applied.
+/// Text/combo-editable: the text. Checkbox: "true"/"false". Radio: the option's
+/// export value. Combo/list: the option label. Does not save; call saveIncremental.
+- (BOOL)setFormField:(NSString *)name value:(NSString *)value;
 @end
 
 NS_ASSUME_NONNULL_END

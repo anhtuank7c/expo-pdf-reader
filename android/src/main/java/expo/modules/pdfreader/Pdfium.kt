@@ -49,4 +49,14 @@ internal object Pdfium {
   @JvmStatic external fun addInk(handle: Long, index: Int, points: FloatArray, counts: IntArray, argb: Int, width: Float): Boolean
   /** Incremental save: original bytes kept, changes appended. */
   @JvmStatic external fun saveIncremental(handle: Long, path: String): Boolean
+
+  // --- AcroForm fields. See android/src/main/cpp/pdfreader.cpp for the line format.
+  /** Every fillable field, one per line (empty when there is no form). */
+  @JvmStatic external fun formFields(handle: Long): String?
+  /** The field whose widget is at (x, y) normalized on the page, or null. */
+  @JvmStatic external fun formFieldAt(handle: Long, index: Int, x: Float, y: Float): String?
+  /** Toggle a checkbox / select a radio at the point; returns the field afterwards, or null. */
+  @JvmStatic external fun clickFormField(handle: Long, index: Int, x: Float, y: Float): String?
+  /** Set a field by fully qualified name; true if applied. Does not save. */
+  @JvmStatic external fun setFormField(handle: Long, name: String, value: String): Boolean
 }

@@ -17,9 +17,11 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include "fpdf_annot.h"
 #include "fpdf_doc.h"
 #include "fpdf_edit.h"
 #include "fpdf_formfill.h"
@@ -92,6 +94,96 @@ jlong finishOpen(JNIEnv* e, Document* d) {
   gLastError = 0;
   initForm(d);
   return reinterpret_cast<jlong>(d);
+}
+
+// --- AcroForm field helpers ----------------------------------------------------------
+// Form field names and values are arbitrary Unicode (and values may hold tabs
+// and line breaks), so each is base64 of its UTF-16LE bytes; the numbers around
+// them stay plain ASCII. Fields are serialized one per line (see formFields).
+
+const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+std::string base64(const unsigned char* data, size_t len) {
+  std::string out;
+  out.reserve((len + 2) / 3 * 4);
+  for (size_t i = 0; i < len; i += 3) {
+    size_t rem = len - i;
+    unsigned v = static_cast<unsigned>(data[i]) << 16;
+    if (rem > 1) v |= static_cast<unsigned>(data[i + 1]) << 8;
+    if (rem > 2) v |= static_cast<unsigned>(data[i + 2]);
+    out += kB64[(v >> 18) & 63];
+    out += kB64[(v >> 12) & 63];
+    out += rem > 1 ? kB64[(v >> 6) & 63] : '=';
+    out += rem > 2 ? kB64[v & 63] : '=';
+  }
+  return out;
+}
+
+// base64 of UTF-16 units written little-endian (what Kotlin decodes as UTF_16LE).
+std::string b64utf16(const std::vector<unsigned short>& u) {
+  std::vector<unsigned char> bytes;
+  bytes.reserve(u.size() * 2);
+  for (unsigned short c : u) {
+    bytes.push_back(c & 0xFF);
+    bytes.push_back((c >> 8) & 0xFF);
+  }
+  return base64(bytes.data(), bytes.size());
+}
+
+// A widget string read through PDFium's two-call buffer convention, without the
+// trailing NUL. fn(buffer, buflen) returns the length in bytes.
+template <typename Fn>
+std::vector<unsigned short> widgetStr(Fn fn) {
+  unsigned long n = fn(nullptr, 0);
+  if (n <= 2) return {};
+  std::vector<unsigned short> buf(n / 2);
+  fn(buf.data(), n);
+  buf.resize(n / 2 - 1);
+  return buf;
+}
+
+bool isButtonField(int type) {
+  return type == FPDF_FORMFIELD_CHECKBOX || type == FPDF_FORMFIELD_RADIOBUTTON || type == FPDF_FORMFIELD_PUSHBUTTON;
+}
+
+// A widget's box on its page as page,left,top,right,bottom (0..1, y from top).
+std::string widgetBox(FPDF_PAGE page, FPDF_ANNOTATION annot, int index) {
+  FS_RECTF r{0, 0, 0, 0};
+  if (!FPDFAnnot_GetRect(annot, &r)) return "";
+  float w = FPDF_GetPageWidthF(page), h = FPDF_GetPageHeightF(page);
+  if (w <= 0 || h <= 0) return "";
+  float left = std::min(r.left, r.right) / w, right = std::max(r.left, r.right) / w;
+  float top = 1 - std::max(r.top, r.bottom) / h, bottom = 1 - std::min(r.top, r.bottom) / h;
+  char buf[160];
+  snprintf(buf, sizeof buf, "%d,%.6f,%.6f,%.6f,%.6f", index, left, top, right, bottom);
+  return buf;
+}
+
+// Collected form field: widgets of the same name are one field.
+struct FormField {
+  int type = 0;
+  int flags = 0;
+  std::vector<unsigned short> name;
+  std::vector<unsigned short> value;
+  std::vector<std::vector<unsigned short>> options;
+  std::vector<std::string> boxes;
+};
+
+std::vector<unsigned short> fieldName(FPDF_FORMHANDLE form, FPDF_ANNOTATION a) {
+  return widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetFormFieldName(form, a, b, n); });
+}
+std::vector<unsigned short> fieldValue(FPDF_FORMHANDLE form, FPDF_ANNOTATION a) {
+  return widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetFormFieldValue(form, a, b, n); });
+}
+
+// Serialize one field to a line (no trailing newline):
+//   type \t flags \t b64(name) \t b64(value) \t nOpts \t b64(opt)... \t nBoxes \t box...
+std::string fieldLine(const FormField& f) {
+  std::string line = std::to_string(f.type) + "\t" + std::to_string(f.flags) + "\t" + b64utf16(f.name) + "\t" + b64utf16(f.value);
+  line += "\t" + std::to_string(f.options.size());
+  for (const auto& o : f.options) line += "\t" + b64utf16(o);
+  line += "\t" + std::to_string(f.boxes.size());
+  for (const auto& b : f.boxes) line += "\t" + b;
+  return line;
 }
 
 }  // namespace
@@ -622,6 +714,234 @@ JNIEXPORT jboolean JNICALL Java_expo_modules_pdfreader_Pdfium_saveIncremental(JN
   bool ok = FPDF_SaveAsCopy(reinterpret_cast<Document*>(handle)->doc, &w, FPDF_INCREMENTAL);
   ok = (fclose(f) == 0) && ok;
   return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// --- AcroForm fields -----------------------------------------------------------------
+
+static bool equalsAscii(const std::vector<unsigned short>& u, const char* s) {
+  size_t n = strlen(s);
+  if (u.size() != n) return false;
+  for (size_t i = 0; i < n; i++)
+    if (u[i] != static_cast<unsigned short>(static_cast<unsigned char>(s[i]))) return false;
+  return true;
+}
+
+// Apply a value to one matching widget; see PdfiumBridge.mm for the field-type rules.
+static bool applyField(FPDF_FORMHANDLE form, FPDF_ANNOTATION a, FPDF_PAGE page, const std::vector<unsigned short>& value) {
+  int type = FPDFAnnot_GetFormFieldType(form, a);
+  int flags = FPDFAnnot_GetFormFieldFlags(form, a);
+  std::vector<unsigned short> z = value;
+  z.push_back(0);  // NUL terminator for FPDF_WIDESTRING
+  auto clickCenter = [&] {
+    FS_RECTF r{0, 0, 0, 0};
+    if (!FPDFAnnot_GetRect(a, &r)) return;
+    FORM_OnLButtonDown(form, page, 0, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    FORM_OnLButtonUp(form, page, 0, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    FORM_ForceToKillFocus(form);
+  };
+  auto replaceText = [&] {
+    FORM_SetFocusedAnnot(form, a);
+    FORM_SelectAllText(form, page);
+    FORM_ReplaceSelection(form, page, z.data());
+    FORM_ForceToKillFocus(form);
+  };
+  switch (type) {
+    case FPDF_FORMFIELD_TEXTFIELD:
+      replaceText();
+      return true;
+    case FPDF_FORMFIELD_COMBOBOX:
+    case FPDF_FORMFIELD_LISTBOX: {
+      if (type == FPDF_FORMFIELD_COMBOBOX && (flags & FPDF_FORMFLAG_CHOICE_EDIT)) {
+        replaceText();
+        return true;
+      }
+      int oc = FPDFAnnot_GetOptionCount(form, a), hit = -1;
+      for (int k = 0; k < oc; k++) {
+        auto label = widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetOptionLabel(form, a, k, b, n); });
+        if (label == value) {
+          hit = k;
+          break;
+        }
+      }
+      if (hit < 0) return false;
+      for (int k = 0; k < oc; k++) FORM_SetIndexSelected(form, page, k, k == hit ? 1 : 0);
+      return true;
+    }
+    case FPDF_FORMFIELD_CHECKBOX: {
+      auto cur = fieldValue(form, a);
+      bool isOn = !cur.empty() && !equalsAscii(cur, "Off");
+      std::string v;
+      for (unsigned short c : value) v += c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c < 128 ? static_cast<char>(c) : '?';
+      bool want = !(v.empty() || v == "false" || v == "off" || v == "0" || v == "no");
+      if (want != isOn) clickCenter();
+      return true;
+    }
+    case FPDF_FORMFIELD_RADIOBUTTON: {
+      auto ev = widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetFormFieldExportValue(form, a, b, n); });
+      if (ev != value) return false;  // a different control of the group
+      clickCenter();
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+static std::string describeOne(FPDF_FORMHANDLE form, FPDF_ANNOTATION a, int type, int pageIndex, FPDF_PAGE page) {
+  FormField f;
+  f.type = type;
+  f.flags = FPDFAnnot_GetFormFieldFlags(form, a);
+  f.name = fieldName(form, a);
+  f.value = fieldValue(form, a);
+  int oc = FPDFAnnot_GetOptionCount(form, a);
+  for (int k = 0; k < oc; k++) f.options.push_back(widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetOptionLabel(form, a, k, b, n); }));
+  if (type == FPDF_FORMFIELD_RADIOBUTTON) {
+    auto ev = widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetFormFieldExportValue(form, a, b, n); });
+    if (!ev.empty()) f.options.push_back(ev);
+  }
+  std::string box = widgetBox(page, a, pageIndex);
+  if (!box.empty()) f.boxes.push_back(box);
+  return fieldLine(f);
+}
+
+// Every fillable field of the document, grouped by name, one per line.
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_formFields(JNIEnv* e, jclass, jlong handle) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  auto* d = reinterpret_cast<Document*>(handle);
+  if (!d->doc || !d->form) return e->NewStringUTF("");
+  std::vector<FormField> fields;
+  std::unordered_map<std::u16string, size_t> byName;
+  int pages = FPDF_GetPageCount(d->doc);
+  for (int i = 0; i < pages; i++) {
+    FPDF_PAGE page = FPDF_LoadPage(d->doc, i);
+    if (!page) continue;
+    FORM_OnAfterLoadPage(page, d->form);
+    int m = FPDFPage_GetAnnotCount(page);
+    for (int j = 0; j < m; j++) {
+      FPDF_ANNOTATION a = FPDFPage_GetAnnot(page, j);
+      if (!a) continue;
+      int type = FPDFAnnot_GetSubtype(a) == FPDF_ANNOT_WIDGET ? FPDFAnnot_GetFormFieldType(d->form, a) : -1;
+      std::vector<unsigned short> name = type < 0 ? std::vector<unsigned short>() : fieldName(d->form, a);
+      if (type < 0 || type == FPDF_FORMFIELD_PUSHBUTTON || type == FPDF_FORMFIELD_SIGNATURE || name.empty()) {
+        FPDFPage_CloseAnnot(a);
+        continue;
+      }
+      std::u16string key(name.begin(), name.end());
+      auto it = byName.find(key);
+      size_t idx;
+      if (it == byName.end()) {
+        FormField f;
+        f.type = type;
+        f.flags = FPDFAnnot_GetFormFieldFlags(d->form, a);
+        f.name = name;
+        f.value = fieldValue(d->form, a);
+        int oc = FPDFAnnot_GetOptionCount(d->form, a);
+        for (int k = 0; k < oc; k++) f.options.push_back(widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetOptionLabel(d->form, a, k, b, n); }));
+        idx = fields.size();
+        fields.push_back(std::move(f));
+        byName[key] = idx;
+      } else {
+        idx = it->second;
+      }
+      FormField& f = fields[idx];
+      if (type == FPDF_FORMFIELD_RADIOBUTTON) {
+        auto ev = widgetStr([&](unsigned short* b, unsigned long n) { return FPDFAnnot_GetFormFieldExportValue(d->form, a, b, n); });
+        if (!ev.empty() && std::find(f.options.begin(), f.options.end(), ev) == f.options.end()) f.options.push_back(ev);
+      }
+      std::string box = widgetBox(page, a, i);
+      if (!box.empty()) f.boxes.push_back(box);
+      FPDFPage_CloseAnnot(a);
+    }
+    FORM_OnBeforeClosePage(page, d->form);
+    FPDF_ClosePage(page);
+  }
+  std::string out;
+  for (const auto& f : fields) {
+    out += fieldLine(f);
+    out += "\n";
+  }
+  return e->NewStringUTF(out.c_str());
+}
+
+// The fillable field whose widget is at (x, y) normalized on the page, or null.
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_formFieldAt(JNIEnv* e, jclass, jlong handle, jint index, jfloat x, jfloat y) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  auto* d = reinterpret_cast<Document*>(handle);
+  if (!d->doc || !d->form) return nullptr;
+  FPDF_PAGE page = FPDF_LoadPage(d->doc, index);
+  if (!page) return nullptr;
+  FORM_OnAfterLoadPage(page, d->form);
+  float w = FPDF_GetPageWidthF(page), h = FPDF_GetPageHeightF(page);
+  FS_POINTF pt{x * w, (1 - y) * h};
+  FPDF_ANNOTATION a = FPDFAnnot_GetFormFieldAtPoint(d->form, page, &pt);
+  jstring out = nullptr;
+  if (a) {
+    int type = FPDFAnnot_GetFormFieldType(d->form, a);
+    if (type >= 0 && type != FPDF_FORMFIELD_SIGNATURE && type != FPDF_FORMFIELD_PUSHBUTTON)
+      out = e->NewStringUTF(describeOne(d->form, a, type, index, page).c_str());
+    FPDFPage_CloseAnnot(a);
+  }
+  FORM_OnBeforeClosePage(page, d->form);
+  FPDF_ClosePage(page);
+  return out;
+}
+
+// Toggle a checkbox / select a radio at the point; returns the field afterwards, or null.
+JNIEXPORT jstring JNICALL Java_expo_modules_pdfreader_Pdfium_clickFormField(JNIEnv* e, jclass, jlong handle, jint index, jfloat x, jfloat y) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  auto* d = reinterpret_cast<Document*>(handle);
+  if (!d->doc || !d->form) return nullptr;
+  FPDF_PAGE page = FPDF_LoadPage(d->doc, index);
+  if (!page) return nullptr;
+  FORM_OnAfterLoadPage(page, d->form);
+  float w = FPDF_GetPageWidthF(page), h = FPDF_GetPageHeightF(page);
+  FS_POINTF pt{x * w, (1 - y) * h};
+  FPDF_ANNOTATION a = FPDFAnnot_GetFormFieldAtPoint(d->form, page, &pt);
+  jstring out = nullptr;
+  if (a) {
+    int type = FPDFAnnot_GetFormFieldType(d->form, a);
+    if (type == FPDF_FORMFIELD_CHECKBOX || type == FPDF_FORMFIELD_RADIOBUTTON) {
+      FORM_OnLButtonDown(d->form, page, 0, pt.x, pt.y);
+      FORM_OnLButtonUp(d->form, page, 0, pt.x, pt.y);
+      FORM_ForceToKillFocus(d->form);
+      out = e->NewStringUTF(describeOne(d->form, a, type, index, page).c_str());
+    }
+    FPDFPage_CloseAnnot(a);
+  }
+  FORM_OnBeforeClosePage(page, d->form);
+  FPDF_ClosePage(page);
+  return out;
+}
+
+// Set a field's value by fully qualified name; true if applied. Does not save.
+JNIEXPORT jboolean JNICALL Java_expo_modules_pdfreader_Pdfium_setFormField(JNIEnv* e, jclass, jlong handle, jstring name, jstring value) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  auto* d = reinterpret_cast<Document*>(handle);
+  if (!d->doc || !d->form) return JNI_FALSE;
+  const jchar* nc = e->GetStringChars(name, nullptr);
+  std::vector<unsigned short> wantName(nc, nc + e->GetStringLength(name));
+  e->ReleaseStringChars(name, nc);
+  const jchar* vc = e->GetStringChars(value, nullptr);
+  std::vector<unsigned short> wantValue(vc, vc + e->GetStringLength(value));
+  e->ReleaseStringChars(value, vc);
+  bool done = false;
+  int pages = FPDF_GetPageCount(d->doc);
+  for (int i = 0; i < pages && !done; i++) {
+    FPDF_PAGE page = FPDF_LoadPage(d->doc, i);
+    if (!page) continue;
+    FORM_OnAfterLoadPage(page, d->form);
+    int m = FPDFPage_GetAnnotCount(page);
+    for (int j = 0; j < m; j++) {
+      FPDF_ANNOTATION a = FPDFPage_GetAnnot(page, j);
+      if (!a) continue;
+      if (FPDFAnnot_GetSubtype(a) == FPDF_ANNOT_WIDGET && fieldName(d->form, a) == wantName && applyField(d->form, a, page, wantValue)) done = true;
+      FPDFPage_CloseAnnot(a);
+      if (done) break;
+    }
+    FORM_OnBeforeClosePage(page, d->form);
+    FPDF_ClosePage(page);
+  }
+  return done ? JNI_TRUE : JNI_FALSE;
 }
 
 }  // extern "C"

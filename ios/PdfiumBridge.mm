@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include <pdfium/fpdf_annot.h>
 #include <pdfium/fpdf_doc.h>
 #include <pdfium/fpdf_edit.h>
 #include <pdfium/fpdf_formfill.h>
@@ -90,6 +91,39 @@ void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<
     out.push_back('\n');
     outlineWalk(doc, FPDFBookmark_GetFirstChild(doc, b), level + 1, out, seen);
   }
+}
+
+// A widget string (name, value, option label), read through the two-call buffer
+// convention PDFium uses: an empty string comes back as 2 bytes ("\0\0").
+template <typename Fn>
+NSString *widgetString(Fn fn) {
+  unsigned long n = fn(nullptr, 0);
+  if (n <= 2) return @"";
+  std::vector<unsigned short> buf(n / 2);
+  fn(buf.data(), n);
+  return [NSString stringWithCharacters:buf.data() length:(n / 2) - 1];
+}
+
+// NUL-terminated UTF-16LE for the FPDF_WIDESTRING form setters.
+std::vector<unsigned short> utf16z(NSString *s) {
+  std::vector<unsigned short> out(s.length + 1, 0);
+  [s getCharacters:out.data() range:NSMakeRange(0, s.length)];
+  return out;
+}
+
+bool isButton(int type) {
+  return type == FPDF_FORMFIELD_CHECKBOX || type == FPDF_FORMFIELD_RADIOBUTTON || type == FPDF_FORMFIELD_PUSHBUTTON;
+}
+
+// Normalized 0..1 rect (y from the top) of a widget annotation on its page.
+NSArray *widgetBox(FPDF_PAGE page, FPDF_ANNOTATION annot, int index) {
+  FS_RECTF r{};
+  if (!FPDFAnnot_GetRect(annot, &r)) return nil;
+  float w = FPDF_GetPageWidthF(page), h = FPDF_GetPageHeightF(page);
+  if (w <= 0 || h <= 0) return nil;
+  float left = std::min(r.left, r.right) / w, right = std::max(r.left, r.right) / w;
+  float top = 1 - std::max(r.top, r.bottom) / h, bottom = 1 - std::min(r.top, r.bottom) / h;
+  return @[ @(index), @(left), @(top), @(right), @(bottom) ];
 }
 
 }  // namespace
@@ -475,5 +509,198 @@ void outlineWalk(FPDF_DOCUMENT doc, FPDF_BOOKMARK first, int level, std::vector<
   w.f = f;
   bool ok = FPDF_SaveAsCopy(_doc, &w, FPDF_INCREMENTAL);
   return (fclose(f) == 0) && ok;
+}
+
+// --- AcroForm fields
+
+- (BOOL)hasForm {
+  return self.formFields.count > 0;
+}
+
+- (NSArray<NSDictionary<NSString *, id> *> *)formFields {
+  Guard g(gLock);
+  NSMutableArray *out = [NSMutableArray array];
+  if (!_doc || !_form) return out;
+  NSMutableDictionary<NSString *, NSMutableDictionary *> *byName = [NSMutableDictionary dictionary];
+  int pages = FPDF_GetPageCount(_doc);
+  for (int i = 0; i < pages; i++) {
+    Page pg(_doc, i);
+    if (!pg.p) continue;
+    FORM_OnAfterLoadPage(pg.p, _form);
+    int m = FPDFPage_GetAnnotCount(pg.p);
+    for (int j = 0; j < m; j++) {
+      FPDF_ANNOTATION a = FPDFPage_GetAnnot(pg.p, j);
+      if (!a) continue;
+      int type = FPDFAnnot_GetSubtype(a) == FPDF_ANNOT_WIDGET ? FPDFAnnot_GetFormFieldType(_form, a) : -1;
+      NSString *name = type < 0 ? @"" : widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldName(_form, a, b, n); });
+      if (type < 0 || type == FPDF_FORMFIELD_PUSHBUTTON || type == FPDF_FORMFIELD_SIGNATURE || name.length == 0) {
+        FPDFPage_CloseAnnot(a);
+        continue;
+      }
+      NSMutableDictionary *f = byName[name];
+      if (!f) {
+        NSString *value = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldValue(_form, a, b, n); });
+        NSMutableArray *opts = [NSMutableArray array];
+        int oc = FPDFAnnot_GetOptionCount(_form, a);
+        for (int k = 0; k < oc; k++) [opts addObject:widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetOptionLabel(_form, a, k, b, n); })];
+        f = [@{@"name": name, @"type": @(type), @"value": value, @"flags": @(FPDFAnnot_GetFormFieldFlags(_form, a)), @"options": opts, @"widgets": [NSMutableArray array]} mutableCopy];
+        byName[name] = f;
+        [out addObject:f];
+      }
+      // A radio group's options are its controls' export values.
+      if (type == FPDF_FORMFIELD_RADIOBUTTON) {
+        NSString *ev = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldExportValue(_form, a, b, n); });
+        if (ev.length && ![f[@"options"] containsObject:ev]) [f[@"options"] addObject:ev];
+      }
+      NSArray *box = widgetBox(pg.p, a, i);
+      if (box) [f[@"widgets"] addObject:box];
+      FPDFPage_CloseAnnot(a);
+    }
+    FORM_OnBeforeClosePage(pg.p, _form);
+  }
+  return out;
+}
+
+- (NSDictionary<NSString *, id> *)describe:(FPDF_ANNOTATION)a onPage:(FPDF_PAGE)page index:(int)index type:(int)type {
+  NSString *name = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldName(_form, a, b, n); });
+  NSString *value = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldValue(_form, a, b, n); });
+  NSMutableArray *opts = [NSMutableArray array];
+  int oc = FPDFAnnot_GetOptionCount(_form, a);
+  for (int k = 0; k < oc; k++) [opts addObject:widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetOptionLabel(_form, a, k, b, n); })];
+  BOOL checked = isButton(type) && value.length && ![value isEqualToString:@"Off"];
+  NSArray *box = widgetBox(page, a, index);
+  return @{@"name": name, @"type": @(type), @"value": value, @"flags": @(FPDFAnnot_GetFormFieldFlags(_form, a)), @"options": opts, @"checked": @(checked), @"widget": box ?: (NSArray *)[NSNull null]};
+}
+
+- (NSDictionary<NSString *, id> *)formFieldAtPage:(NSInteger)page x:(double)x y:(double)y {
+  Guard g(gLock);
+  if (!_doc || !_form) return nil;
+  Page pg(_doc, (int)page);
+  if (!pg.p) return nil;
+  FORM_OnAfterLoadPage(pg.p, _form);
+  float w = FPDF_GetPageWidthF(pg.p), h = FPDF_GetPageHeightF(pg.p);
+  FS_POINTF pt{static_cast<float>(x * w), static_cast<float>((1 - y) * h)};
+  FPDF_ANNOTATION a = FPDFAnnot_GetFormFieldAtPoint(_form, pg.p, &pt);
+  NSDictionary *out = nil;
+  if (a) {
+    int type = FPDFAnnot_GetFormFieldType(_form, a);
+    if (type >= 0 && type != FPDF_FORMFIELD_SIGNATURE && type != FPDF_FORMFIELD_PUSHBUTTON)
+      out = [self describe:a onPage:pg.p index:(int)page type:type];
+    FPDFPage_CloseAnnot(a);
+  }
+  FORM_OnBeforeClosePage(pg.p, _form);
+  return out;
+}
+
+// Click (toggle/select) a checkbox or radio widget at the point; returns the
+// field afterwards, or nil if the point is not on a checkbox or radio.
+- (NSDictionary<NSString *, id> *)clickFormFieldAtPage:(NSInteger)page x:(double)x y:(double)y {
+  Guard g(gLock);
+  if (!_doc || !_form) return nil;
+  Page pg(_doc, (int)page);
+  if (!pg.p) return nil;
+  FORM_OnAfterLoadPage(pg.p, _form);
+  float w = FPDF_GetPageWidthF(pg.p), h = FPDF_GetPageHeightF(pg.p);
+  FS_POINTF pt{static_cast<float>(x * w), static_cast<float>((1 - y) * h)};
+  FPDF_ANNOTATION a = FPDFAnnot_GetFormFieldAtPoint(_form, pg.p, &pt);
+  NSDictionary *out = nil;
+  if (a) {
+    int type = FPDFAnnot_GetFormFieldType(_form, a);
+    if (type == FPDF_FORMFIELD_CHECKBOX || type == FPDF_FORMFIELD_RADIOBUTTON) {
+      FORM_OnLButtonDown(_form, pg.p, 0, pt.x, pt.y);
+      FORM_OnLButtonUp(_form, pg.p, 0, pt.x, pt.y);
+      FORM_ForceToKillFocus(_form);
+      out = [self describe:a onPage:pg.p index:(int)page type:type];
+    }
+    FPDFPage_CloseAnnot(a);
+  }
+  FORM_OnBeforeClosePage(pg.p, _form);
+  return out;
+}
+
+- (BOOL)setFormField:(NSString *)name value:(NSString *)value {
+  Guard g(gLock);
+  if (!_doc || !_form) return NO;
+  BOOL done = NO;
+  int pages = FPDF_GetPageCount(_doc);
+  for (int i = 0; i < pages && !done; i++) {
+    Page pg(_doc, i);
+    if (!pg.p) continue;
+    FORM_OnAfterLoadPage(pg.p, _form);
+    int m = FPDFPage_GetAnnotCount(pg.p);
+    for (int j = 0; j < m; j++) {
+      FPDF_ANNOTATION a = FPDFPage_GetAnnot(pg.p, j);
+      if (!a) continue;
+      BOOL match = FPDFAnnot_GetSubtype(a) == FPDF_ANNOT_WIDGET &&
+                   [name isEqualToString:widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldName(_form, a, b, n); })];
+      if (match) {
+        if ([self apply:value toAnnot:a onPage:pg.p]) done = YES;
+      }
+      FPDFPage_CloseAnnot(a);
+      // A radio control matches by name but only one holds the chosen value; keep scanning until applied.
+      if (done) break;
+    }
+    FORM_OnBeforeClosePage(pg.p, _form);
+  }
+  return done;
+}
+
+- (BOOL)apply:(NSString *)value toAnnot:(FPDF_ANNOTATION)a onPage:(FPDF_PAGE)page {
+  int type = FPDFAnnot_GetFormFieldType(_form, a);
+  int flags = FPDFAnnot_GetFormFieldFlags(_form, a);
+  auto clickCenter = [&] {
+    FS_RECTF r{};
+    if (!FPDFAnnot_GetRect(a, &r)) return;
+    double cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    FORM_OnLButtonDown(_form, page, 0, cx, cy);
+    FORM_OnLButtonUp(_form, page, 0, cx, cy);
+    FORM_ForceToKillFocus(_form);
+  };
+  switch (type) {
+    case FPDF_FORMFIELD_TEXTFIELD: {
+      FORM_SetFocusedAnnot(_form, a);
+      FORM_SelectAllText(_form, page);
+      auto w = utf16z(value);
+      FORM_ReplaceSelection(_form, page, w.data());
+      FORM_ForceToKillFocus(_form);
+      return YES;
+    }
+    case FPDF_FORMFIELD_COMBOBOX:
+    case FPDF_FORMFIELD_LISTBOX: {
+      if (type == FPDF_FORMFIELD_COMBOBOX && (flags & FPDF_FORMFLAG_CHOICE_EDIT)) {
+        // An editable combo box takes free text, like a text field.
+        FORM_SetFocusedAnnot(_form, a);
+        FORM_SelectAllText(_form, page);
+        auto w = utf16z(value);
+        FORM_ReplaceSelection(_form, page, w.data());
+        FORM_ForceToKillFocus(_form);
+        return YES;
+      }
+      int oc = FPDFAnnot_GetOptionCount(_form, a), hit = -1;
+      for (int k = 0; k < oc; k++) {
+        NSString *label = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetOptionLabel(_form, a, k, b, n); });
+        if ([label isEqualToString:value]) { hit = k; break; }
+      }
+      if (hit < 0) return NO;
+      for (int k = 0; k < oc; k++) FORM_SetIndexSelected(_form, page, k, k == hit);
+      return YES;
+    }
+    case FPDF_FORMFIELD_CHECKBOX: {
+      NSString *cur = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldValue(_form, a, b, n); });
+      BOOL isOn = cur.length && ![cur isEqualToString:@"Off"];
+      NSString *v = value.lowercaseString;
+      BOOL want = !([v isEqualToString:@""] || [v isEqualToString:@"false"] || [v isEqualToString:@"off"] || [v isEqualToString:@"0"] || [v isEqualToString:@"no"]);
+      if (want != isOn) clickCenter();
+      return YES;
+    }
+    case FPDF_FORMFIELD_RADIOBUTTON: {
+      NSString *ev = widgetString([&](unsigned short *b, unsigned long n) { return FPDFAnnot_GetFormFieldExportValue(_form, a, b, n); });
+      if (![ev isEqualToString:value]) return NO;  // not this control; keep scanning
+      clickCenter();
+      return YES;
+    }
+    default:
+      return NO;
+  }
 }
 @end

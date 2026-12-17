@@ -183,6 +183,32 @@ Set `pageAccessibilityLabel` to change or localise the label; `{page}` and `{pag
 
 Alt text for images inside a page is not exposed (the PDF renderers do not surface it).
 
+## Forms
+
+The reader fills AcroForm fields with PDFium, on every Android and iOS version. Set `enableFormFilling` and a tap on a field edits it: a checkbox or radio toggles in place, a text field opens an input, a combo box or list a picker. Each reader edit is reported with `onFormChange({ field })` (programmatic changes are not). The ready-made `Reader` turns this on with its `forms` feature (on by default); a tap fills a field only while reading, not while annotating or signing.
+
+```tsx
+<PdfReaderView source={{ uri }} enableFormFilling onFormChange={(e) => console.log(e.field.name, e.field.value)} />
+```
+
+Read and set fields through the ref:
+
+```tsx
+const fields = await reader.current.getFormFields();
+// [{ name, type: 'text' | 'checkbox' | 'radio' | 'combo' | 'list' | 'signature', value, isChecked?, options?, isRequired, isReadOnly, widgets }]
+await reader.current.setFormFieldValues({ fullName: 'An', agree: true, country: 'Vietnam' });
+```
+
+`setFormFieldValues` is all-or-nothing: it rejects (`invalid-argument` for an unknown field or a value of the wrong kind, `not-permitted` for a read-only field) without changing anything, and does not fire `onFormChange`. A text or editable-combo field takes a string; a checkbox or radio a boolean or the on-state / option value; a combo or list an option label.
+
+Write a filled copy to a new file (the source is never changed, password protection is kept):
+
+```tsx
+const { filePath } = await reader.current.exportDocument();
+```
+
+Local files only: a streamed URL or a sealed book rejects with `not-supported` (`getDocumentInfo().canExport` says which). The values you fill or set are already in the live document, so you can fill a form and then `signPdf` the exported file. Not supported: XFA forms, form JavaScript and field calculations.
+
 ## The ref API
 
 | Group | Methods |

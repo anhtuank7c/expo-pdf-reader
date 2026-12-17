@@ -21,11 +21,12 @@ The native view that draws the pages. Key props:
 | `tool` | `'none' \| 'ink' \| 'note' \| ...` | The annotation tool in use |
 | `detectLinks`, `detectCodes` | `boolean` | Find links / QR and barcodes on the page |
 | `pageAccessibilityLabel` | `string` | Screen-reader label per page (its text is read after it); `{page}` / `{pageCount}` filled in |
+| `enableFormFilling` | `boolean` | Tap a form field to fill it (checkbox, radio, text, choice) |
 | `contentInset` | `{ top, bottom }` | Room for floating bars |
 
-Events: `onLoad` (gives `docKey`, page count, rights, and `isStale` when a cached copy was served offline), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onHistoryChange`.
+Events: `onLoad` (gives `docKey`, page count, rights, and `isStale` when a cached copy was served offline), `onPageChange`, `onSelectionChange`, `onBookmarkToggle`, `onLinkPress`, `onFormChange` (a field filled in the reader), `onHistoryChange`.
 
-Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSearchHits(hits, current)`, `placeSignature(...)`, `pageForAI(page)`, `print(options?)`, and more.
+Ref (`PdfReaderViewRef`): `getOutline()`, `searchPages(from, to, query)`, `setSearchHits(hits, current)`, `placeSignature(...)`, `pageForAI(page)`, `print(options?)`, `getFormFields()`, `setFormFieldValues(values)`, `exportDocument(options?)`, and more.
 
 ## Annotations
 
@@ -136,6 +137,18 @@ import { Reader, READER_STRINGS, useStatusBarOptions } from 'expo-pdf-reader/ui'
 ```
 
 `Reader` is a whole reading screen; `features`, `strings`, `palettes`, `icons`, `headerActions`, `menuItems`, `tools` and `renderOverlay` change it. See [Custom UI](/expo-pdf-reader/guides/custom-ui/).
+
+## Forms
+
+```tsx
+<PdfReaderView source={{ uri }} enableFormFilling onFormChange={(e) => update(e.field)} />
+
+const fields = await ref.current.getFormFields() // [{ name, type, value, isChecked?, options?, isRequired, isReadOnly, widgets }]
+await ref.current.setFormFieldValues({ fullName: 'An', agree: true }) // all-or-nothing; rejects invalid-argument / not-permitted
+const { filePath } = await ref.current.exportDocument() // a filled copy; local files only (else not-supported)
+```
+
+AcroForm fields are filled with PDFium on every version. With `enableFormFilling`, a tap toggles a checkbox or radio in place or opens an editor for a text or choice field, and reports it with `onFormChange`; `setFormFieldValues` does not. `exportDocument` writes a filled copy without changing the source and keeps password protection; `getDocumentInfo()` reports `canFillForms` and `canExport`. The built-in `Reader` enables this with its `forms` feature. Not supported: XFA, form JavaScript and calculations.
 
 ## Reflow and icons
 

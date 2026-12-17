@@ -50,7 +50,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | Chữ ký số | Ký (PAdES) và kiểm tra | Không ký được |
 | Sách bảo vệ (DRM) | Có | - |
 | Trình đọc màn hình | VoiceOver và TalkBack, mọi phiên bản | VoiceOver, TalkBack (Android 15+) |
-| Biểu mẫu | Chưa | Có |
+| Biểu mẫu | Điền, đọc, xuất (mọi phiên bản) | Có (Android 15+) |
 | PDF có mật khẩu | Mở và in được (trình đọc hỏi mật khẩu) | Có (Android 15+) |
 | In | PDF và ảnh, từ file hoặc dữ liệu trong bộ nhớ | Chỉ tài liệu đang mở |
 | Dung lượng app mỗi ABI Android | Lớn hơn (PDFium ~6,6 MB chưa nén) | ~2,1 MB |

@@ -27,7 +27,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.viewevent.EventDispatcher
+import java.io.File
 import expo.modules.kotlin.views.ExpoView
 import java.util.BitSet
 import java.util.concurrent.Executors
@@ -68,6 +70,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   private val onSelectionChange by EventDispatcher()
   private val onAnnotationPress by EventDispatcher()
   private val onPagePress by EventDispatcher()
+  private val onFormChange by EventDispatcher()
 
   enum class Mode { VERTICAL, HORIZONTAL }
 
@@ -1242,6 +1245,7 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
           return true
         }
       }
+      if (formFilling && tool == "none" && handleFormTap(e.x, e.y)) return true
       val hit = annotationAt(e.x, e.y)
       if (hit?.kind == "ink" && signatureEditing) {
         beginEdit(hit)
@@ -2043,6 +2047,198 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
   private val onSignatureEdit by EventDispatcher()
 
   /** On: a tap on a signature (or any handwriting) takes hold of it. Handwriting written meanwhile is a signature. */
+  /* --- AcroForm fields ---------------------------------------------------------------
+     The PDFium bridge (android/src/main/cpp/pdfreader.cpp) reads, sets and renders
+     fields; here a tap becomes an edit, and the module reads and exports. The iOS
+     counterpart is PdfReaderForms.swift over the same bridge. */
+
+  private var formFilling = false
+  private var formFieldCache: List<Map<String, Any?>>? = null
+  fun setEnableFormFilling(value: Boolean?) { formFilling = value ?: false }
+
+  private fun formTypeName(t: Int) = when (t) {
+    2 -> "checkbox"
+    3 -> "radio"
+    4 -> "combo"
+    5 -> "list"
+    6 -> "text"
+    7 -> "signature"
+    else -> "unknown"
+  }
+
+  private fun b64d(s: String): String =
+    if (s.isEmpty()) "" else String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), Charsets.UTF_16LE)
+
+  private fun fieldString(v: Any?): String = when (v) {
+    is Boolean -> if (v) "true" else "false"
+    null -> ""
+    else -> v.toString()
+  }
+
+  /** One serialized line (see pdfreader.cpp fieldLine) to the shape JS expects. */
+  private fun parseFieldLine(line: String): Map<String, Any?>? {
+    if (line.isEmpty()) return null
+    val t = line.split('\t')
+    if (t.size < 6) return null
+    var i = 0
+    val type = t[i++].toIntOrNull() ?: return null
+    val flags = t[i++].toIntOrNull() ?: 0
+    val name = b64d(t[i++])
+    val value = b64d(t[i++])
+    val nOpts = t[i++].toIntOrNull() ?: 0
+    val options = ArrayList<String>(nOpts)
+    repeat(nOpts) { if (i < t.size) options.add(b64d(t[i++])) }
+    val nBoxes = if (i < t.size) t[i++].toIntOrNull() ?: 0 else 0
+    val widgets = ArrayList<Map<String, Any?>>(nBoxes)
+    repeat(nBoxes) {
+      val parts = if (i < t.size) t[i++].split(',') else return@repeat
+      if (parts.size == 5) {
+        val page = parts[0].toIntOrNull() ?: return@repeat
+        val l = parts[1].toFloatOrNull() ?: return@repeat
+        val top = parts[2].toFloatOrNull() ?: return@repeat
+        val r = parts[3].toFloatOrNull() ?: return@repeat
+        val b = parts[4].toFloatOrNull() ?: return@repeat
+        widgets.add(mapOf("page" to page, "x" to l.toDouble(), "y" to top.toDouble(), "width" to (r - l).toDouble(), "height" to (b - top).toDouble()))
+      }
+    }
+    val out = HashMap<String, Any?>()
+    out["name"] = name
+    out["type"] = formTypeName(type)
+    out["value"] = value
+    out["flags"] = flags  // internal (multiline hint); stripped by forJs before it reaches JS
+    out["isRequired"] = flags and 2 != 0
+    out["isReadOnly"] = flags and 1 != 0
+    out["widgets"] = widgets
+    if (type == 2 || type == 3) out["isChecked"] = value.isNotEmpty() && value != "Off"
+    if (type == 3 || type == 4 || type == 5) out["options"] = options
+    return out
+  }
+
+  private fun parseFormFields(s: String?): List<Map<String, Any?>> =
+    s?.lineSequence()?.filter { it.isNotEmpty() }?.mapNotNull { parseFieldLine(it) }?.toList() ?: emptyList()
+
+  /** The public shape: without the internal flags field. */
+  private fun forJs(f: Map<String, Any?>) = f - "flags"
+
+  /** A page's content changed (a field was filled): re-rasterize it, drop cached values. */
+  private fun refreshPage(page: Int) {
+    renderer?.invalidate(page)
+    formFieldCache = null
+    invalidate()
+  }
+
+  fun getFormFields(done: (List<Map<String, Any?>>?, Throwable?) -> Unit) {
+    withDocument({ d ->
+      val fields = parseFormFields(Pdfium.formFields(d.handle)).map { forJs(it) }
+      main.post { formFieldCache = fields }
+      fields
+    }, done)
+  }
+
+  fun setFormFieldValues(values: Map<String, Any?>, done: (Map<String, Any?>?, Throwable?) -> Unit) {
+    withDocument({ d ->
+      val fields = parseFormFields(Pdfium.formFields(d.handle)).associateBy { it["name"] as String }
+      // Validate every requested field first: all-or-none.
+      for ((name, raw) in values) {
+        val f = fields[name] ?: throw CodedException("invalid-argument", "No form field named “$name”", null)
+        if (f["isReadOnly"] == true) throw CodedException("not-permitted", "Form field “$name” is read-only", null)
+        val type = f["type"]
+        if ((type == "checkbox" || type == "radio") && raw !is Boolean && raw !is String && raw !is Number)
+          throw CodedException("invalid-argument", "Field “$name” takes a boolean or string", null)
+      }
+      val pages = HashSet<Int>()
+      for ((name, raw) in values) {
+        if (Pdfium.setFormField(d.handle, name, fieldString(raw))) {
+          @Suppress("UNCHECKED_CAST")
+          (fields[name]?.get("widgets") as? List<Map<String, Any?>>)?.forEach { w -> (w["page"] as? Int)?.let { pages.add(it) } }
+        }
+      }
+      main.post {
+        formFieldCache = null
+        pages.forEach { refreshPage(it) }
+      }
+      mapOf("updated" to values.size)
+    }, done)
+  }
+
+  fun exportDocument(filePath: String?, done: (Map<String, Any?>?, Throwable?) -> Unit) {
+    withDocument({ d ->
+      val src = d.path ?: throw CodedException("not-supported", "This document is streamed or sealed; exporting a filled copy needs a local file", null)
+      val out = if (!filePath.isNullOrEmpty()) filePath else {
+        val f = File(src)
+        File(f.parentFile, f.nameWithoutExtension + "-filled-" + (System.currentTimeMillis() / 1000) + ".pdf").absolutePath
+      }
+      if (File(out).canonicalPath == File(src).canonicalPath) throw CodedException("ERR_FILE", "The output must be a new file, not the document itself", null)
+      if (!Pdfium.saveIncremental(d.handle, out)) throw CodedException("ERR_FILE", "Could not write the filled document", null)
+      mapOf("filePath" to out)
+    }, done)
+  }
+
+  /** True if a fillable field was at the point and the tap was handled. */
+  private fun handleFormTap(x: Float, y: Float): Boolean {
+    val d = doc ?: return false
+    val page = pageAt(x, y)
+    if (page < 0) return false
+    val (nx, ny) = normalized(page, x, y)
+    val field = Pdfium.formFieldAt(d.handle, page, nx, ny)?.let { parseFieldLine(it) } ?: return false
+    when (field["type"]) {
+      "checkbox", "radio" -> {
+        val after = Pdfium.clickFormField(d.handle, page, nx, ny)
+        if (after != null) {
+          refreshPage(page)
+          parseFieldLine(after)?.let { onFormChange(mapOf("field" to forJs(it))) }
+        }
+      }
+      "text" -> presentTextEditor(field, page, nx, ny)
+      "combo", "list" -> presentChoiceEditor(field, page, nx, ny)
+      else -> return false
+    }
+    return true
+  }
+
+  private fun applyAndEmit(name: String, value: String, page: Int, nx: Float, ny: Float) {
+    val d = doc ?: return
+    if (Pdfium.setFormField(d.handle, name, value)) {
+      refreshPage(page)
+      Pdfium.formFieldAt(d.handle, page, nx, ny)?.let { parseFieldLine(it) }?.let { onFormChange(mapOf("field" to forJs(it))) }
+    }
+  }
+
+  private fun presentTextEditor(field: Map<String, Any?>, page: Int, nx: Float, ny: Float) {
+    val ctx = appContext.currentActivity ?: context
+    val name = field["name"] as? String ?: ""
+    val input = android.widget.EditText(ctx).apply {
+      setText(field["value"] as? String ?: "")
+      setSelection(text?.length ?: 0)
+      if ((field["flags"] as? Int ?: 0) and (1 shl 12) == 0) setSingleLine()
+    }
+    val pad = (16 * density).toInt()
+    val frame = android.widget.FrameLayout(ctx).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
+    android.app.AlertDialog.Builder(ctx)
+      .setTitle(if (name.isEmpty()) "Field" else name)
+      .setView(frame)
+      .setPositiveButton("Done") { _, _ -> applyAndEmit(name, input.text.toString(), page, nx, ny) }
+      .setNegativeButton("Cancel", null)
+      .show()
+  }
+
+  private fun presentChoiceEditor(field: Map<String, Any?>, page: Int, nx: Float, ny: Float) {
+    val ctx = appContext.currentActivity ?: context
+    val name = field["name"] as? String ?: ""
+    @Suppress("UNCHECKED_CAST")
+    val options = (field["options"] as? List<String>) ?: emptyList()
+    if (options.isEmpty()) return
+    val checked = options.indexOf(field["value"] as? String ?: "")
+    android.app.AlertDialog.Builder(ctx)
+      .setTitle(if (name.isEmpty()) "Choose" else name)
+      .setSingleChoiceItems(options.toTypedArray(), checked) { dialog, which ->
+        applyAndEmit(name, options[which], page, nx, ny)
+        dialog.dismiss()
+      }
+      .setNegativeButton("Cancel", null)
+      .show()
+  }
+
   private var signatureEditing = false
   fun setSignatureEditing(value: Boolean?) {
     signatureEditing = value ?: false
@@ -2989,8 +3185,8 @@ class PdfReaderView(context: Context, appContext: AppContext) : ExpoView(context
 
     override fun performAccessibilityAction(host: android.view.View, action: Int, args: android.os.Bundle?): Boolean {
       when (action) {
-        AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD.id -> if (currentPage() < pages.size - 1) { goToPage(currentPage() + 1, false); return true }
-        AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD.id -> if (currentPage() > 0) { goToPage(currentPage() - 1, false); return true }
+        AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD -> if (currentPage() < pages.size - 1) { goToPage(currentPage() + 1, false); return true }
+        AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD -> if (currentPage() > 0) { goToPage(currentPage() - 1, false); return true }
       }
       return super.performAccessibilityAction(host, action, args)
     }

@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.security.KeyChain
 import android.util.Base64
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -538,7 +539,7 @@ class PdfReaderModule : Module() {
     }
 
     View(PdfReaderView::class) {
-      Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit")
+      Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit", "onFormChange")
       Prop("source") { view: PdfReaderView, source: Map<String, Any?>? -> view.setSource(source) }
       Prop("mode") { view: PdfReaderView, mode: String? -> view.setMode(mode) }
       Prop("snapToPage") { view: PdfReaderView, on: Boolean? -> view.setSnapToPage(on) }
@@ -566,6 +567,7 @@ class PdfReaderModule : Module() {
       Prop("detectLinks") { view: PdfReaderView, on: Boolean? -> view.setDetectLinks(on) }
       Prop("detectCodes") { view: PdfReaderView, on: Boolean? -> view.setDetectCodes(on) }
       Prop("pageAccessibilityLabel") { view: PdfReaderView, label: String? -> view.setPageAccessibilityLabel(label) }
+      Prop("enableFormFilling") { view: PdfReaderView, value: Boolean? -> view.setEnableFormFilling(value) }
       AsyncFunction("nudgePace") { view: PdfReaderView, factor: Double -> view.nudgePace(factor.toFloat()) }.runOnQueue(Queues.MAIN)
       AsyncFunction("readingPace") { view: PdfReaderView -> view.readingPace() }.runOnQueue(Queues.MAIN)
       AsyncFunction("getTargets") { view: PdfReaderView, page: Int, promise: Promise ->
@@ -632,7 +634,16 @@ class PdfReaderModule : Module() {
       }.runOnQueue(Queues.MAIN)
       AsyncFunction("getDocumentInfo") { view: PdfReaderView ->
         val d = view.currentDocument ?: return@AsyncFunction null
-        mapOf("docKey" to d.docKey, "path" to d.path, "pageCount" to d.pageCount, "page" to view.currentPageIndex(), "signatureCount" to d.signatureCount, "canPrint" to view.canPrint)
+        mapOf("docKey" to d.docKey, "path" to d.path, "pageCount" to d.pageCount, "page" to view.currentPageIndex(), "signatureCount" to d.signatureCount, "canPrint" to view.canPrint, "canFillForms" to true, "canExport" to (d.path != null))
+      }.runOnQueue(Queues.MAIN)
+      AsyncFunction("getFormFields") { view: PdfReaderView, promise: Promise ->
+        view.getFormFields { r, e -> if (e != null) promise.reject("ERR_FORM", e.message, e) else promise.resolve(r?.map { m -> m.filterValues { it != null } }) }
+      }.runOnQueue(Queues.MAIN)
+      AsyncFunction("setFormFieldValues") { view: PdfReaderView, values: Map<String, Any?>, promise: Promise ->
+        view.setFormFieldValues(values) { r, e -> if (e is CodedException) promise.reject(e) else if (e != null) promise.reject("ERR_FORM", e.message, e) else promise.resolve(r) }
+      }.runOnQueue(Queues.MAIN)
+      AsyncFunction("exportDocument") { view: PdfReaderView, options: Map<String, Any?>?, promise: Promise ->
+        view.exportDocument(options?.get("filePath") as? String) { r, e -> if (e is CodedException) promise.reject(e) else if (e != null) promise.reject("ERR_FORM", e.message, e) else promise.resolve(r) }
       }.runOnQueue(Queues.MAIN)
       AsyncFunction("print") { view: PdfReaderView, options: Map<String, Any?>?, promise: Promise ->
         val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject("ERR_PRINT", "No activity to print from", null)

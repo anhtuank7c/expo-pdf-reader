@@ -60,6 +60,14 @@ final class PageRenderer {
     return f(&s)
   }
   var document: ReaderDocument? { locked { $0.document } }
+  /// Forget a page's rasterized tiles and thumbnail: its content has changed.
+  func invalidate(_ page: Int) {
+    locked {
+      $0.cache.removeWhere { $0.page == page }
+      $0.thumbs.remove(page)
+      $0.failures[page] = nil
+    }
+  }
   func image(_ k: Key) -> CGImage? { locked { $0.cache.get(k) } }
   func thumb(_ p: Int) -> CGImage? { locked { $0.thumbs.get(p) } }
   func failure(_ p: Int) -> Failure? { locked { $0.failures[p] } }

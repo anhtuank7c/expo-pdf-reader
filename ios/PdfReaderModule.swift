@@ -36,6 +36,10 @@ public class PdfReaderModule: Module {
   private static func settle(_ p: Promise, _ code: String) -> (Any?, Error?) -> Void {
     { v, e in if let e = e { p.reject(code, e.localizedDescription) } else { p.resolve(v) } }
   }
+  /// Keeps an Exception's own code (invalid-argument, not-permitted, not-supported) instead of a generic one.
+  private static func settleErr(_ p: Promise) -> (Any?, Error?) -> Void {
+    { v, e in if let e = e { p.reject(e) } else { p.resolve(v) } }
+  }
 
   public func definition() -> ModuleDefinition {
     Name("ExpoPdfReader")
@@ -410,7 +414,7 @@ public class PdfReaderModule: Module {
     }
 
     View(PdfReaderView.self) {
-      Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit")
+      Events("onLoad", "onPageChange", "onError", "onPageError", "onSelectionChange", "onAnnotationPress", "onPagePress", "onAutoScroll", "onLinkPress", "onBookmarkToggle", "onSignatureEdit", "onFormChange")
       Prop("source") { (v: PdfReaderView, x: [String: Any]?) in v.setSource(x) }
       Prop("mode") { (v: PdfReaderView, x: String?) in v.setMode(x) }
       Prop("snapToPage") { (v: PdfReaderView, x: Bool?) in v.setSnapToPage(x) }
@@ -433,6 +437,7 @@ public class PdfReaderModule: Module {
       Prop("detectLinks") { (v: PdfReaderView, x: Bool?) in v.setDetectLinks(x) }
       Prop("detectCodes") { (v: PdfReaderView, x: Bool?) in v.setDetectCodes(x) }
       Prop("pageAccessibilityLabel") { (v: PdfReaderView, x: String?) in v.setPageAccessibilityLabel(x) }
+      Prop("enableFormFilling") { (v: PdfReaderView, x: Bool?) in v.setEnableFormFilling(x) }
       AsyncFunction("placeSignature") { (v: PdfReaderView, s: [String: Any], p: Promise) in
         v.whenReady { ready in p.resolve(ready ? v.placeSignature(s) : nil) }
       }
@@ -468,8 +473,11 @@ public class PdfReaderModule: Module {
         }
       }
       AsyncFunction("getDocumentInfo") { (v: PdfReaderView) -> [String: Any]? in
-        v.doc.map { ["docKey": $0.docKey, "path": $0.path ?? NSNull(), "pageCount": $0.pageCount, "page": v.currentPage(), "signatureCount": $0.signatureCount, "canPrint": v.canPrint] }
+        v.doc.map { ["docKey": $0.docKey, "path": $0.path ?? NSNull(), "pageCount": $0.pageCount, "page": v.currentPage(), "signatureCount": $0.signatureCount, "canPrint": v.canPrint, "canFillForms": true, "canExport": $0.path != nil] }
       }
+      AsyncFunction("getFormFields") { (v: PdfReaderView, p: Promise) in v.getFormFields(Self.settleErr(p)) }
+      AsyncFunction("setFormFieldValues") { (v: PdfReaderView, values: [String: Any], p: Promise) in v.setFormFieldValues(values, Self.settleErr(p)) }
+      AsyncFunction("exportDocument") { (v: PdfReaderView, options: [String: Any]?, p: Promise) in v.exportDocument(options?["filePath"] as? String, Self.settleErr(p)) }
       AsyncFunction("print") { (v: PdfReaderView, options: [String: Any]?, p: Promise) in
         v.printDocument(options?["jobName"] as? String) { completed, error in
           if let e = error { p.reject("ERR_PRINT", e.localizedDescription) } else { p.resolve(["completed": completed]) }

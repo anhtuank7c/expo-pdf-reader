@@ -334,6 +334,13 @@ class PageRenderer(
     return bitmap
   }
 
+  /** Forget a page's rasterized tiles and thumbnail: its content has changed. */
+  fun invalidate(page: Int) {
+    cache.snapshot().keys.filter { it.page == page }.forEach { cache.remove(it) }
+    thumbCache.remove(page)
+    failures.remove(page)
+  }
+
   fun close() {
     closed = true
     io.shutdown()

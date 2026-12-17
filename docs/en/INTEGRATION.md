@@ -266,6 +266,8 @@ await markSent(output);                                  // no more undo
 
 Android reads .p12 files protected with 3DES, as CAs issue them. OpenSSL 3 defaults to AES, which older Android versions refuse: export with `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`.
 
+For a **password-protected PDF** (RC4, AES-128 or AES-256), pass the open password so the appended signature or handwriting is encrypted like the rest of the file: `signPdf(..., { ..., documentPassword })`, `writeInkToPdf(input, output, docKey, ids, { documentPassword })`, `extendSignature(input, output, { documentPassword })`. The `Reader` passes the password it opened with automatically. The owner's permission bits are respected (a file that forbids changes is refused).
+
 ## Protected books
 
 ```ts

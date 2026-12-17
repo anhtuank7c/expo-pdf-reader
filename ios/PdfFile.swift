@@ -217,7 +217,7 @@ final class PdfFile {
     return PdfFile.write(v)
   }
 
-  init(path: String) throws {
+  init(path: String, password: String = "") throws {
     bytes = try Blocks(path)
     let tail = try bytes.text(max(0, bytes.size - 2048), bytes.size)
     let word = Array("startxref".utf8)
@@ -249,7 +249,7 @@ final class PdfFile {
     do {
       if let e = try resolve(trailer["Encrypt"]) as? Dict {
         let first = (try resolve(trailer["ID"]) as? Arr)?.items.first as? Raw
-        crypt = try PdfCrypt(e, id: first.map { PdfCrypt.decodeString($0.raw) } ?? [], resolve: { try self.resolve($0) })
+        crypt = try PdfCrypt(e, id: first.map { PdfCrypt.decodeString($0.raw) } ?? [], password: Array(password.utf8), resolve: { try self.resolve($0) })
       }
     } catch {
       throw Refused((error as? LocalizedError)?.errorDescription ?? "This PDF cannot be changed")

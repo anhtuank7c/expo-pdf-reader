@@ -43,10 +43,10 @@ object PdfSigner {
    * appended. (PDFium's own incremental save wrote every object again: the
    * copy was twice the size of the file.)
    */
-  fun burnInk(input: String, output: String, inks: List<AnnotationStore.Annotation>, progress: (Float) -> Unit = {}) {
+  fun burnInk(input: String, output: String, inks: List<AnnotationStore.Annotation>, password: String = "", progress: (Float) -> Unit = {}) {
     val file = File(input)
     val pdf = try {
-      PdfFile(file)
+      PdfFile(file, password)
     } catch (e: PdfFile.Refused) {
       throw e
     } catch (e: Exception) {
@@ -203,14 +203,14 @@ object PdfSigner {
   /** A timestamp was asked for but the TSA did not answer: keep what we have. */
   class NoTimestamp : Exception()
 
-  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, dss: Dss? = null, archival: Boolean = false, timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
+  fun signDigital(context: Context, input: String, output: String, id: Identity, o: Options, dss: Dss? = null, archival: Boolean = false, password: String = "", timestamp: (ByteArray) -> ByteArray? = { null }, progress: (Float) -> Unit = {}): String {
     val file = File(input)
     val work = if (archival) "$output.lt" else output
     val signer = id.chain.first()
     val subject = PdfSignatures.names(signer.subjectX500Principal.encoded)
     val name = subject["CN"] ?: subject["O"] ?: "?"
     val now = Date()
-    PdfFile(file).use { pdf ->
+    PdfFile(file, password).use { pdf ->
       if (pdf.crypt?.canSign == false) throw PdfFile.Refused("The owner of this PDF does not allow adding signatures")
       val up = PdfUpdate(file, pdf)
       val pageRef = pdf.pageRef(o.page)
@@ -354,9 +354,9 @@ object PdfSigner {
    * imprints the SHA-256 of the signed byte ranges. `timestamp` returning null
    * (TSA unreachable) throws [NoTimestamp], so the caller keeps the document.
    */
-  fun addDocTimestamp(input: String, output: String, timestamp: (ByteArray) -> ByteArray?, dss: Dss? = null, progress: (Float) -> Unit = {}) {
+  fun addDocTimestamp(input: String, output: String, timestamp: (ByteArray) -> ByteArray?, dss: Dss? = null, password: String = "", progress: (Float) -> Unit = {}) {
     val file = File(input)
-    PdfFile(file).use { pdf ->
+    PdfFile(file, password).use { pdf ->
       if (pdf.crypt?.canSign == false) throw PdfFile.Refused("The owner of this PDF does not allow adding signatures")
       val up = PdfUpdate(file, pdf)
       val pageRef = pdf.pageRef(0)

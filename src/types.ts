@@ -224,6 +224,8 @@ export type SignOptions = {
   contact?: string;
   /** The document's `docKey`: signing becomes an undo step on it (until `markSent`). */
   doc?: string;
+  /** For a password-protected PDF: the password it was opened with (to encrypt the appended signature as the rest of the file is). */
+  documentPassword?: string;
   /**
    * The words on the visible stamp. Defaults (Vietnamese): `Ký bởi: {name}`,
    * `Ngày ký: {date}`, `Lý do: {reason}`, and `dd/MM/yyyy HH:mm` for the date.

@@ -775,7 +775,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     const output = copyName('ink');
     setWorking({ text: T.writing, done: 0 });
     try {
-      await writeInkToPdf(path, output, doc.key, which.map((a) => a.id));
+      await writeInkToPdf(path, output, doc.key, which.map((a) => a.id), password != null ? { documentPassword: password } : undefined);
       say(T.written);
       onOpenFile?.(output, T.copyTitle(baseTitle, 'signedByHand'));
     } catch (e) {
@@ -850,7 +850,7 @@ function ReaderScreen({ title, source, initialPage, initialMode, tour = false, j
     const left = Math.min(Math.max(x - w / 2, 0.02), 0.98 - w);
     const top = Math.min(Math.max(y - h / 2, 0.02), 0.98 - h);
     const output = copyName('signed');
-    const base = { page: p, rect: [left, top, left + w, top + h] as [number, number, number, number], reason: T.signReason || undefined, location: T.signLocation || undefined, doc: doc?.key };
+    const base = { page: p, rect: [left, top, left + w, top + h] as [number, number, number, number], reason: T.signReason || undefined, location: T.signLocation || undefined, doc: doc?.key, documentPassword: password ?? undefined };
     const stamp = { ...base, stampLabels: T.stamp };
     const r = await signPdf(
       path,

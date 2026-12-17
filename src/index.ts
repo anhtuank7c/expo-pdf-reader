@@ -122,9 +122,9 @@ type NativeModule = {
   setPreferences(json: string): void;
   localPdfs(): Promise<{ path: string; name: string; bytes: number; modifiedAt: number }[]>;
   chooseCertificate(): Promise<string | null>;
-  writeInkToPdf(input: string, output: string, doc: string, ids: string[] | null): Promise<{ path: string; strokes: number }>;
+  writeInkToPdf(input: string, output: string, doc: string, ids: string[] | null, options: { documentPassword?: string } | null): Promise<{ path: string; strokes: number }>;
   signPdf(input: string, output: string, options: SignOptions): Promise<{ path: string; signer: string }>;
-  extendSignature(input: string, output: string): Promise<{ path: string }>;
+  extendSignature(input: string, output: string, options: { documentPassword?: string } | null): Promise<{ path: string }>;
   verifyPdf(path: string, roots: string[] | null): Promise<PdfSignature[]>;
   printPdf(source: { path?: string; base64?: string }, options: PrintOptions | null): Promise<PrintResult>;
   printImage(source: { path?: string; base64?: string }, options: PrintOptions | null): Promise<PrintResult>;
@@ -500,8 +500,10 @@ export const chooseCertificate = () => native.chooseCertificate();
  * Writes the handwriting made on a file (its ink annotations, or those
  * listed) into the PDF itself, as an incremental update saved to `output`:
  * a handwritten signature, for instance. Earlier digital signatures stay valid.
+ * For a password-protected PDF, pass the open password as `documentPassword`.
  */
-export const writeInkToPdf = (input: string, output: string, doc: string, ids?: string[]) => native.writeInkToPdf(input, output, doc, ids ?? null);
+export const writeInkToPdf = (input: string, output: string, doc: string, ids?: string[], options?: { documentPassword?: string }) =>
+  native.writeInkToPdf(input, output, doc, ids ?? null, options ?? null);
 
 /**
  * Signs a PDF file digitally (PAdES, ETSI.CAdES.detached) with a visible
@@ -523,9 +525,11 @@ export const signPdf = (input: string, output: string, options: SignOptions) => 
  * Run it before that happens (e.g. on a schedule) to keep a chain of overlapping
  * timestamps. Needs {@link secureLogin} and the `signing` feature; it uses the
  * subscription server's TSA. Rejects (leaving no output) if the TSA is
- * unreachable.
+ * unreachable. For a password-protected PDF, pass the open password as
+ * `documentPassword`.
  */
-export const extendSignature = (input: string, output: string) => native.extendSignature(input, output);
+export const extendSignature = (input: string, output: string, options?: { documentPassword?: string }) =>
+  native.extendSignature(input, output, options ?? null);
 
 /** How far `signPdf` or `writeInkToPdf` is with a file (`done` from 0 to 1), for large ones. */
 export const onFileProgress = (listener: (p: { output: string; done: number }) => void) => native.addListener('onFileProgress', listener);

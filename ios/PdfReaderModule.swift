@@ -284,13 +284,13 @@ public class PdfReaderModule: Module {
       a.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in p.resolve(nil) })
       top.present(a, animated: true)
     }.runOnQueue(.main)
-    AsyncFunction("writeInkToPdf") { (input: String, output: String, doc: String, ids: [String]?, p: Promise) in
+    AsyncFunction("writeInkToPdf") { (input: String, output: String, doc: String, ids: [String]?, options: [String: Any]?, p: Promise) in
       self.run(self.heavyQueue, p, "ERR_FILE") {
         let i = plainPath(input), o = plainPath(output)
         try requireNewFile(i, o)
         let inks = self.store.list(doc).filter { a in a.kind == "ink" && (ids.map { $0.contains(a.id) } ?? true) }
         guard !inks.isEmpty else { throw PdfError("Nothing written by hand on this document") }
-        try PdfSigner.burnInk(input: i, output: o, inks: inks.map { PdfSigner.Ink(page: $0.page, color: $0.color, width: $0.inkWidth, strokes: $0.strokes) }, progress: self.progress(output))
+        try PdfSigner.burnInk(input: i, output: o, inks: inks.map { PdfSigner.Ink(page: $0.page, color: $0.color, width: $0.inkWidth, strokes: $0.strokes) }, password: options?["documentPassword"] as? String ?? "", progress: self.progress(output))
         try self.store.setOrigin(o, action: "handwriting", input: i, items: inks)
         for var a in inks { a.deleted = true; try self.store.put(a, record: false) }
         self.store.history.pushFile(doc, AnnotationHistory.FileStep(action: "handwriting", input: i, output: o, restore: inks))
@@ -329,13 +329,13 @@ public class PdfReaderModule: Module {
         let r = (options["rect"] as? [Any])?.compactMap { AnnotationStore.number($0) } ?? []
         let page = AnnotationStore.int(options["page"]) ?? 0
         let rect = r.count == 4 ? CGRect(x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1]) : nil
-        let name = try PdfSigner.signDigital(input: i, output: o, identity: identity, options: PdfSigner.Options(page: page, rect: rect, reason: options["reason"] as? String ?? "", location: options["location"] as? String ?? "", contact: options["contact"] as? String ?? "", stamp: (options["stampLabels"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }), dss: dss, archival: options["trusted"] as? Bool == true, timestamp: timestamp, progress: self.progress(output))
+        let name = try PdfSigner.signDigital(input: i, output: o, identity: identity, options: PdfSigner.Options(page: page, rect: rect, reason: options["reason"] as? String ?? "", location: options["location"] as? String ?? "", contact: options["contact"] as? String ?? "", stamp: (options["stampLabels"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }), dss: dss, archival: options["trusted"] as? Bool == true, password: options["documentPassword"] as? String ?? "", timestamp: timestamp, progress: self.progress(output))
         try self.store.setOrigin(o, action: "sign", input: i, items: [], signer: name, page: page)
         if let doc = options["doc"] as? String { self.store.history.pushFile(doc, AnnotationHistory.FileStep(action: "sign", input: i, output: o, restore: [])) }
         return ["path": output, "signer": name]
       }
     }
-    AsyncFunction("extendSignature") { (input: String, output: String, p: Promise) in
+    AsyncFunction("extendSignature") { (input: String, output: String, options: [String: Any]?, p: Promise) in
       self.run(self.heavyQueue, p, "ERR_FILE") {
         // Archive-timestamp renewal (PAdES-LTA): append a fresh DSS (the current
         // CRL) and a new document timestamp over the whole document, so an
@@ -349,7 +349,7 @@ public class PdfReaderModule: Module {
         var dss: PdfSigner.Dss?
         if let (vCerts, vCrls) = try c.validationMaterial() { dss = PdfSigner.Dss(certs: vCerts, crls: vCrls) }
         do {
-          try PdfSigner.addDocTimestamp(input: i, output: o, timestamp: timestamp, dss: dss, progress: self.progress(output))
+          try PdfSigner.addDocTimestamp(input: i, output: o, timestamp: timestamp, dss: dss, password: options?["documentPassword"] as? String ?? "", progress: self.progress(output))
         } catch is PdfSigner.NoTimestamp {
           throw PdfError("The timestamp service did not answer — a signing subscription is required to extend a signature")
         }

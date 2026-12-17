@@ -51,7 +51,7 @@ import { Reader } from 'expo-pdf-reader/ui';
 | Protected books (DRM) | Yes | - |
 | Screen readers | VoiceOver and TalkBack, every version | VoiceOver, TalkBack (Android 15+) |
 | Forms | Fill, read, export (every version) | Yes (Android 15+) |
-| Password-protected PDFs | Open and print (the reader prompts) | Yes (Android 15+) |
+| Password-protected PDFs | Open, print, annotate and sign (RC4, AES-128, AES-256) | Yes (Android 15+) |
 | Printing | PDF and images, from a file or in-memory bytes | Loaded document only |
 | App size per Android ABI | Larger (PDFium ~6.6 MB uncompressed) | ~2.1 MB |
 
@@ -226,7 +226,7 @@ Both belong to the app: the reader keeps the page when the screen turns and lays
 
 ## Large files
 
-Signing and writing by hand work on files of hundreds of MB: the PDF is read a block at a time, only the new objects and a cross reference are appended (the original bytes are kept as they are), and the copy is written to a side file, checked, then renamed. `onFileProgress` follows it. Files up to 2 GB; free space for the copy is checked first. Encrypted files that open without a password (RC4, AES-128) are signed with their own key, if their owner allows changes; AES-256, and files that need a password, are refused.
+Signing and writing by hand work on files of hundreds of MB: the PDF is read a block at a time, only the new objects and a cross reference are appended (the original bytes are kept as they are), and the copy is written to a side file, checked, then renamed. `onFileProgress` follows it. Files up to 2 GB; free space for the copy is checked first. Encrypted files are annotated and signed with their own key (RC4, AES-128, AES-256), if their owner allows changes; for one that needs a password, pass it as `documentPassword` (the reader passes the one it opened with).
 
 ## Link safety
 

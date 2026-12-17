@@ -30,7 +30,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | **Outline** | Yes | Yes |
 | **Annotations** | Create and edit highlights, notes, ink, bookmarks; undo/redo; kept in SQLite; sync with your server or export | Shown (Android: highlights, notes, free text from 15+; never ink, shapes, underline); editing not implemented |
 | **Forms** | Fill, read and export AcroForm fields (checkbox, radio, text, choice), every version; no JavaScript, no XFA | Fill, read, export (Android 15+ or SDK ext 13); no JavaScript, no XFA |
-| **Password-protected PDFs** | Open and print (the reader prompts for the password); not yet for annotating or signing | Yes (Android 15+) |
+| **Password-protected PDFs** | Open, print, annotate and sign (RC4, AES-128, AES-256), the reader prompts for the password | Yes (Android 15+) |
 | **Digital signatures** | Sign (PAdES, visible stamp, Android KeyChain / iOS Keychain / .p12), verify | Signature fields reported, not signable |
 | **Links** | Document links; URLs, emails, phone numbers, dates and QR/barcodes found on the page; link safety check | `onLinkPress` for URL links, internal links followed |
 | **Protected books (DRM)** | Device-bound licenses, signed requests, AES-256-GCM sealed chunks, TLS pinning, no screenshots, forensic watermark, offline until expiry | Not a feature |
@@ -48,4 +48,4 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 
 ## Not done yet in expo-pdf-reader
 
-Annotating or signing a password-protected PDF (it opens for reading and printing). It is on the list; see [Architecture: Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).
+Opening several files as one document, and a lower iOS floor (it needs iOS 17). See [Architecture: Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).

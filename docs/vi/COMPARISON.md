@@ -31,7 +31,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | **Mục lục** | Có | Có |
 | **Chú thích** | Tạo và sửa highlight, ghi chú, viết tay, bookmark; hoàn tác/làm lại; lưu SQLite; đồng bộ với server của bạn hoặc xuất ra | Chỉ hiển thị (Android: highlight, ghi chú, free text từ 15+; không bao giờ có viết tay, hình, gạch chân); chưa có sửa |
 | **Biểu mẫu** | Điền, đọc và xuất trường AcroForm (checkbox, radio, text, lựa chọn), mọi phiên bản; không chạy JavaScript, không XFA | Điền, đọc, xuất (Android 15+ hoặc SDK ext 13); không chạy JavaScript, không XFA |
-| **PDF có mật khẩu** | Mở và in được (trình đọc hỏi mật khẩu); chưa chú thích hay ký được | Có (Android 15+) |
+| **PDF có mật khẩu** | Mở, in, chú thích và ký được (RC4, AES-128, AES-256), trình đọc hỏi mật khẩu | Có (Android 15+) |
 | **Chữ ký số** | Ký (PAdES, con dấu hiển thị, KeyChain của Android / Keychain của iOS / .p12), kiểm tra | Báo vị trí ô chữ ký, không ký được |
 | **Liên kết** | Link trong tài liệu; URL, email, số điện thoại, ngày tháng và mã QR/mã vạch trên trang; kiểm tra độ an toàn của link | `onLinkPress` cho link URL, link nội bộ |
 | **Sách bảo vệ (DRM)** | Giấy phép gắn thiết bị, request có chữ ký, chunk niêm phong AES-256-GCM, TLS pinning, chặn chụp màn hình, watermark truy vết, đọc offline tới khi hết hạn | Không có |
@@ -49,4 +49,4 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 
 ## expo-pdf-reader chưa làm
 
-Chú thích hay ký PDF có mật khẩu (PDF đó mở để đọc và in được). Mục này đã có trong danh sách; xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).
+Mở nhiều file như một tài liệu, và hạ mức iOS tối thiểu (hiện cần iOS 17). Xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).

@@ -31,7 +31,7 @@ This guide adds the reader to an Expo app: the requirements, the setup, the two 
 | Expo | A development build (`expo run:android`, `expo run:ios`, EAS Build). Expo Go does not have the native module |
 | Tested with | Expo SDK 58, React Native 0.88, React 19.3 (the example app) |
 | Android | `arm64-v8a` or `x86_64` (64-bit phones and emulators). Hardware bitmaps from Android 8 |
-| iOS | 17.0 or later (the prebuilt PDFium is built for it) |
+| iOS | 15.1 or later |
 | Peer dependencies | `expo`, `react`, `react-native`, `@expo/vector-icons` (the default icons) |
 | For `expo-pdf-reader/ui` | `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation`, `expo-status-bar` |
 | Windows (Android builds) | ninja 1.12 or later and long paths turned on: see `example/plugins/withShortNativePaths.js` |
@@ -56,10 +56,10 @@ Then build the app: `npx expo run:android` or `npx expo run:ios`.
 
 ## Platform setup
 
-**iOS 17.** Set the deployment target, with `expo-build-properties`:
+**iOS 15.1.** Set the deployment target, with `expo-build-properties`:
 
 ```json
-{ "expo": { "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "17.0" } }]] } }
+{ "expo": { "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "15.1" } }]] } }
 ```
 
 or with a small config plugin like the example's `plugins/withIosTarget.js`.
@@ -341,7 +341,7 @@ Run the Android tests on both: Android's certificate validation is not the compu
 | --- | --- |
 | `PDFium missing` / `pdfium.xcframework is missing` | Only in a clone of the repository: run `npm run fetch-pdfium` (on macOS for iOS). The npm package includes PDFium |
 | The build fails for `armeabi-v7a` | Only `arm64-v8a` and `x86_64` are built: set `reactNativeArchitectures=arm64-v8a,x86_64` |
-| iOS: deployment target errors | Set iOS 17 ([Platform setup](#platform-setup)) |
+| iOS: deployment target errors | Set iOS 15.1 ([Platform setup](#platform-setup)) |
 | iOS: `pod install` says "Could not automatically select an Xcode project" | `npm run test:ios` left `PdfReaderTests.xcodeproj` next to the app's: move it aside while installing pods |
 | `Unable to resolve expo-pdf-reader/ui` | Install the dependencies of the ready screen, and use a Metro that follows `exports` (the default in SDK 53+) |
 | A URL does not open | The server does not answer `Range: bytes=0-0` with `Content-Range` |

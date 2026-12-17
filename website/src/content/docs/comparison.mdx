@@ -6,7 +6,7 @@ description: How expo-pdf-reader and react-native-better-pdf differ, a shipped P
 Both are native PDF viewers for React Native with no JavaScript in the render path. They make opposite choices about the engine, and most differences follow from that:
 
 - **react-native-better-pdf** uses the platform's own PDF engine: `PdfRenderer` on Android, PDFKit on iOS. Nothing to ship, a small library, and what the platform gives, which on Android depends on the Android version.
-- **expo-pdf-reader** ships its own engine, PDFium (the one in Chrome), on both platforms. A bigger app, and the same features on every Android version from 7 and on iOS 17+, plus what the platform engines cannot do: reading a file by ranges while it downloads, decrypting in memory, editing annotations, signing.
+- **expo-pdf-reader** ships its own engine, PDFium (the one in Chrome), on both platforms. A bigger app, and the same features on every Android version from 7 and on iOS 15.1+, plus what the platform engines cannot do: reading a file by ranges while it downloads, decrypting in memory, editing annotations, signing.
 
 The facts about react-native-better-pdf come from its README and its `docs/` (version 1.3.1, read on 2026-12-16). Corrections are welcome: open an issue.
 
@@ -16,7 +16,7 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 | --- | --- | --- |
 | **Engine** | PDFium on Android and iOS, included in the package | Android `PdfRenderer`, iOS PDFKit |
 | **Android features by version** | The same on every version | Search, text selection, passwords and drawing highlights/notes need Android 15+ (or 12-14 with SDK extension 13) |
-| **Platforms** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 17+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
+| **Platforms** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 15.1+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, New Architecture only, React Native 0.83+ |
 | **App size** | PDFium: 6.6 MB (`arm64-v8a`) / 6.9 MB (`x86_64`) uncompressed per ABI, plus the module | ~2.1 MB per ABI on Android, 526 KB on iOS (their figures) |
 | **Sources** | File, `http(s)` URL read with `Range` requests, in-memory bytes (`{ base64 }`), a bundled asset (`require()`), (Android) `content://`, sealed book of your server | File, `http(s)` (downloaded whole, `GET`), bundled asset, `content://`, base64, several files as one |
@@ -48,4 +48,4 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 
 ## Not done yet in expo-pdf-reader
 
-Opening several files as one document, and a lower iOS floor (it needs iOS 17). See [Architecture: Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).
+Opening several files as one document. See [Architecture: Known limitations](/expo-pdf-reader/guides/architecture/#15-known-limitations).

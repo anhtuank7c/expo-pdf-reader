@@ -216,7 +216,7 @@ Mọi link đều qua hai lớp kiểm tra trước khi mở:
 | Phần | Android | iOS |
 | --- | --- | --- |
 | Vẽ | Một Canvas | Layer GPU cho mỗi trang |
-| PDFium | JNI, `arm64-v8a` và `x86_64`, nạp dưới tên `libpdfepr.so` (đổi tên để không bao giờ trùng `libpdfium.so` của thư viện khác) | xcframework (máy thật arm64, simulator arm64 và x86_64), iOS 17 |
+| PDFium | JNI, `arm64-v8a` và `x86_64`, nạp dưới tên `libpdfepr.so` (đổi tên để không bao giờ trùng `libpdfium.so` của thư viện khác) | xcframework (máy thật arm64, simulator arm64 và x86_64), iOS 15.1 |
 | Mã trên trang | ZXing | Vision |
 | Khoá thiết bị | Android Keystore (StrongBox hoặc TEE), key attestation | Secure Enclave (ký), Keychain (mở bọc), App Attest |
 | Khoá nội dung | Nhập vào Keystore từ Android 9: không bao giờ nằm trong bộ nhớ của app | Mở bọc trong RAM |

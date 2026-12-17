@@ -1,7 +1,8 @@
-// The prebuilt PDFium needs iOS 17 (its libraries are built for it).
+// The module's floor is iOS 15.1 (see ios/ExpoPdfReader.podspec); the prebuilt
+// PDFium is set to match by scripts/fetch-pdfium.mjs.
 const { withPodfileProperties, withXcodeProject } = require('expo/config-plugins');
 
-const TARGET = '17.0';
+const TARGET = '15.1';
 
 module.exports = function withIosTarget(config) {
   config = withPodfileProperties(config, (c) => {

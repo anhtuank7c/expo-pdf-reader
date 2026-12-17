@@ -12,7 +12,7 @@ npx expo install expo-pdf-reader \
   react-native-gesture-handler react-native-reanimated
 ```
 
-PDFium is **prebuilt and shipped inside the package** for Android (`arm64-v8a`, `x86_64`) and iOS 17+, so there is nothing else to fetch. `react-native-gesture-handler` and `react-native-reanimated` are only needed for the ready-made screen (`expo-pdf-reader/ui`); an app that uses `PdfReaderView` on its own can leave them out.
+PDFium is **prebuilt and shipped inside the package** for Android (`arm64-v8a`, `x86_64`) and iOS 15.1+, so there is nothing else to fetch. `react-native-gesture-handler` and `react-native-reanimated` are only needed for the ready-made screen (`expo-pdf-reader/ui`); an app that uses `PdfReaderView` on its own can leave them out.
 
 This is a native module: it runs in a **development build** (`expo run:ios` / `expo run:android`, or EAS), not in Expo Go.
 

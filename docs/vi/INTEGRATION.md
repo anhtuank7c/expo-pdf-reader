@@ -31,7 +31,7 @@ Hướng dẫn này thêm reader vào một app Expo: yêu cầu, cách cài, ha
 | Expo | Development build (`expo run:android`, `expo run:ios`, EAS Build). Expo Go không có module native này |
 | Đã thử với | Expo SDK 58, React Native 0.88, React 19.3 (app mẫu) |
 | Android | `arm64-v8a` hoặc `x86_64` (điện thoại và máy ảo 64 bit). Bitmap hardware từ Android 8 |
-| iOS | 17.0 trở lên (PDFium dựng sẵn được build cho bản này) |
+| iOS | 15.1 trở lên |
 | Peer dependency | `expo`, `react`, `react-native`, `@expo/vector-icons` (icon mặc định) |
 | Cho `expo-pdf-reader/ui` | `react-native-reanimated`, `react-native-gesture-handler`, `expo-screen-orientation`, `expo-status-bar` |
 | Windows (build Android) | ninja 1.12 trở lên và bật đường dẫn dài: xem `example/plugins/withShortNativePaths.js` |
@@ -56,10 +56,10 @@ Rồi build app: `npx expo run:android` hoặc `npx expo run:ios`.
 
 ## Cấu hình nền tảng
 
-**iOS 17.** Đặt deployment target bằng `expo-build-properties`:
+**iOS 15.1.** Đặt deployment target bằng `expo-build-properties`:
 
 ```json
-{ "expo": { "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "17.0" } }]] } }
+{ "expo": { "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "15.1" } }]] } }
 ```
 
 hoặc bằng một config plugin nhỏ như `plugins/withIosTarget.js` của app mẫu.
@@ -341,7 +341,7 @@ Hãy chạy test Android ở cả hai nơi: Android kiểm chứng thư khác v�
 | --- | --- |
 | `PDFium missing` / `pdfium.xcframework is missing` | Chỉ gặp trong bản clone của repo: chạy `npm run fetch-pdfium` (trên macOS cho iOS). Package trên npm đã có sẵn PDFium |
 | Build lỗi với `armeabi-v7a` | Chỉ `arm64-v8a` và `x86_64` được build: đặt `reactNativeArchitectures=arm64-v8a,x86_64` |
-| iOS: lỗi deployment target | Đặt iOS 17 ([Cấu hình nền tảng](#cấu-hình-nền-tảng)) |
+| iOS: lỗi deployment target | Đặt iOS 15.1 ([Cấu hình nền tảng](#cấu-hình-nền-tảng)) |
 | iOS: `pod install` báo "Could not automatically select an Xcode project" | `npm run test:ios` để lại `PdfReaderTests.xcodeproj` cạnh project của app: tạm dời nó đi khi cài pod |
 | `Unable to resolve expo-pdf-reader/ui` | Cài các thư viện của màn hình có sẵn, và dùng Metro đọc được `exports` (mặc định từ SDK 53) |
 | URL không mở được | Server không trả lời `Range: bytes=0-0` kèm `Content-Range` |

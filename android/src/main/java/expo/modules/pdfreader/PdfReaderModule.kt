@@ -503,6 +503,23 @@ class PdfReaderModule : Module() {
       }
     } }
 
+    AsyncFunction("mergePdfs") { inputs: List<Map<String, Any?>>, output: String, promise: Promise -> heavy(promise) {
+      require(inputs.isNotEmpty()) { "No input files to merge" }
+      val o = output.removePrefix("file://")
+      val paths = Array(inputs.size) { "" }
+      val passwords = arrayOfNulls<String>(inputs.size)
+      val pages = arrayOfNulls<IntArray>(inputs.size)
+      inputs.forEachIndexed { k, item ->
+        val path = item["path"] as? String ?: throw IllegalArgumentException("Each input needs a path")
+        requireNewFile(path, output)
+        paths[k] = path.removePrefix("file://")
+        passwords[k] = item["password"] as? String
+        pages[k] = (item["pages"] as? List<*>)?.map { (it as Number).toInt() }?.toIntArray()
+      }
+      val count = Pdfium.mergePdfs(paths, passwords, pages, o)
+      require(count >= 0) { "Could not merge the PDFs (a file is unreadable, needs a password, or a page index is out of range)" }
+      mapOf("path" to output, "pageCount" to count)
+    } }
     AsyncFunction("printPdf") { source: Map<String, Any?>, options: Map<String, Any?>?, promise: Promise ->
       val activity = appContext.currentActivity ?: return@AsyncFunction promise.reject("ERR_PRINT", "No activity to print from", null)
       val jobName = options?.get("jobName") as? String

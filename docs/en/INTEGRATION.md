@@ -268,6 +268,21 @@ Android reads .p12 files protected with 3DES, as CAs issue them. OpenSSL 3 defau
 
 For a **password-protected PDF** (RC4, AES-128 or AES-256), pass the open password so the appended signature or handwriting is encrypted like the rest of the file: `signPdf(..., { ..., documentPassword })`, `writeInkToPdf(input, output, docKey, ids, { documentPassword })`, `extendSignature(input, output, { documentPassword })`. The `Reader` passes the password it opened with automatically. The owner's permission bits are respected (a file that forbids changes is refused).
 
+## Merging
+
+Combine several PDFs into one new file, in order, then open or `signPdf` the result:
+
+```ts
+const { path, pageCount } = await mergePdfs([a, b, c], output);
+// each input may be a path, or { path, password?, pages? }:
+await mergePdfs(
+  [cover, { path: report, pages: [0, 1, 2] }, { path: locked, password }],
+  output,
+);
+```
+
+Local files only. The output is a plain, unencrypted PDF; bookmarks, form fields and annotations of the sources are not carried over. `pages` takes a subset (0-based, in the order given). It rejects (leaving no output) when a source is unreadable, needs a password, or a page index is out of range.
+
 ## Protected books
 
 ```ts

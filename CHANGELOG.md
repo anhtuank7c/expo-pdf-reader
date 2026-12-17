@@ -6,7 +6,11 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ### Added
 
+<<<<<<< HEAD
 - Lower iOS floor: the minimum deployment target drops from iOS 17 to **iOS 15.1**, so the module runs on more devices. PDFium is C++ (libc++ / POSIX, present since iOS 11), so `scripts/fetch-pdfium.mjs` now lowers the prebuilt framework's build-version floor with `vtool` while assembling the xcframework; the podspec and the example's deployment target follow. No API or behaviour change.
+=======
+- Merge PDFs into one file: a new `mergePdfs(inputs, output)` combines several PDFs into one new file, in the order given, with PDFium on both platforms, and resolves with the output path and total `pageCount`. Each input is a file path or `{ path, password?, pages? }` — `password` opens a protected source, and `pages` (0-based indices, in order) takes a subset instead of the whole file. The output is a plain, unencrypted PDF (the sources' bookmarks, form fields and annotations are not carried over); open it like any other document or `signPdf` it. Local files only. Rejects (leaving no output) when a source is unreadable, needs a password, or a page index is out of range.
+>>>>>>> a691a39 (feat: mergePdfs — combine several PDFs into one file)
 
 - Offline cache for remote PDFs: an `{ uri }` source now takes `cache: 'session' | 'persistent'` to keep the whole file on disk for offline reading, with `maxAgeMs` to revalidate against the server (`ETag` / `Last-Modified`) and `cacheKey` for a signed URL whose query string changes. Opt-in: without `cache` a remote PDF still streams by HTTP ranges and keeps nothing. When the server cannot be reached and a copy exists, it is served and `onLoad` reports `isStale: true`. A new `PdfCache` API prefetches a document for offline reading with progress and cancellation (`PdfCache.download(source, { onProgress, signal })`), and manages the stored copies (`PdfCache.evict(source)`, `PdfCache.clear()`). `'session'` copies are cleared the next launch; `'persistent'` copies are kept across launches, under a folder excluded from device backups.
 

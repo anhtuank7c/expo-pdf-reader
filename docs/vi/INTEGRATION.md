@@ -268,6 +268,21 @@ Android đọc được file .p12 bảo vệ bằng 3DES, như các CA cấp. Op
 
 Với **PDF có mật khẩu** (RC4, AES-128 hoặc AES-256), truyền mật khẩu mở để chữ ký hay nét vẽ ghi thêm được mã hoá như phần còn lại của file: `signPdf(..., { ..., documentPassword })`, `writeInkToPdf(input, output, docKey, ids, { documentPassword })`, `extendSignature(input, output, { documentPassword })`. `Reader` tự truyền mật khẩu đã mở. Quyền do chủ sở hữu đặt được tôn trọng (file cấm sửa sẽ bị từ chối).
 
+## Gộp file
+
+Gộp nhiều PDF thành một file mới, theo thứ tự, rồi mở hoặc `signPdf` kết quả:
+
+```ts
+const { path, pageCount } = await mergePdfs([a, b, c], output);
+// mỗi input có thể là một đường dẫn, hoặc { path, password?, pages? }:
+await mergePdfs(
+  [cover, { path: report, pages: [0, 1, 2] }, { path: locked, password }],
+  output,
+);
+```
+
+Chỉ file cục bộ. File kết quả là PDF thường, không mã hoá; dấu trang, trường biểu mẫu và chú thích của các nguồn không được mang theo. `pages` lấy một phần (đánh số từ 0, theo thứ tự đã cho). Lệnh bị từ chối (không tạo file) khi một nguồn không đọc được, cần mật khẩu, hoặc chỉ số trang vượt ngoài phạm vi.
+
 ## Sách bảo vệ
 
 ```ts

@@ -214,6 +214,13 @@ export type ImageSource = string | { base64: string } | { data: Uint8Array };
 /** The outcome of a print request: `completed` is false when the user dismissed the dialog without printing. */
 export type PrintResult = { completed: boolean };
 
+/**
+ * One source for {@link mergePdfs}: a file path (or a `file://` URL), or an
+ * object with the path plus `password` (to open a protected PDF) and `pages`
+ * (0-based page indices to take, in the order given; omit for the whole file).
+ */
+export type MergeInput = string | { path: string; password?: string; pages?: number[] };
+
 export type SignOptions = {
   /** Page of the visible stamp (0-based). */
   page: number;

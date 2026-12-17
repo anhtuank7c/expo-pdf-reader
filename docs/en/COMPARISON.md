@@ -49,4 +49,4 @@ The facts about react-native-better-pdf come from its README and its `docs/` (ve
 
 ## Not done yet in expo-pdf-reader
 
-Opening several files as one document. See [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).
+Opening several files as one live document without first combining them (`mergePdfs` merges them into one file you then open). See [Architecture: Known limitations](ARCHITECTURE.md#15-known-limitations).

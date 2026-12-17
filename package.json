@@ -1,6 +1,6 @@
 {
   "name": "expo-pdf-reader",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fast PDF reader for Expo on PDFium: tiled rendering, ranged streaming with an encrypted cache, annotations, search, signing and protected books. Prebuilt PDFium included.",
   "homepage": "https://github.com/anhtuank7c/expo-pdf-reader#readme",
   "bugs": {

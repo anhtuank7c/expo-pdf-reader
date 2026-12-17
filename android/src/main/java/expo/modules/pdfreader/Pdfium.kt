@@ -50,6 +50,13 @@ internal object Pdfium {
   /** Incremental save: original bytes kept, changes appended. */
   @JvmStatic external fun saveIncremental(handle: Long, path: String): Boolean
 
+  /**
+   * Merge the PDFs at `paths` into one new file at `output`, in order. `passwords[k]`
+   * opens a protected input (null for none); `pages[k]` is null to take every page, or
+   * the 0-based indices to take in order. Returns the page count written, or -1.
+   */
+  @JvmStatic external fun mergePdfs(paths: Array<String>, passwords: Array<String?>, pages: Array<IntArray?>, output: String): Int
+
   // --- AcroForm fields. See android/src/main/cpp/pdfreader.cpp for the line format.
   /** Every fillable field, one per line (empty when there is no form). */
   @JvmStatic external fun formFields(handle: Long): String?

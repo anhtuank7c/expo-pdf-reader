@@ -14,6 +14,10 @@ typedef BOOL (^PdfReadBlock)(uint64_t position, uint8_t *buffer, NSUInteger leng
 + (nullable PdfiumDocument *)openLength:(uint64_t)length password:(nullable NSString *)password read:(PdfReadBlock)read;
 /// PDFium error of the last failed open: 3 format, 4 password, 1 unknown…
 + (int)lastError;
+/// Merge several PDFs into one new file at `output`, in the order given. Each
+/// input is `{ path, password?, pages? }` (pages: 0-based indices to take, in
+/// order; omit for all). Returns the page count written, or -1 on failure.
++ (NSInteger)mergeInputs:(NSArray<NSDictionary<NSString *, id> *> *)inputs toPath:(NSString *)output;
 /// Safe to call twice; every other method then answers as for an empty document.
 - (void)close;
 

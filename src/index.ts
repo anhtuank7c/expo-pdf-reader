@@ -4,7 +4,7 @@ import { Platform, StatusBar } from 'react-native';
 import { resolveSource } from './assets';
 import type { PdfReaderViewRef } from './PdfReaderView';
 import type { CacheMode, PdfSource } from './PdfReaderView';
-import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkSafety, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult } from './types';
+import type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkSafety, MergeInput, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult } from './types';
 
 export type SyncResult = {
   sent: number;
@@ -125,6 +125,7 @@ type NativeModule = {
   writeInkToPdf(input: string, output: string, doc: string, ids: string[] | null, options: { documentPassword?: string } | null): Promise<{ path: string; strokes: number }>;
   signPdf(input: string, output: string, options: SignOptions): Promise<{ path: string; signer: string }>;
   extendSignature(input: string, output: string, options: { documentPassword?: string } | null): Promise<{ path: string }>;
+  mergePdfs(inputs: { path: string; password?: string; pages?: number[] }[], output: string): Promise<{ path: string; pageCount: number }>;
   verifyPdf(path: string, roots: string[] | null): Promise<PdfSignature[]>;
   printPdf(source: { path?: string; base64?: string }, options: PrintOptions | null): Promise<PrintResult>;
   printImage(source: { path?: string; base64?: string }, options: PrintOptions | null): Promise<PrintResult>;
@@ -531,6 +532,23 @@ export const signPdf = (input: string, output: string, options: SignOptions) => 
 export const extendSignature = (input: string, output: string, options?: { documentPassword?: string }) =>
   native.extendSignature(input, output, options ?? null);
 
+/**
+ * Combine several PDFs into one new file at `output`, in the order given, and
+ * resolve with its path and total `pageCount`. Each input is a file path (or a
+ * `file://` URL), or `{ path, password?, pages? }` — `password` opens a
+ * protected source, and `pages` (0-based indices, in the order given) takes a
+ * subset instead of the whole file. The output is a plain, unencrypted PDF
+ * (bookmarks, form fields and annotations of the sources are not carried over);
+ * open it like any other document, or `signPdf` it. Local files only. Rejects
+ * (`invalid-argument` / `ERR_FILE`, leaving no output) when a source is
+ * unreadable, needs a password, or a page index is out of range.
+ */
+export const mergePdfs = (inputs: MergeInput[], output: string) =>
+  native.mergePdfs(
+    inputs.map((i) => (typeof i === 'string' ? { path: i } : i)),
+    output,
+  );
+
 /** How far `signPdf` or `writeInkToPdf` is with a file (`done` from 0 to 1), for large ones. */
 export const onFileProgress = (listener: (p: { output: string; done: number }) => void) => native.addListener('onFileProgress', listener);
 
@@ -581,7 +599,7 @@ const printSource = (source: PrintSource | ImageSource): { path?: string; base64
  */
 export const printImage = (source: ImageSource, options?: PrintOptions) => native.printImage(printSource(source), options ?? null);
 
-export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkReason, LinkSafety, PageTarget, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
+export type { Annotation, DocumentCover, FileOrigin, SavedSignature, HistoryState, ImageSource, LinkCheck, LinkReason, LinkSafety, MergeInput, PageTarget, PdfSignature, PrintOptions, PrintResult, PrintSource, ReadingProgress, SignOptions, UndoResult, UndoStep } from './types';
 export { searchDocument, type SearchProgress } from './search';
 export { ReaderIconsProvider, ReaderIconView, renderReaderIcon, useReaderIcons, DEFAULT_READER_ICONS, type ReaderIcon, type ReaderIconName, type ReaderIcons, type ReaderIconRenderProps } from './icons';
 export { ReflowReader, type ReflowReaderProps, type ReflowTheme } from './ReflowReader';

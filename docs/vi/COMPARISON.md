@@ -49,4 +49,4 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 
 ## expo-pdf-reader chưa làm
 
-Mở nhiều file như một tài liệu. Xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).
+Mở nhiều file như một tài liệu trực tiếp mà không gộp trước (`mergePdfs` gộp chúng thành một file rồi bạn mở file đó). Xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).

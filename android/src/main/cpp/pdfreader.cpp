@@ -25,6 +25,7 @@
 #include "fpdf_doc.h"
 #include "fpdf_edit.h"
 #include "fpdf_formfill.h"
+#include "fpdf_ppo.h"
 #include "fpdf_progressive.h"
 #include "fpdf_save.h"
 #include "fpdf_signature.h"
@@ -714,6 +715,68 @@ JNIEXPORT jboolean JNICALL Java_expo_modules_pdfreader_Pdfium_saveIncremental(JN
   bool ok = FPDF_SaveAsCopy(reinterpret_cast<Document*>(handle)->doc, &w, FPDF_INCREMENTAL);
   ok = (fclose(f) == 0) && ok;
   return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// Merge several PDFs into one new file at `output`, in the order given. For each
+// input, `pages[k]` is null to take every page, or the 0-based indices to take in
+// order. Returns the page count written, or -1 on failure.
+JNIEXPORT jint JNICALL Java_expo_modules_pdfreader_Pdfium_mergePdfs(JNIEnv* e, jclass, jobjectArray paths,
+                                                                    jobjectArray passwords, jobjectArray pages,
+                                                                    jstring output) {
+  std::lock_guard<std::recursive_mutex> g(gLock);
+  FPDF_DOCUMENT dest = FPDF_CreateNewDocument();
+  if (!dest) return -1;
+  jsize n = e->GetArrayLength(paths);
+  int at = 0;  // next insert position in dest
+  for (jsize k = 0; k < n; k++) {
+    auto jp = reinterpret_cast<jstring>(e->GetObjectArrayElement(paths, k));
+    auto jpw = reinterpret_cast<jstring>(e->GetObjectArrayElement(passwords, k));
+    const char* p = e->GetStringUTFChars(jp, nullptr);
+    const char* pw = jpw ? e->GetStringUTFChars(jpw, nullptr) : nullptr;
+    FPDF_DOCUMENT src = FPDF_LoadDocument(p, pw);
+    e->ReleaseStringUTFChars(jp, p);
+    if (jpw) e->ReleaseStringUTFChars(jpw, pw);
+    e->DeleteLocalRef(jp);
+    if (jpw) e->DeleteLocalRef(jpw);
+    if (!src) { FPDF_CloseDocument(dest); return -1; }
+    int pc = FPDF_GetPageCount(src);
+    auto jpages = reinterpret_cast<jintArray>(e->GetObjectArrayElement(pages, k));
+    bool ok;
+    if (jpages) {
+      jsize m = e->GetArrayLength(jpages);
+      jint* arr = e->GetIntArrayElements(jpages, nullptr);
+      std::vector<int> idx;
+      idx.reserve(m);
+      bool bad = false;
+      for (jsize j = 0; j < m; j++) {
+        int v = arr[j];
+        if (v < 0 || v >= pc) { bad = true; break; }
+        idx.push_back(v);
+      }
+      e->ReleaseIntArrayElements(jpages, arr, JNI_ABORT);
+      e->DeleteLocalRef(jpages);
+      if (bad) { FPDF_CloseDocument(src); FPDF_CloseDocument(dest); return -1; }
+      ok = idx.empty() ? true : FPDF_ImportPagesByIndex(dest, src, idx.data(), idx.size(), at);
+      at += static_cast<int>(idx.size());
+    } else {
+      ok = FPDF_ImportPages(dest, src, nullptr, at);  // null range: all pages
+      at += pc;
+    }
+    FPDF_CloseDocument(src);
+    if (!ok) { FPDF_CloseDocument(dest); return -1; }
+  }
+  const char* o = e->GetStringUTFChars(output, nullptr);
+  FILE* f = fopen(o, "wb");
+  e->ReleaseStringUTFChars(output, o);
+  if (!f) { FPDF_CloseDocument(dest); return -1; }
+  FileWriter w{};
+  w.version = 1;
+  w.WriteBlock = writeBlock;
+  w.f = f;
+  bool saved = FPDF_SaveAsCopy(dest, &w, 0);  // full save, not incremental
+  int count = FPDF_GetPageCount(dest);
+  FPDF_CloseDocument(dest);
+  return ((fclose(f) == 0) && saved) ? count : -1;
 }
 
 // --- AcroForm fields -----------------------------------------------------------------

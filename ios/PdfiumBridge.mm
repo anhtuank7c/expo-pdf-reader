@@ -12,6 +12,7 @@
 #include <pdfium/fpdf_doc.h>
 #include <pdfium/fpdf_edit.h>
 #include <pdfium/fpdf_formfill.h>
+#include <pdfium/fpdf_ppo.h>
 #include <pdfium/fpdf_save.h>
 #include <pdfium/fpdf_signature.h>
 #include <pdfium/fpdf_text.h>
@@ -177,6 +178,49 @@ NSArray *widgetBox(FPDF_PAGE page, FPDF_ANNOTATION annot, int index) {
 + (int)lastError {
   Guard g(gLock);
   return (int)gLastError;
+}
+
++ (NSInteger)mergeInputs:(NSArray<NSDictionary<NSString *, id> *> *)inputs toPath:(NSString *)output {
+  initLibrary();
+  Guard g(gLock);
+  FPDF_DOCUMENT dest = FPDF_CreateNewDocument();
+  if (!dest) return -1;
+  int at = 0;  // next insert position in dest
+  for (NSDictionary *in in inputs) {
+    NSString *path = in[@"path"];
+    NSString *pw = in[@"password"];
+    FPDF_DOCUMENT src = path ? FPDF_LoadDocument(path.fileSystemRepresentation, pw.UTF8String) : nullptr;
+    if (!src) { FPDF_CloseDocument(dest); return -1; }
+    int n = FPDF_GetPageCount(src);
+    NSArray<NSNumber *> *pages = in[@"pages"];
+    BOOL ok;
+    if (pages) {
+      std::vector<int> idx;
+      idx.reserve(pages.count);
+      for (NSNumber *p in pages) {
+        int v = p.intValue;
+        if (v < 0 || v >= n) { FPDF_CloseDocument(src); FPDF_CloseDocument(dest); return -1; }
+        idx.push_back(v);
+      }
+      ok = idx.empty() ? YES : FPDF_ImportPagesByIndex(dest, src, idx.data(), (unsigned long)idx.size(), at);
+      at += (int)idx.size();
+    } else {
+      ok = FPDF_ImportPages(dest, src, nullptr, at);  // null range: all pages
+      at += n;
+    }
+    FPDF_CloseDocument(src);
+    if (!ok) { FPDF_CloseDocument(dest); return -1; }
+  }
+  FILE *f = fopen(output.fileSystemRepresentation, "wb");
+  if (!f) { FPDF_CloseDocument(dest); return -1; }
+  FileWriter w{};
+  w.version = 1;
+  w.WriteBlock = writeBlock;
+  w.f = f;
+  bool saved = FPDF_SaveAsCopy(dest, &w, 0);  // full save, not incremental
+  int count = FPDF_GetPageCount(dest);
+  FPDF_CloseDocument(dest);
+  return (fclose(f) == 0) && saved ? count : -1;
 }
 
 - (void)close {

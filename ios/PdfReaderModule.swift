@@ -357,6 +357,25 @@ public class PdfReaderModule: Module {
         return ["path": output]
       }
     }
+    AsyncFunction("mergePdfs") { (inputs: [[String: Any]], output: String, p: Promise) in
+      self.run(self.heavyQueue, p, "ERR_FILE") {
+        let o = plainPath(output)
+        guard !inputs.isEmpty else { throw PdfError("No input files to merge") }
+        var mapped: [[String: Any]] = []
+        for item in inputs {
+          guard let path = item["path"] as? String else { throw PdfError("Each input needs a path") }
+          let i = plainPath(path)
+          try requireNewFile(i, o)
+          var m: [String: Any] = ["path": i]
+          if let pw = item["password"] as? String { m["password"] = pw }
+          if let pages = item["pages"] as? [Int] { m["pages"] = pages }
+          mapped.append(m)
+        }
+        let count = PdfiumDocument.mergeInputs(mapped, toPath: o)
+        guard count >= 0 else { throw PdfError("Could not merge the PDFs (a file is unreadable, needs a password, or a page index is out of range)") }
+        return ["path": output, "pageCount": count]
+      }
+    }
     AsyncFunction("printPdf") { (source: [String: Any], options: [String: Any]?, p: Promise) in
       let jobName = options?["jobName"] as? String
       if let b64 = source["base64"] as? String {

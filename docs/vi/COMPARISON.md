@@ -7,7 +7,7 @@ Liên quan: [Benchmark](BENCHMARKS.md), [Kiến trúc](ARCHITECTURE.md), [Hướ
 Cả hai đều là trình xem PDF native cho React Native, không có JavaScript trên đường render. Hai bên chọn engine ngược nhau, và phần lớn khác biệt đến từ đó:
 
 - **react-native-better-pdf** dùng engine PDF có sẵn của hệ điều hành: `PdfRenderer` trên Android, PDFKit trên iOS. Không phải đóng gói gì thêm, thư viện nhỏ, và có được gì là tùy nền tảng, mà trên Android thì tùy phiên bản Android.
-- **expo-pdf-reader** mang theo engine riêng là PDFium (engine của Chrome) trên cả hai nền tảng. App lớn hơn, đổi lại tính năng như nhau trên mọi Android từ 7 trở lên và trên iOS 17+, cộng thêm những việc engine của hệ điều hành không làm được: đọc file theo từng đoạn trong lúc đang tải, giải mã trong bộ nhớ, sửa chú thích, ký số.
+- **expo-pdf-reader** mang theo engine riêng là PDFium (engine của Chrome) trên cả hai nền tảng. App lớn hơn, đổi lại tính năng như nhau trên mọi Android từ 7 trở lên và trên iOS 15.1+, cộng thêm những việc engine của hệ điều hành không làm được: đọc file theo từng đoạn trong lúc đang tải, giải mã trong bộ nhớ, sửa chú thích, ký số.
 
 Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/` của họ (phiên bản 1.3.1, đọc ngày 16/12/2026). Nếu có chỗ sai, mời mở issue.
 
@@ -17,7 +17,7 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 | --- | --- | --- |
 | **Engine** | PDFium trên Android và iOS, có sẵn trong package | `PdfRenderer` của Android, PDFKit của iOS |
 | **Tính năng theo phiên bản Android** | Như nhau trên mọi phiên bản | Tìm kiếm, chọn chữ, mật khẩu, hiển thị highlight/ghi chú cần Android 15+ (hoặc 12-14 có SDK extension 13) |
-| **Nền tảng** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 17+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
+| **Nền tảng** | Android 7+ (`arm64-v8a`, `x86_64`), iOS 15.1+ | Android 7+ (`minSdk 24`), iOS 15.1+ |
 | **React Native** | Expo module, development build (`expo run`, EAS) | Nitro Views, chỉ New Architecture, React Native 0.83+ |
 | **Dung lượng app** | PDFium: 6,6 MB (`arm64-v8a`) / 6,9 MB (`x86_64`) chưa nén mỗi ABI, cộng phần module | ~2,1 MB mỗi ABI trên Android, 526 KB trên iOS (số của họ) |
 | **Nguồn** | File, URL `http(s)` đọc bằng request `Range`, dữ liệu trong bộ nhớ (`{ base64 }`), asset đóng gói (`require()`), (Android) `content://`, sách niêm phong từ server của bạn | File, `http(s)` (tải cả file, `GET`), asset đóng gói, `content://`, base64, nhiều file ghép làm một |
@@ -49,4 +49,4 @@ Thông tin về react-native-better-pdf lấy từ README và thư mục `docs/`
 
 ## expo-pdf-reader chưa làm
 
-Mở nhiều file như một tài liệu, và hạ mức iOS tối thiểu (hiện cần iOS 17). Xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).
+Mở nhiều file như một tài liệu. Xem [Kiến trúc: Hạn chế đã biết](ARCHITECTURE.md#15-hạn-chế-đã-biết).

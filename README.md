@@ -23,7 +23,7 @@ A PDF reader for Expo built for very large books (scans of several hundred MB): 
 npx expo install expo-pdf-reader
 ```
 
-A [development build](https://docs.expo.dev/develop/development-builds/introduction/) is needed (not Expo Go). Android `arm64-v8a` / `x86_64`, iOS 17+. PDFium is included, prebuilt and pinned by SHA-256: nothing else to download. Details: [Integration guide](docs/en/INTEGRATION.md).
+A [development build](https://docs.expo.dev/develop/development-builds/introduction/) is needed (not Expo Go). Android `arm64-v8a` / `x86_64`, iOS 15.1+. PDFium is included, prebuilt and pinned by SHA-256: nothing else to download. Details: [Integration guide](docs/en/INTEGRATION.md).
 
 ```tsx
 import { PdfReaderView } from 'expo-pdf-reader';

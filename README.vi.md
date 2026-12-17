@@ -23,7 +23,7 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
 npx expo install expo-pdf-reader
 ```
 
-Cần [development build](https://docs.expo.dev/develop/development-builds/introduction/) (không chạy trong Expo Go). Android `arm64-v8a` / `x86_64`, iOS 17+. PDFium có sẵn, dựng sẵn và cố định bằng SHA-256: không phải tải gì thêm. Chi tiết: [Hướng dẫn tích hợp](docs/vi/INTEGRATION.md).
+Cần [development build](https://docs.expo.dev/develop/development-builds/introduction/) (không chạy trong Expo Go). Android `arm64-v8a` / `x86_64`, iOS 15.1+. PDFium có sẵn, dựng sẵn và cố định bằng SHA-256: không phải tải gì thêm. Chi tiết: [Hướng dẫn tích hợp](docs/vi/INTEGRATION.md).
 
 ```tsx
 import { PdfReaderView } from 'expo-pdf-reader';

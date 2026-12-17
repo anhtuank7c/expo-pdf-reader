@@ -6,6 +6,8 @@ All notable changes to this package are listed here. The format follows [Keep a 
 
 ### Added
 
+- Lower iOS floor: the minimum deployment target drops from iOS 17 to **iOS 15.1**, so the module runs on more devices. PDFium is C++ (libc++ / POSIX, present since iOS 11), so `scripts/fetch-pdfium.mjs` now lowers the prebuilt framework's build-version floor with `vtool` while assembling the xcframework; the podspec and the example's deployment target follow. No API or behaviour change.
+
 - Offline cache for remote PDFs: an `{ uri }` source now takes `cache: 'session' | 'persistent'` to keep the whole file on disk for offline reading, with `maxAgeMs` to revalidate against the server (`ETag` / `Last-Modified`) and `cacheKey` for a signed URL whose query string changes. Opt-in: without `cache` a remote PDF still streams by HTTP ranges and keeps nothing. When the server cannot be reached and a copy exists, it is served and `onLoad` reports `isStale: true`. A new `PdfCache` API prefetches a document for offline reading with progress and cancellation (`PdfCache.download(source, { onProgress, signal })`), and manages the stored copies (`PdfCache.evict(source)`, `PdfCache.clear()`). `'session'` copies are cleared the next launch; `'persistent'` copies are kept across launches, under a folder excluded from device backups.
 
 - Request headers for remote sources: an `{ uri }` source now takes `headers` (an `Authorization` token, a cookie, an API key), sent with every request for the document and with cache downloads and revalidations. Their values are never logged.

@@ -12,6 +12,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RELEASE = 'chromium/8152';
+// The prebuilt binary is built for iOS 17; PDFium is C++ (libc++ / POSIX, all
+// present since iOS 11), so its build-version floor is lowered to this so the
+// framework loads on older iOS without a runtime cost. Keep it in step with the
+// podspec's s.platforms.
+const IOS_MIN = '15.1';
 const ASSETS = {
   'android-arm64': '97085db0665639f2c7d5453d3b982b16c6bbb450f4c5170a3cf7ec0df7575ab9',
   'android-x64': '25436b6e5a761b92faae592edcf6c355a802860e842bd34c73cf9f519c9c3e43',
@@ -110,6 +115,14 @@ if (process.platform === 'darwin' && ios.every((a) => fs.existsSync(path.join(di
     const fw = path.join(work, name, 'pdfium.framework');
     fs.mkdirSync(path.join(fw, 'Headers'), { recursive: true });
     const bin = path.join(fw, 'pdfium');
+    // Lower each slice's build-version floor to IOS_MIN before combining them.
+    // vtool wants a numeric platform: 2 = iOS device, 7 = iOS simulator.
+    for (const a of abis) {
+      const dylib = path.join(dir(a), 'lib', 'libpdfium.dylib');
+      const sdk = /sdk (\S+)/.exec(execFileSync('vtool', ['-show-build', dylib]).toString())[1];
+      const platform = a.includes('simulator') ? '7' : '2';
+      execFileSync('vtool', ['-set-build-version', platform, IOS_MIN, sdk, '-replace', '-output', dylib, dylib]);
+    }
     execFileSync('lipo', ['-create', ...abis.map((a) => path.join(dir(a), 'lib', 'libpdfium.dylib')), '-output', bin]);
     execFileSync('install_name_tool', ['-id', '@rpath/pdfium.framework/pdfium', bin]);
     for (const f of fs.readdirSync(path.join(dir(abis[0]), 'include'))) {

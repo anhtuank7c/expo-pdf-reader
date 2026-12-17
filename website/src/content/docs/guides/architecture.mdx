@@ -215,7 +215,7 @@ Every link goes through two checks before it opens:
 | Area | Android | iOS |
 | --- | --- | --- |
 | Drawing | One Canvas | GPU layers per page |
-| PDFium | JNI, `arm64-v8a` and `x86_64`, loaded as `libpdfepr.so` (renamed, so it never collides with another library's `libpdfium.so`) | xcframework (device arm64, simulator arm64 and x86_64), iOS 17 |
+| PDFium | JNI, `arm64-v8a` and `x86_64`, loaded as `libpdfepr.so` (renamed, so it never collides with another library's `libpdfium.so`) | xcframework (device arm64, simulator arm64 and x86_64), iOS 15.1 |
 | Codes on the page | ZXing | Vision |
 | Device keys | Android Keystore (StrongBox or TEE), key attestation | Secure Enclave (signing), Keychain (unwrapping), App Attest |
 | Content keys | Imported into the Keystore on Android 9+: never in the app's memory | Unwrapped in memory |

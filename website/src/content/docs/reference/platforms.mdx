@@ -8,7 +8,7 @@ description: Supported OS versions, ABIs, app-size cost of the bundled PDFium, p
 | | |
 | --- | --- |
 | **Android** | 7.0+ (`minSdk 24`), ABIs `arm64-v8a` and `x86_64` |
-| **iOS** | 17+ |
+| **iOS** | 15.1+ |
 | **React Native** | Expo module in a development build (`expo run`, EAS). Not Expo Go |
 
 PDFium is **prebuilt and shipped in the package** for each platform, so there is nothing else to download. The Android library loads as `libpdfepr.so` (not `libpdfium.so`), so it can live in the same app as another library that ships its own PDFium.

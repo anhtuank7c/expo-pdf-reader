@@ -28,12 +28,12 @@ const heading = (d, title, sub) => {
 function overview(lang) {
   const d = diagram(1180, 430, lang);
   const { node, edge, text } = d;
-  heading(d, ['expo-pdf-reader at a glance', 'expo-pdf-reader trong một hình'], [
-    'The pages are native; everything around them is yours, or the ready Reader screen.',
-    'Phần trang là native; mọi thứ xung quanh là của app, hoặc dùng màn hình Reader có sẵn.',
+  heading(d, ['expo-pdf-reader', 'expo-pdf-reader'], [
+    'Native pages. The UI around them is your code, or the ready-made Reader screen.',
+    'Trang là native. Phần UI xung quanh là code của bạn, hoặc màn hình Reader có sẵn.',
   ]);
   node({ id: 'app', x: 40, y: 90, w: 250, h: 120, theme: 'app', title: ['Your app', 'App của bạn'], lines: [['bars, menus, your own tools', 'thanh, menu, công cụ riêng'], ['or `expo-pdf-reader/ui`', 'hoặc `expo-pdf-reader/ui`'], '<Reader features strings … />'] });
-  node({ id: 'view', x: 340, y: 90, w: 250, h: 120, theme: 'js', title: '<PdfReaderView>', lines: [['props · events · ref API', 'props · sự kiện · ref API'], ['Annotations, signPdf, search…', 'Annotations, signPdf, search…']] });
+  node({ id: 'view', x: 340, y: 90, w: 250, h: 120, theme: 'js', title: '<PdfReaderView>', lines: [['props · events · ref API', 'props · sự kiện · ref API'], ['annotations, forms, sign, search', 'chú thích, form, ký, tìm']] });
   node({ id: 'nat', x: 640, y: 90, w: 250, h: 120, theme: 'native', title: ['Native view + render thread', 'View native + luồng render'], lines: ['Kotlin · Swift', ['tiles, thumbnails, overlays', 'tile, thumbnail, lớp phủ']] });
   node({ id: 'pdfium', x: 940, y: 90, w: 200, h: 120, theme: 'media', title: 'PDFium', lines: [['C++, one lock', 'C++, một khoá'], ['render, text, forms', 'render, chữ, form']] });
   edge({ from: 'app', to: 'view', points: [[290, 150], [340, 150]] });
@@ -41,14 +41,14 @@ function overview(lang) {
   edge({ from: 'nat', to: 'pdfium', points: [[890, 150], [940, 150]] });
 
   node({ id: 'file', x: 340, y: 270, w: 180, h: 90, theme: 'cache', title: ['File on the phone', 'File trên máy'], lines: ['{ uri: file://… }'] });
-  node({ id: 'url', x: 545, y: 270, w: 180, h: 90, theme: 'cache', title: ['URL', 'URL'], lines: [['ranged reads, 256 KB', 'đọc theo đoạn, 256 KB']] });
+  node({ id: 'url', x: 545, y: 270, w: 180, h: 90, theme: 'cache', title: ['URL', 'URL'], lines: [['ranged reads', 'đọc theo đoạn'], ['offline cache', 'cache offline']] });
   node({ id: 'book', x: 750, y: 270, w: 210, h: 90, theme: 'server', title: ['Protected book', 'Sách bảo vệ'], lines: ['{ bookId }', ['sealed chunks, device keys', 'chunk niêm phong, khoá máy']] });
   node({ id: 'store', x: 985, y: 270, w: 155, h: 90, theme: 'cache', title: 'SQLite', lines: [['notes, progress', 'ghi chú, tiến độ']] });
   edge({ from: 'nat', to: 'file', points: [[700, 210], [700, 240], [430, 240], [430, 270]] });
   edge({ from: 'nat', to: 'url', points: [[740, 210], [740, 250], [635, 250], [635, 270]] });
   edge({ from: 'nat', to: 'book', points: [[800, 210], [800, 270]] });
   edge({ from: 'nat', to: 'store', points: [[860, 210], [860, 240], [1062, 240], [1062, 270]] });
-  text({ x: 40, y: 400, anchor: 'start', bg: false, color: '#5f6368', text: ['Sources of a document (left) and what the reader keeps on the phone (right).', 'Nguồn của tài liệu (trái) và những gì reader giữ trên máy (phải).'] });
+  text({ x: 40, y: 400, anchor: 'start', bg: false, color: '#5f6368', text: ['Left: where a document comes from. Right: what the reader keeps on the phone.', 'Trái: tài liệu đến từ đâu. Phải: reader giữ gì trên máy.'] });
   return d;
 }
 
@@ -62,8 +62,8 @@ function architecture(lang) {
   ]);
   node({ id: 'l1', kind: 'lane', x: 30, y: 80, w: 1180, h: 190, theme: 'js', title: 'JavaScript' });
   node({ id: 'ui', x: 60, y: 120, w: 260, h: 120, theme: 'ui', title: 'expo-pdf-reader/ui', lines: ['<Reader>', ['bars, sheets, assistant', 'thanh, sheet, trợ lý'], ['features · strings · slots', 'features · strings · slot']] });
-  node({ id: 'view', x: 350, y: 120, w: 260, h: 120, theme: 'js', title: '<PdfReaderView>', lines: [['props -> native', 'props -> native'], ['11 events, ref API', '11 sự kiện, ref API'], 'ReflowReader · PdfPageImage'] });
-  node({ id: 'fns', x: 640, y: 120, w: 270, h: 120, theme: 'js', title: ['Functions', 'Hàm'], lines: ['Annotations · Signatures', 'signPdf · verifyPdf · writeInkToPdf', 'secureLogin · askAssistant · checkLink'] });
+  node({ id: 'view', x: 350, y: 120, w: 260, h: 120, theme: 'js', title: '<PdfReaderView>', lines: [['props -> native', 'props -> native'], ['13 events, ref API', '13 sự kiện, ref API'], 'ReflowReader · PdfPageImage'] });
+  node({ id: 'fns', x: 640, y: 120, w: 270, h: 120, theme: 'js', title: ['Functions', 'Hàm'], lines: ['Annotations · Signatures · forms', 'signPdf · writeInkToPdf · mergePdfs', 'secureLogin · askAssistant · checkLink'] });
   node({ id: 'icons', x: 940, y: 120, w: 240, h: 120, theme: 'js', title: ['Helpers', 'Tiện ích'], lines: ['searchDocument', 'ReaderIconsProvider', 'getPreferences'] });
   edge({ from: 'ui', to: 'view', points: [[320, 180], [350, 180]] });
   edge({ from: 'ui', to: 'fns', dashed: true, points: [[190, 240], [190, 258], [775, 258], [775, 240]] });
@@ -71,10 +71,10 @@ function architecture(lang) {
   text({ x: 620, y: 292, text: ['Expo Modules: requireNativeViewManager / requireNativeModule("ExpoPdfReader")', 'Expo Modules: requireNativeViewManager / requireNativeModule("ExpoPdfReader")'] });
 
   node({ id: 'l2', kind: 'lane', x: 30, y: 310, w: 1180, h: 330, theme: 'native', title: ['Native module (Kotlin · Swift, the same files on both sides)', 'Module native (Kotlin · Swift, cùng tên file ở hai bên)'] });
-  node({ id: 'rv', x: 60, y: 350, w: 260, h: 120, theme: 'native', title: 'PdfReaderView', lines: [['layout, gestures, zoom', 'bố cục, cử chỉ, zoom'], ['minimap, notes, links, ink', 'minimap, ghi chú, link, bút'], ['UI thread', 'luồng UI']] });
+  node({ id: 'rv', x: 60, y: 350, w: 260, h: 120, theme: 'native', title: 'PdfReaderView', lines: [['layout, gestures, zoom', 'bố cục, cử chỉ, zoom'], ['minimap, notes, links, ink, forms', 'minimap, ghi chú, link, bút, form'], ['UI thread', 'luồng UI']] });
   node({ id: 'pr', x: 350, y: 350, w: 260, h: 120, theme: 'native', title: 'PageRenderer', lines: [['"pdf-render" thread', 'luồng "pdf-render"'], ['priority queue, LRU cache', 'hàng đợi ưu tiên, cache LRU'], ['pages, 512 px tiles, thumbs', 'trang, tile 512 px, thumbnail']] });
   node({ id: 'doc', x: 640, y: 350, w: 270, h: 120, theme: 'native', title: 'ReaderDocument', lines: [['opens a source, docKey', 'mở nguồn, docKey'], ['thumbnails on disk', 'thumbnail trên đĩa'], ['rights, watermark', 'quyền, watermark']] });
-  node({ id: 'src', x: 940, y: 350, w: 240, h: 120, theme: 'cache', title: 'RangeSource', lines: ['File · HttpRangeSource', 'SealedRangeSource', ['AES-256-GCM in memory', 'giải mã AES-256-GCM trong RAM']] });
+  node({ id: 'src', x: 940, y: 350, w: 240, h: 120, theme: 'cache', title: 'RangeSource', lines: [['File · Http · offline cache', 'File · Http · cache offline'], 'SealedRangeSource', ['AES-256-GCM in memory', 'giải mã AES-256-GCM trong RAM']] });
   edge({ from: 'rv', to: 'pr', points: [[320, 410], [350, 410]] });
   text({ x: 335, y: 400, size: 10, text: 'want()' });
   edge({ from: 'pr', to: 'doc', points: [[610, 410], [640, 410]] });
@@ -103,8 +103,8 @@ function rendering(lang) {
   const d = diagram(1240, 700, lang);
   const { node, edge, text } = d;
   heading(d, ['2 · From a scroll to pixels', '2 · Từ một lần cuộn tới điểm ảnh'], [
-    'The UI thread only draws bitmaps it already has; everything slow happens on the render thread, and stale work is dropped.',
-    'Luồng UI chỉ vẽ bitmap đã có; mọi việc chậm chạy trên luồng render, việc đã lỗi thời bị bỏ.',
+    'The UI thread draws only bitmaps it already has. Slow work runs on the render thread, and stale work is dropped.',
+    'Luồng UI chỉ vẽ bitmap đã có. Việc chậm chạy trên luồng render, việc lỗi thời bị bỏ.',
   ]);
   node({ id: 'l1', kind: 'lane', x: 30, y: 80, w: 380, h: 520, theme: 'native', title: ['UI thread', 'Luồng UI'] });
   node({ id: 'l2', kind: 'lane', x: 430, y: 80, w: 460, h: 520, theme: 'media', title: ['Render thread "pdf-render"', 'Luồng render "pdf-render"'] });
@@ -125,8 +125,8 @@ function rendering(lang) {
   edge({ from: 'hw', to: 'cache', points: [[460, 550], [220, 550], [220, 492]] });
   edge({ from: 'cache', to: 'draw', dashed: true, points: [[80, 400], [80, 212]] });
   text({ x: 40, y: 640, anchor: 'start', bg: false, color: '#5f6368', text: [
-    'Android. iOS keeps the same queue and keys; pages are GPU layers instead of one Canvas, and its cache follows the physical memory.',
-    'Android. iOS giữ cùng hàng đợi và key; trang là các layer GPU thay vì một Canvas, cache theo bộ nhớ vật lý.',
+    'Android. iOS uses the same queue and keys. Its pages are GPU layers rather than one Canvas, and the cache tracks physical memory.',
+    'Android. iOS dùng cùng hàng đợi và key. Trang là các layer GPU thay vì một Canvas, cache theo bộ nhớ vật lý.',
   ] });
   return d;
 }
@@ -136,8 +136,8 @@ function sealed(lang) {
   const d = diagram(1240, 860, lang);
   const { node, edge, text } = d;
   heading(d, ['3 · A protected book', '3 · Một cuốn sách bảo vệ'], [
-    'The device proves who it is with keys that never leave its hardware; the book arrives in sealed chunks and stays sealed on disk.',
-    'Thiết bị chứng minh danh tính bằng khoá không rời phần cứng; sách tới theo chunk niêm phong và vẫn niêm phong trên đĩa.',
+    'The device proves itself with keys that never leave its hardware. The book arrives in sealed chunks and stays sealed on disk.',
+    'Thiết bị chứng minh danh tính bằng khoá không rời phần cứng. Sách tới theo chunk niêm phong và vẫn niêm phong trên đĩa.',
   ]);
   const col = (id, x, title, theme) => {
     node({ id, x, y: 80, w: 260, h: 44, theme, title });
@@ -175,8 +175,8 @@ function annotations(lang) {
   const d = diagram(1240, 640, lang);
   const { node, edge, text } = d;
   heading(d, ['4 · Notes, undo and backup', '4 · Ghi chú, hoàn tác và sao lưu'], [
-    'Every change is a new version with a newer time; undo writes the old version back, so it syncs like any change.',
-    'Mỗi thay đổi là một phiên bản mới với thời điểm mới hơn; hoàn tác ghi lại bản cũ, nên đồng bộ như mọi thay đổi.',
+    'Every change is a new version stamped with a newer time. Undo writes the old version back, so it syncs like any other change.',
+    'Mỗi thay đổi là một phiên bản mới với thời điểm mới hơn. Hoàn tác ghi lại bản cũ, nên đồng bộ như mọi thay đổi khác.',
   ]);
   node({ id: 'v', x: 40, y: 100, w: 250, h: 110, theme: 'native', title: ['The page view', 'View trang'], lines: [['highlight, note, ink,', 'highlight, ghi chú, bút,'], ['bookmark (triple tap, ribbon)', 'bookmark (chạm ba lần, ruy băng)']] });
   node({ id: 'js', x: 40, y: 250, w: 250, h: 90, theme: 'js', title: 'Annotations.put / remove', lines: [['from your own UI', 'từ UI của bạn']] });
@@ -203,8 +203,8 @@ function readerUi(lang) {
   const d = diagram(1240, 700, lang);
   const { node, edge, text } = d;
   heading(d, ['5 · The Reader screen and its props', '5 · Màn hình Reader và các prop'], [
-    'Where each prop of `expo-pdf-reader/ui` lands. The pages in the middle are PdfReaderView; the rest is React Native.',
-    'Mỗi prop của `expo-pdf-reader/ui` tác động lên đâu. Phần trang ở giữa là PdfReaderView; còn lại là React Native.',
+    'Where each prop of `expo-pdf-reader/ui` lands. The pages in the middle are PdfReaderView. The rest is React Native.',
+    'Mỗi prop của `expo-pdf-reader/ui` tác động lên đâu. Phần trang ở giữa là PdfReaderView. Còn lại là React Native.',
   ]);
   node({ id: 'phone', x: 430, y: 90, w: 380, h: 560, theme: 'app' });
   node({ id: 'top', x: 450, y: 110, w: 340, h: 80, theme: 'ui', title: ['Title bar + tabs', 'Thanh tiêu đề + tab'], lines: [['back · title · search · contents · view · more', 'quay lại · tiêu đề · tìm · mục lục · xem · thêm'], ['Read · Annotate · Fill & Sign', 'Read · Annotate · Fill & Sign']] });

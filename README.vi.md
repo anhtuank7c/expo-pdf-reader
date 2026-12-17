@@ -8,7 +8,7 @@ Trình đọc PDF cho Expo, làm cho những cuốn sách rất nặng (bản sc
 
 **[Tài liệu và demo trực tiếp](https://anhtuank7c.github.io/expo-pdf-reader/)**
 
-![expo-pdf-reader trong một hình](docs/diagrams/svg/vi/0-overview.svg)
+![Tổng quan kiến trúc expo-pdf-reader](docs/diagrams/svg/vi/0-overview.svg)
 
 - **Đọc URL theo từng đoạn.** Không tải cả file trước: cuốn sách scan 529 MB mở trong 134 ms sau khi đọc dưới 1 MB, trong khi react-native-pdf và react-native-better-pdf tải cả file (gần hai phút). Xem [benchmark](docs/vi/BENCHMARKS.md).
 - **Như nhau trên mọi máy.** PDFium (engine của Chrome) nằm sẵn trong package, đã dựng sẵn, nên tìm kiếm, chọn chữ và chú thích không phụ thuộc phiên bản Android.
